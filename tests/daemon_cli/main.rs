@@ -64,6 +64,7 @@ impl Drop for Cleanup<'_> {
 mod daemon_lifecycle;
 mod heartbeat_and_activity;
 mod kill_and_down;
+mod notice_pins;
 mod peer_exit_watch;
 mod reset;
 mod screen;

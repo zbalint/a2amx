@@ -35,6 +35,12 @@ struct ObservedPeer {
     hold: Option<String>,
 }
 
+struct SystemNotice<'a> {
+    kind: &'a str,
+    subject: &'a str,
+    body: String,
+}
+
 fn observe_peers(
     live: Vec<Arc<Session>>,
     busy_since: &mut HashMap<String, Instant>,
@@ -118,13 +124,12 @@ fn activity_body(changes: &[(String, String, bool)]) -> String {
 
 impl Runtime {
     /// Insert one system message for `recipient`, notify it, and log a refusal. True when accepted.
-    async fn post_system(
-        &self,
-        recipient: &Arc<Session>,
-        kind: &str,
-        subject: &str,
-        body: String,
-    ) -> bool {
+    async fn post_system(&self, recipient: &Arc<Session>, notice: SystemNotice<'_>) -> bool {
+        let SystemNotice {
+            kind,
+            subject,
+            body,
+        } = notice;
         let message = NewMessage {
             boot: self.boot.clone(),
             sender_session: messaging::SYSTEM_SESSION.into(),
@@ -241,9 +246,11 @@ impl Runtime {
             }
             self.post_system(
                 &session,
-                "presence",
-                messaging::PRESENCE_SUBJECT,
-                messaging::OWNER_AWAY_BODY.into(),
+                SystemNotice {
+                    kind: "presence",
+                    subject: messaging::PRESENCE_SUBJECT,
+                    body: messaging::OWNER_AWAY_BODY.into(),
+                },
             )
             .await;
         }
@@ -277,8 +284,15 @@ impl Runtime {
             "{name} ({peer_address}) exited with code {code}.\nRun a2amx screen {name} to see its last screen."
         );
         for watcher in watchers {
-            self.post_system(&watcher, "exit event", &subject, body.clone())
-                .await;
+            self.post_system(
+                &watcher,
+                SystemNotice {
+                    kind: "exit event",
+                    subject: &subject,
+                    body: body.clone(),
+                },
+            )
+            .await;
         }
     }
 
@@ -366,9 +380,11 @@ impl Runtime {
         if self
             .post_system(
                 session,
-                "activity",
-                messaging::ACTIVITY_SUBJECT,
-                activity_body(&changes),
+                SystemNotice {
+                    kind: "activity",
+                    subject: messaging::ACTIVITY_SUBJECT,
+                    body: activity_body(&changes),
+                },
             )
             .await
         {
@@ -420,6 +436,36 @@ impl Runtime {
             && now.saturating_duration_since(session.last_change()) >= interval
     }
 
+    async fn heartbeat_peer(&self, observed: ObservedPeer, queued: u32) -> HeartbeatPeer {
+        let ObservedPeer {
+            peer,
+            idle: _,
+            busy_for,
+            unchanged_for,
+            hold,
+        } = observed;
+        let last_message_age = match self.store.last_message_age(&self.boot, &peer.id().0).await {
+            Ok(age) => age.map(Duration::from_secs),
+            Err(error) => {
+                tracing::error!(
+                    %error,
+                    peer = %peer.id().0,
+                    "heartbeat message age lookup failed"
+                );
+                None
+            }
+        };
+        HeartbeatPeer {
+            name: peer.name().unwrap_or(&peer.id().0).to_owned(),
+            address: messaging::address(peer.name(), &peer.id().0, &self.host_name),
+            busy_for,
+            unchanged_for: Some(unchanged_for),
+            hold,
+            last_message_age,
+            queued,
+        }
+    }
+
     async fn heartbeat_digest(
         &self,
         session: &Arc<Session>,
@@ -440,39 +486,12 @@ impl Runtime {
         };
         let mut digest_peers = Vec::with_capacity(observed.len());
         let mut has_busy_peer = false;
-        for ObservedPeer {
-            peer,
-            idle,
-            busy_for,
-            unchanged_for,
-            hold,
-        } in observed
-        {
-            let queued = counts.get(&peer.id().0).copied().unwrap_or_default();
-            if !idle || queued > 0 {
+        for entry in observed {
+            let queued = counts.get(&entry.peer.id().0).copied().unwrap_or_default();
+            if !entry.idle || queued > 0 {
                 has_busy_peer = true;
             }
-            let last_message_age = match self.store.last_message_age(&self.boot, &peer.id().0).await
-            {
-                Ok(age) => age.map(Duration::from_secs),
-                Err(error) => {
-                    tracing::error!(
-                        %error,
-                        peer = %peer.id().0,
-                        "heartbeat message age lookup failed"
-                    );
-                    None
-                }
-            };
-            digest_peers.push(HeartbeatPeer {
-                name: peer.name().unwrap_or(&peer.id().0).to_owned(),
-                address: messaging::address(peer.name(), &peer.id().0, &self.host_name),
-                busy_for,
-                unchanged_for: Some(unchanged_for),
-                hold,
-                last_message_age,
-                queued,
-            });
+            digest_peers.push(self.heartbeat_peer(entry, queued).await);
         }
         if !has_busy_peer || digest_peers.is_empty() {
             return None;
@@ -488,9 +507,11 @@ impl Runtime {
     ) {
         self.post_system(
             session,
-            "heartbeat",
-            messaging::HEARTBEAT_SUBJECT,
-            heartbeat_body(interval, &peers),
+            SystemNotice {
+                kind: "heartbeat",
+                subject: messaging::HEARTBEAT_SUBJECT,
+                body: heartbeat_body(interval, &peers),
+            },
         )
         .await;
     }

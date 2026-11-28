@@ -74,3 +74,22 @@ git status --short
 | no test in `tests/daemon/*` or `tests/human_inbound/*` pins notices | grep | consultant grep |
 | the existing pins of section 2 | tests | consultant read |
 | pins A, B, C are unpinned | grep over `tests/` | consultant grep |
+
+## Review record
+
+Models: architect Claude Sonnet 5.5; consultant Claude (consultant session, model not exposed to the architect); developer Gemini 4 Hydrogen (Medium) on antigravity (no advisor); tester opencode-go/deepseek-v4.1-flash on OMP (advisor model not exposed).
+
+BLOCKED/amend cycles: 0.
+
+| Found at | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| draft review | consultant | the file-level Overall Code Complexity finding would remain after splitting the cc-9 `heartbeat_digest` alone | the spec lists the `activity` loop extraction as optional and says the finding may remain; the developer did not need it, and `cs` scores notices.rs 10.00 |
+| implementation | developer | new `notice_pins.rs` added a `String Heavy Function Arguments` warning (9.68) | fix request: wrapper helpers with many `&str` arguments removed, reusing `run` and a local `assert_ok`; file 10.00 |
+| tester pass | tester (deepseek-v4.1-flash) | spec section 2 pin B claims the arriving notice body contains `- p: working (was idle`; `MessageInfo` has no body and `--deliver hold` never reaches the screen, so the pin checks only the `activity` subject | claim false, recorded; the tracker-unchanged behaviour is still killed (mutant 8 and the refusal mutants), no pin change |
+| tester pass | tester (deepseek-v4.1-flash) | spec section 3 calls `post_system(&self, recipient, notice)` "four parameters"; it has three | wording only, no code change |
+| tester pass | tester (deepseek-v4.1-flash) | mutant 6 (`notify_one` removed) survives, only slower; mutants 7, 9, 18 (log labels, the Internal arm) survive as expected | accepted; no public seam |
+| architect review | consultant | pin C named "in watch order" could not tell watch order from name order (dev sorts before peer2 either way) | the architect swapped the `--watch` order to peer2 then dev and the assertion to match; pin still green |
+| architect review | consultant | the refusal pin uses a fixed sleep plus an absence check, so under load it weakens the kill of mutant 8 | accepted; no public seam for the refusal; recorded |
+| push gate | architect | `cs delta` reports the pre-existing 130-line Large Method `away_notice_body_matches_the_fixed_operator_message` one line longer from pin A | accepted: the whole-tree count falls 834 to 831; the test is split in the later tests batch |
+
+Mutation result: 19 mutants, 14 killed, 1 equivalent (16), 4 survivors (6 slower, 7, 9, 18), all expected by the spec.

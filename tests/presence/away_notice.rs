@@ -358,6 +358,7 @@ async fn away_notice_body_matches_the_fixed_operator_message() {
         .collect::<Vec<_>>();
     assert_eq!(notices.len(), 1);
     assert_eq!(notices[0].from, "a2amx-daemon@host-a");
+    assert_eq!(notices[0].to, "notice-body@host-a");
     let returned = Client::connect(dir.path())
         .await
         .unwrap()
