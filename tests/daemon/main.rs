@@ -104,6 +104,7 @@ async fn raw_response(stream: &mut TcpStream) -> Response {
 mod attach_streams;
 mod confine;
 mod daemon_lifecycle;
+mod own_name_precedence;
 mod serve_dispatch_pins;
 mod serve_protocol;
 mod session_creation;
