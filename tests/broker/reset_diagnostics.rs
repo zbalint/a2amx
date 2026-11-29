@@ -484,3 +484,46 @@ async fn reset_nonempty_claude_composer_stays_held_after_margin() {
     reset_rejection_admin(dir.path(), &target, "draft_present", "hold human_draft").await;
     daemon.shutdown().await.unwrap();
 }
+
+#[tokio::test]
+async fn reset_diagnostic_native_bridge_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let daemon = common::start_daemon_in(dir.path(), Some("host-a"), Limits::default()).await;
+    let mut admin = Client::connect(dir.path()).await.unwrap();
+    let (target, mut bridge, controller_address, controller_token, _target_token) =
+        omp_reset_target_bridge(&mut admin, dir.path(), daemon.addrs()[0]).await;
+    bridge
+        .send(BridgeUp::Hello {
+            protocol: 2,
+            omp_version: "18.4.5".into(),
+            missing: vec![],
+        })
+        .await
+        .unwrap();
+    assert_eq!(
+        bridge.recv().await.unwrap(),
+        Some(BridgeDown::Refused {
+            reason: "protocol_mismatch".into()
+        })
+    );
+    assert_eq!(bridge.recv().await.unwrap(), None);
+    wait_claude_ready(dir.path(), &target).await;
+
+    let mut controller = Client::connect_addr(controller_address, &controller_token)
+        .await
+        .unwrap();
+    let response = controller
+        .request(Request::Reset { session: target })
+        .await
+        .unwrap();
+    assert_eq!(
+        response,
+        Response::Failed {
+            code: "not_ready".into(),
+            message:
+                "reset gate rejected step 1 of 1: native bridge refused idle_for=none reported=none"
+                    .into(),
+        }
+    );
+    daemon.shutdown().await.unwrap();
+}

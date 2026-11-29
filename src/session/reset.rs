@@ -75,35 +75,32 @@ impl Session {
         }
     }
 
-    fn stale_omp_draft(state: &State) -> bool {
+    fn human_draft_is_quiet(state: &State) -> bool {
         state.hold == Some(Hold::HumanDraft)
             && state.restore.is_none()
-            && state.native.connected
-            && !state.native.refused
-            && !state.native.draft
-            && state.native.idle
             && state
                 .last_human_input
                 .is_none_or(|input| input.elapsed() >= STALE_DRAFT_MARGIN)
     }
 
+    fn stale_omp_draft(state: &State) -> bool {
+        Self::human_draft_is_quiet(state)
+            && state.native.connected
+            && !state.native.refused
+            && !state.native.draft
+            && state.native.idle
+    }
+
     fn stale_claude_draft(state: &State) -> bool {
-        state.hold == Some(Hold::HumanDraft)
-            && state.restore.is_none()
-            && state
-                .last_human_input
-                .is_none_or(|input| input.elapsed() >= STALE_DRAFT_MARGIN)
+        Self::human_draft_is_quiet(state)
             && harness::claude_composer_empty(
                 &state.emulator.screen(),
                 state.emulator.is_scrolled(),
             )
     }
+
     fn stale_agy_draft(state: &State) -> bool {
-        state.hold == Some(Hold::HumanDraft)
-            && state.restore.is_none()
-            && state
-                .last_human_input
-                .is_none_or(|input| input.elapsed() >= STALE_DRAFT_MARGIN)
+        Self::human_draft_is_quiet(state)
             && harness::agy_composer_idle(&state.emulator.screen(), state.emulator.is_scrolled())
     }
 
@@ -135,6 +132,22 @@ impl Session {
         self.reset_gate_decision()
     }
 
+    fn agy_gate_reason(&self, state: &State) -> Option<(&'static str, String)> {
+        if self.harness != Harness::Agy {
+            return None;
+        }
+        if !harness::agy_composer_idle(&state.emulator.screen(), state.emulator.is_scrolled()) {
+            Some((
+                messaging::code::DRAFT_PRESENT,
+                "composer not empty".to_owned(),
+            ))
+        } else if harness::agy_turn_in_flight(&state.emulator.screen()) {
+            Some((messaging::code::BUSY, "turn in flight".to_owned()))
+        } else {
+            None
+        }
+    }
+
     fn reset_gate_decision(&self) -> Option<(&'static str, String)> {
         if self.exit_code().is_some() {
             return Some((messaging::code::EXITED, "exited".to_owned()));
@@ -158,22 +171,8 @@ impl Session {
                 state.emulator.is_scrolled(),
             ) {
                 Some((messaging::code::NOT_READY, "screen not ready".to_owned()))
-            } else if self.harness == Harness::Agy
-                && !harness::agy_composer_idle(
-                    &state.emulator.screen(),
-                    state.emulator.is_scrolled(),
-                )
-            {
-                Some((
-                    messaging::code::DRAFT_PRESENT,
-                    "composer not empty".to_owned(),
-                ))
-            } else if self.harness == Harness::Agy
-                && harness::agy_turn_in_flight(&state.emulator.screen())
-            {
-                Some((messaging::code::BUSY, "turn in flight".to_owned()))
             } else {
-                None
+                self.agy_gate_reason(&state)
             }
         };
         gate.or_else(|| self.reset_native_reason())
@@ -201,6 +200,66 @@ impl Session {
         Ok(ResetGuard(self))
     }
 
+    async fn submit_step(&self, step: &str, number: usize, total: usize) -> Result<(), ResetError> {
+        let rejected = |(code, source): (&'static str, String)| {
+            Self::reset_error(
+                code,
+                Some((number, total)),
+                format!("reset gate rejected step {number} of {total}: {source}"),
+            )
+        };
+        if let Some(reason) = self.reset_gate_reason() {
+            return Err(rejected(reason));
+        }
+        let Some(delivery) = self.begin_delivery().await else {
+            return Err(rejected(self.reset_gate_reason().unwrap_or((
+                messaging::code::HELD,
+                "begin_delivery refused".to_owned(),
+            ))));
+        };
+        match delivery
+            .submit(messaging::paste_bytes(step), messaging::PASTE_GAP)
+            .await
+        {
+            DeliveryOutcome::Submitted => Ok(()),
+            DeliveryOutcome::Unsubmitted(reason) => Err(Self::reset_error(
+                messaging::code::HELD,
+                Some((number, total)),
+                format!("step {number} of {total} was not submitted: {reason}"),
+            )),
+            DeliveryOutcome::Failed(reason) => Err(Self::reset_error(
+                messaging::code::WRITE_FAILED,
+                Some((number, total)),
+                format!("step {number} of {total} failed: {reason}"),
+            )),
+        }
+    }
+
+    async fn wait_until_ready(&self, number: usize, total: usize) -> Result<(), ResetError> {
+        let deadline = Instant::now() + RESET_TIMEOUT;
+        tokio::time::sleep(RESET_SETTLE).await;
+        loop {
+            if self.exit_code().is_some() {
+                return Err(Self::reset_error(
+                    messaging::code::EXITED,
+                    Some((number, total)),
+                    format!("session exited during step {number} of {total}"),
+                ));
+            }
+            if self.reset_gate_reason().is_none() {
+                return Ok(());
+            }
+            if Instant::now() >= deadline {
+                return Err(Self::reset_error(
+                    messaging::code::STEP_TIMEOUT,
+                    Some((number, total)),
+                    format!("step {number} of {total} did not become ready"),
+                ));
+            }
+            tokio::time::sleep(RESET_POLL).await;
+        }
+    }
+
     pub(crate) async fn reset_sequence(&self) -> Result<u32, ResetError> {
         let _guard = self.begin_reset()?;
         let steps = if self.reset.is_empty() {
@@ -211,65 +270,8 @@ impl Session {
         let total = steps.len();
         for (index, step) in steps.iter().enumerate() {
             let number = index + 1;
-            if let Some((code, source)) = self.reset_gate_reason() {
-                return Err(Self::reset_error(
-                    code,
-                    Some((number, total)),
-                    format!("reset gate rejected step {number} of {total}: {source}"),
-                ));
-            }
-            let Some(delivery) = self.begin_delivery().await else {
-                let (code, source) = self
-                    .reset_gate_reason()
-                    .unwrap_or((messaging::code::HELD, "begin_delivery refused".to_owned()));
-                return Err(Self::reset_error(
-                    code,
-                    Some((number, total)),
-                    format!("reset gate rejected step {number} of {total}: {source}"),
-                ));
-            };
-            match delivery
-                .submit(messaging::paste_bytes(step), messaging::PASTE_GAP)
-                .await
-            {
-                DeliveryOutcome::Submitted => {}
-                DeliveryOutcome::Unsubmitted(reason) => {
-                    return Err(Self::reset_error(
-                        messaging::code::HELD,
-                        Some((number, total)),
-                        format!("step {number} of {total} was not submitted: {reason}"),
-                    ));
-                }
-                DeliveryOutcome::Failed(reason) => {
-                    return Err(Self::reset_error(
-                        messaging::code::WRITE_FAILED,
-                        Some((number, total)),
-                        format!("step {number} of {total} failed: {reason}"),
-                    ));
-                }
-            }
-            let deadline = Instant::now() + RESET_TIMEOUT;
-            tokio::time::sleep(RESET_SETTLE).await;
-            loop {
-                if self.exit_code().is_some() {
-                    return Err(Self::reset_error(
-                        messaging::code::EXITED,
-                        Some((number, total)),
-                        format!("session exited during step {number} of {total}"),
-                    ));
-                }
-                if self.reset_gate_reason().is_none() {
-                    break;
-                }
-                if Instant::now() >= deadline {
-                    return Err(Self::reset_error(
-                        messaging::code::STEP_TIMEOUT,
-                        Some((number, total)),
-                        format!("step {number} of {total} did not become ready"),
-                    ));
-                }
-                tokio::time::sleep(RESET_POLL).await;
-            }
+            self.submit_step(step, number, total).await?;
+            self.wait_until_ready(number, total).await?;
         }
         Ok(total as u32)
     }

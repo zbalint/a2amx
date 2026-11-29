@@ -50,3 +50,23 @@ After the consultant's design read of the first implementation (m_10008). Not a 
 4. Tests: `tests/broker/reset_steps.rs` deletes its copy `wait_session_ready` and calls `wait_claude_ready` (`tests/broker/main.rs:385-400`, harness-agnostic despite its name); the two `contains` asserts in `tests/daemon_cli/reset.rs:225-234` are replaced by the exact assertion, not kept beside it. Flake: the tester runs the three raw-mode and canonical-mode pins under parallel load (the whole broker binary at the default test threads, several iterations), not only in isolation.
 
 Recorded for the maintainer, not changed here: `wait_claude_ready` is misnamed (it polls `Explain.ready` for any harness).
+
+## Review record
+
+Models: architect Claude Sonnet 5.5; consultant Claude (read-only); developer a2amx-senior-developer (agy, Gemini 4 Hydrogen Medium); tester a2amx-tester (omp, opencode-go/deepseek-v4.1-flash with an automatic advisor). BLOCKED/amend cycles: 0 BLOCKED; 1 amendment after the consultant's design read (Amendment 1).
+
+| Found | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| Draft review (m_9993, m_9995) | consultant | The draft claimed the 30 s timeout was unpinned; `reset_times_out_when_second_step_stays_not_ready` already pins it | Spec rewritten: tighten that assertion, no new 30 s test |
+| Draft review | consultant | Acceptance compared the multiset of string literals; one site may legitimately become one | Rule changed to the set of literals |
+| Draft review | consultant | The native-refused literal was wrong (`idle_for=none reported=none`); the Failed pin needs raw mode; the cs command was wrong (`cs review`) | Spec corrected before locking |
+| Draft | architect | Miss: the first draft carried the false timeout claim and the multiset rule | Fixed in the locked text |
+| Design read of the first implementation (m_10008) | consultant | `if let / else if let / else` expression plus `.map_err` was cs-driven and unclear (`engineering`: replaced); a duplicated wait helper in the new test file; a copied 60-line OMP setup; `reset_step` should be `submit_step`; redundant asserts | Amendment 1; the developer's fix round applied all of them |
+| Tester pass (m_10021) | tester | Mutant 16 (`RESET_SETTLE` sleep removed) is killed by the exited pin; the spec classed it unobservable | Spec claim false; no debt row |
+| Tester pass | tester | Six gaps in predicates this refactor moved but did not change (mutants 1, 4, 7, 8, 13, 21), one no-seam (15) | Rows in `docs/verification-debt.md`; the three on message-delivery paths wait for the owner's approval or a follow-up pinning spec |
+| Tester pass | tester | Mis-indented `activity: None,` in `tests/broker/main.rs` (rustfmt leaves it alone) | Fixed by the architect |
+| Architect | architect | STOP sent to the tester once to avoid stale mutants during the amendment | No work lost |
+
+Tags: `human_draft_is_quiet`, `agy_gate_reason`, `submit_step`, `wait_until_ready` are `engineering` (the consultant confirmed in the design read). No change is `cs-driven`. `reset.rs` moved from cs 7.86 to 9.68.
+
+prepush-fast cs delta (advisory): `tests/broker/reset_diagnostics.rs` introduced Low Cohesion (11 functions, 8 responsibilities). Disposition: accepted. The file already held the reset diagnostics pins and the new native-refused pin belongs with them; the module is a set of independent behavior tests, and splitting it to clear the finding would be moving code to satisfy the gate. Whole-tree count fell 829 to 822.

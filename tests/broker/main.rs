@@ -204,7 +204,7 @@ async fn wait_status(
     .expect("message state becomes observable")
 }
 
-async fn omp_reset_target(
+async fn omp_reset_target_bridge(
     admin: &mut Client,
     dir: &Path,
     daemon_address: SocketAddr,
@@ -236,7 +236,7 @@ async fn omp_reset_target(
             harness: Harness::Omp,
             deliver: Some(Deliver::Auto),
             heartbeat: None,
-                activity: None,
+            activity: None,
             team: None,
             role: None,
             remote: None,
@@ -253,12 +253,28 @@ async fn omp_reset_target(
         (token.len() == 64).then_some(token)
     })
     .await;
-    let mut bridge = Client::connect_addr(daemon_address, &target_token)
+    let bridge = Client::connect_addr(daemon_address, &target_token)
         .await
         .unwrap()
         .bridge()
         .await
         .unwrap();
+    (
+        target,
+        bridge,
+        controller_address,
+        controller_token,
+        target_token,
+    )
+}
+
+async fn omp_reset_target(
+    admin: &mut Client,
+    dir: &Path,
+    daemon_address: SocketAddr,
+) -> (String, BridgeLink, SocketAddr, String, String) {
+    let (target, mut bridge, controller_address, controller_token, target_token) =
+        omp_reset_target_bridge(admin, dir, daemon_address).await;
     bridge
         .send(BridgeUp::Hello {
             protocol: 1,
@@ -421,5 +437,6 @@ mod quota;
 mod reset_basics;
 mod reset_diagnostics;
 mod reset_in_flight;
+mod reset_steps;
 mod sessions_and_naming;
 mod storage_and_retention;

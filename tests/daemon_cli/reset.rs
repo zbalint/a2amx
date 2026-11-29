@@ -223,12 +223,7 @@ fn reset_times_out_when_second_step_stays_not_ready() {
     );
     let message = stderr(&reset);
     assert!(
-        message.contains("step_timeout"),
-        "{message}\n{}",
-        session_diagnostics(&home, "worker")
-    );
-    assert!(
-        message.contains("step 2 of 2"),
+        message.contains("step_timeout: step 2 of 2 did not become ready"),
         "{message}\n{}",
         session_diagnostics(&home, "worker")
     );
