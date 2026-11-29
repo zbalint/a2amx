@@ -99,6 +99,16 @@ the owner must be able to take it over and develop it without agents.
   and every miss, the architect's included, and mark a change that satisfies CodeScene without
   being clearer to read.
 
+### Verification standard
+
+These rules come from an independent review of the specs (2026-11-29). They keep the checks meaningful without adding steps.
+
+- **Name every surviving mutant.** The review record classifies it as equivalent (no observable difference), unobservable (behavior no test can see), no seam (a test needs a seam the code lacks) or gap (a test could catch it and none does). Only the first is closed. No-seam and gap entries go in `docs/verification-debt.md` with the file they concern and what would close them. A gap on a security or message-delivery path needs the owner's approval to stay open. Read the ledger when a spec touches the same file.
+- **Claims about existing code are read or probed, never recalled.** A spec's claims table marks each row read or probed. The consultant tries to falsify the two or three riskiest claims, not only to judge whether the spec is coherent. Agreement between the architect and the consultant is not evidence.
+- **Independent verification is not optional.** When the tester cannot run its pass, the architect asks another agent that did not write the change. If none can, a security-sensitive change waits for the owner; the architect does not run the mutants alone. The mutation plan also asks what the spec does not say, not only whether its stated rules are pinned.
+- **Side effects have a stated order.** A spec that touches the filesystem, authorization or a launch states the order of validation, authorization, resource preparation and external side effects, and what a rejected request leaves behind.
+- **Cs-driven or engineering.** Each change in a review record is tagged `engineering` (a senior would make it without the finding) or `cs-driven` (made to satisfy a threshold). The consultant's design read confirms the tag. A `cs-driven` change that is not clearer to read is reverted or the finding is recorded as accepted debt with its reason.
+
 ## Semgrep rules
 
 Rules live in `.semgrep/rules/`, one per invariant, with a same-named fixture in `.semgrep/tests/`;
