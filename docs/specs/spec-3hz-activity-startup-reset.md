@@ -74,3 +74,12 @@ Behavior elsewhere unchanged: `list` ACTIVITY words, the `starting` flag, heartb
 | the in-process path runs the activity watcher for Agy sessions | `tests/broker/agy.rs:592`, `:629` | consultant read |
 | `:254` breaks if the stamp applies to Generic (the idle notice never arrives), `broker/agy.rs:629` breaks with a 2 s job row | `heartbeat_and_activity.rs:253-404`, `broker/agy.rs:629` | consultant hand timeline, not run |
 | the only `Session` literal is at `session/spawn.rs:330-342` | grep | consultant read |
+
+## Amendment 1
+
+After the tester pass and the consultant design read (the implementation is accepted; these correct the spec's claims and the pins):
+
+- Section 2 item 2: on the old code the Agy pin fails with an `idle (was working)` notice, not a working one (the Tracker's first settled state is silent; the artifact surfaces about 11 s after the latch). The tester's pristine-HEAD run confirms it.
+- Section 5, mutation list: the mutant "stamp written after `resetting` clears" is an expected survivor (equivalent at a 1 s poll with thresholds of 1 s or more: the gap is a few instructions and one working sample never reaches `working_after`). The `exit_code` guard in `activity_starting` is killed by `status_reporting::exited_never_ready_team_member_is_not_starting`, not by `:147`. Removing the Generic exemption is killed by `status_reporting.rs:147` (`generic never starting`), not by the running-activity pins.
+- Pins 1 and 2 need a positive control and a stronger oracle (a fixed-wait "no notice" pin leaves about 3 s of margin under load): after the quiet window, `p` does real work for 3 s or more, and the test waits until the watcher shows `- p: working`, then asserts that this is the first and only `- p:` line before the control's own idle (the old-code artifact appears earlier). Pin 1 drops the vacuous `a2amx messages` check (it prints only a subject table, never the body); the watcher screen is the oracle.
+- `Session::stamp_calm_from` is private (its only callers are `session.rs` and its child `session/reset.rs`); the Generic skip in `observe_ready` carries a one-line why comment.
