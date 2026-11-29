@@ -105,6 +105,8 @@ Origin: the spec was not a `cs` finding. It fixes a defect found while working: 
 | architect review | consultant | both negative pins lacked a positive control and relied on a fixed wait (about 3 s margin under load); the spec said the old-code failure is a working notice, it is an idle notice | positive control added to both pins (first and only `- p:` line is the working one); spec corrected in Amendment 1; verified red on `git archive HEAD` |
 | architect review | consultant | `stamp_calm_from` visibility; the Generic skip had no why comment | made private; comment added (the architect shortened the comment and removed its test line number) |
 | after tester pass | developer (self-reported) | an unrelated timing flake in `tests/relay` `pairing::gateway_run_pair_binary_prompts_and_writes_record` under load on one run | full rerun clean (1552 passed); recorded as a pre-existing flake |
+| tester rerun | tester (deepseek-v4.1-flash) | its own report counted mutant kills wrongly and overstated pin 2: Agy pin 2's control `- p: working` comes from the not-ready branch (the screen clear makes the Agy composer disappear), so its kills show the latch-tail rule, not the last-change detection; pin 1 exercises both | tester sent a correction (FYI m_9952); recorded here, no change to the pins |
+| push gate | architect (cs delta) | `Session.spawn` (pre-existing Large Method) grows from 118 to 119 lines by the one `calm_from` initializer; the whole-tree count stays 828 (not lowered) | accepted: the field is required by the fix and `spawn` is outside this spec's scope; the split of `spawn` belongs to the commands/session batch |
 
 Mutation result: 10 mutants M1-M10; 9 killed, 1 survivor (stamp after the `resetting` clear, equivalent at a 1 s poll).
 
