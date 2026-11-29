@@ -342,7 +342,7 @@ async fn new_session_team_conflict_precedes_in_use_name() {
             "session allow has at most 16 entries",
         ),
         (
-            "Bad_Name",
+            "valid-owner",
             scope_with_agents("c", true, &[], &["Bad_Name"]),
             "session allow entry \"Bad_Name\": invalid name \"Bad_Name\": expected [a-z0-9][a-z0-9-]{0,62}",
         ),

@@ -54,3 +54,28 @@ After the developer's BLOCKED (m_9967). The spec claimed that the own names in `
 1. Scope adds `tests/teams/team_validation.rs`, exactly that one row: change its own name (the first tuple element, also the assertion label) from `"Bad_Name"` to `"valid-owner"`; the team scope, the expected text and every other row stay unchanged.
 2. Section 3 "stays unchanged" no longer lists `new_session_team_conflict_precedes_in_use_name` as unchanged apart from that one row.
 3. `cs` on the inlined geometry check: `argv.is_empty() || cols == 0 || rows == 0` is a three-term guard clause with one error message. Inlining it is the clearer code; the Complex Conditional finding on `session_request.rs` (9.68) is accepted and recorded as accepted debt, not split (the old helper existed to avoid this finding). The whole-tree count must still not rise above 828.
+
+## Review record
+
+Models: architect Claude Sonnet 5.5; consultant Claude (model not exposed to the architect); developer Gemini 4 Hydrogen (Medium) on antigravity (no advisor); tester opencode-go/deepseek-v4.1-flash on OMP, advisor openai-codex/gpt-5.6-luna:high.
+
+BLOCKED/amend cycles: 1 BLOCKED (m_9967), 1 amendment (Amendment 1).
+
+Origin and tag: engineering, not a cs finding. The spec removes leftovers that spec 3hy moved verbatim (two error styles, single-caller helpers, a pure check under the creation gate). One deliberate cs trade: the inlined geometry guard scores a Complex Conditional finding (`session_request.rs` 9.68); it was accepted rather than split or wrapped, because the three-term guard clause is the clearer code and the old helper existed only to avoid the finding.
+
+| Found at | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| draft review | consultant | the own-name check moved "after geometry" changes its order against reset, watch, heartbeat, activity, team scope and role, not only the team conflict, and three existing rows pin the old order; the spec claimed only the conflict changed | item 6 rewritten with every changed order; two rows deleted as duplicates, the third edited |
+| draft review | consultant | `check_against_running_sessions` names half of what it does: the name-in-use scan counts exited sessions | renamed `check_against_registry` |
+| draft review | consultant | `validate_team_scope` and the two watch functions are pass-throughs; the registry check still returned `Option<String>`; a pin was named for a gate that no test can see | removed, merged, unified, renamed |
+| second draft review | consultant | the changed pin killed only placements after the heartbeat check; two changed rows would become exact duplicates; `?` on a `String` error in an `anyhow` function; the exited-session mutant had no named killer | reset case added to the pin, rows deleted, `create_session` keeps its `Err(message)` form, killer named |
+| implementation | developer | BLOCKED m_9967: `tests/teams/team_validation.rs:344-348` uses `Bad_Name` as the session's own name; the spec and both consultant reviews said that file's own names were all valid (a false claim about existing code) | Amendment 1: the row's own name changed to `valid-owner`; the file added to scope |
+| architect review | architect | the developer's own-name check used `.map(validate_name).transpose().map_err(..)?` to discard a value, and the file mixed `map_err(..)?` with `if let Err(..) { return Err(..) }` | fix round: plain `if let Some(name)`, one `map_err(..)?` style |
+| tester pass | tester | no findings; 22 mutants killed (spec list plus 10 of its own), red phase exactly the two expected pins | none |
+| tester pass | tester | "an invalid name no longer takes the creation gate" has no client-visible seam | recorded as unobservable; not a debt entry (no behaviour depends on it) |
+| architect review (design read) | consultant | `new_session_named` in the new tests copies `common::new_session_request`; a comment prefix "B2:" is an id nobody can look up; `check_against_registry` hides the running-vs-registered split | helper deleted and the common builder used; prefix removed; one-line doc comment added |
+| push gate | architect | the whole-tree cs count is 828 before and after (not lowered): the inlined geometry guard adds one Complex Conditional finding while the removed wrappers clear one elsewhere | accepted on purpose: this is a readability spec; the finding stays rather than a helper that exists only to dodge it |
+
+Mutation result: 22 mutants (the spec's list plus ten of the tester's own), all killed, no survivors.
+
+Left alone by the design read, for the typed `NewSession` spec: `validate_new_session_request` destructures the request and rebuilds the 14-field validation struct by hand, and `create_session` unpacks the same request a second time. A typed wire struct removes both. Pre-existing nit: the local `unnamed` in `validate_session_inputs` holds the session's name.

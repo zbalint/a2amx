@@ -259,7 +259,7 @@ impl Runtime {
             anyhow::bail!("expected new_session");
         };
         let _gate = self.sessions.begin_creation().await;
-        if let Some(message) = self.check_team_and_name(team.as_ref(), name.as_deref()) {
+        if let Err(message) = self.check_against_registry(team.as_ref(), name.as_deref()) {
             return Ok(Response::Error { message });
         }
         let mut env = std::mem::take(env);
@@ -315,33 +315,30 @@ impl Runtime {
         })
     }
 
-    fn check_team_and_name(
+    /// Check team settings against running sessions and own name against every registered session (exited ones included).
+    fn check_against_registry(
         &self,
         team: Option<&messaging::TeamScope>,
         name: Option<&str>,
-    ) -> Option<String> {
+    ) -> Result<(), String> {
         if let Some(scope) = team
             && self.team_settings_conflict(scope)
         {
-            return Some(format!(
+            return Err(format!(
                 "team {} is already running with different settings",
                 scope.name
             ));
         }
-        if let Some(name) = name {
-            if let Err(error) = messaging::validate_name(name) {
-                return Some(error.to_string());
-            }
-            if self
+        if let Some(name) = name
+            && self
                 .sessions
                 .snapshot()
                 .iter()
                 .any(|session| session.name() == Some(name))
-            {
-                return Some(format!("session name {name} is already in use"));
-            }
+        {
+            return Err(format!("session name {name} is already in use"));
         }
-        None
+        Ok(())
     }
 
     async fn prepare_codex(

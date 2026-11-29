@@ -50,18 +50,15 @@ fn split_confine(request: Request) -> Result<(Option<confine::ConfineRequest>, R
     }
 }
 
-fn has_valid_geometry(params: &NewSessionValidation<'_>) -> bool {
-    !params.argv.is_empty() && params.cols > 0 && params.rows > 0
-}
-
 fn validate_session_inputs(params: &NewSessionValidation<'_>) -> Result<Option<Duration>, String> {
-    if !has_valid_geometry(params) {
+    if params.argv.is_empty() || params.cols == 0 || params.rows == 0 {
         return Err("command and nonzero dimensions are required".into());
     }
-    messaging::validate_reset_steps(params.reset).map_err(|error| error.to_string())?;
-    if let Some(message) = validate_watch_lists(params.control_from, params.watch, params.name) {
-        return Err(message);
+    if let Some(name) = params.name {
+        messaging::validate_name(name).map_err(|error| error.to_string())?;
     }
+    messaging::validate_reset_steps(params.reset).map_err(|error| error.to_string())?;
+    validate_watch_lists(params.control_from, params.watch, params.name)?;
     let heartbeat = params
         .heartbeat
         .map(|seconds| messaging::interval_from_seconds(seconds, "heartbeat"))
@@ -73,24 +70,21 @@ fn validate_session_inputs(params: &NewSessionValidation<'_>) -> Result<Option<D
             "session {unnamed}: heartbeat needs a non-empty watch"
         ));
     }
-    if let Some(activity) = params.activity
-        && let Err(error) = activity.validate(!params.watch.is_empty())
-    {
-        return Err(format!("session {unnamed}: {error}"));
+    if let Some(activity) = params.activity {
+        activity
+            .validate(!params.watch.is_empty())
+            .map_err(|error| format!("session {unnamed}: {error}"))?;
     }
     Ok(heartbeat)
 }
 
 fn validate_team_and_role(params: &NewSessionValidation<'_>) -> Result<(), String> {
-    if let Some(scope) = params.team
-        && let Some(message) = validate_team_scope(scope, params.name)
-    {
-        return Err(message);
+    if let Some(scope) = params.team {
+        validate_team_allow_scope(scope)?;
+        validate_session_agent_allow_scope(scope, params.name)?;
     }
-    if let Some(role) = params.role
-        && let Err(error) = messaging::validate_role(role)
-    {
-        return Err(error.to_string());
+    if let Some(role) = params.role {
+        messaging::validate_role(role).map_err(|error| error.to_string())?;
     }
     Ok(())
 }
@@ -103,15 +97,6 @@ fn validate_confinement_preconditions(params: &NewSessionValidation<'_>) -> Resu
         return Err("confinement requires an explicit cwd".into());
     }
     Ok(())
-}
-
-fn validate_new_session_params(
-    params: &NewSessionValidation<'_>,
-) -> Result<Option<Duration>, String> {
-    let heartbeat = validate_session_inputs(params)?;
-    validate_team_and_role(params)?;
-    validate_confinement_preconditions(params)?;
-    Ok(heartbeat)
 }
 
 fn validate_new_session_request(
@@ -137,7 +122,7 @@ fn validate_new_session_request(
     else {
         return Err("expected new_session".into());
     };
-    validate_new_session_params(&NewSessionValidation {
+    let params = NewSessionValidation {
         argv,
         cols: *cols,
         rows: *rows,
@@ -152,32 +137,30 @@ fn validate_new_session_request(
         role: role.as_deref(),
         remote: *remote,
         confined,
-    })
-}
-
-fn validate_watch_entries(watch: &[String], name: Option<&str>) -> Option<String> {
-    for watcher in watch {
-        if let Err(error) = messaging::validate_name(watcher) {
-            return Some(format!("watch entry {watcher:?}: {error}"));
-        }
-        if name == Some(watcher.as_str()) {
-            return Some(format!("session {watcher} watches itself"));
-        }
-    }
-    None
+    };
+    let heartbeat = validate_session_inputs(&params)?;
+    validate_team_and_role(&params)?;
+    validate_confinement_preconditions(&params)?;
+    Ok(heartbeat)
 }
 
 fn validate_watch_lists(
     control_from: &[String],
     watch: &[String],
     name: Option<&str>,
-) -> Option<String> {
+) -> Result<(), String> {
     for controller in control_from {
-        if let Err(error) = messaging::validate_name(controller) {
-            return Some(format!("control_from entry {controller:?}: {error}"));
+        messaging::validate_name(controller)
+            .map_err(|error| format!("control_from entry {controller:?}: {error}"))?;
+    }
+    for watcher in watch {
+        messaging::validate_name(watcher)
+            .map_err(|error| format!("watch entry {watcher:?}: {error}"))?;
+        if name == Some(watcher.as_str()) {
+            return Err(format!("session {watcher} watches itself"));
         }
     }
-    validate_watch_entries(watch, name)
+    Ok(())
 }
 
 fn validate_allow_entries(
@@ -185,31 +168,27 @@ fn validate_allow_entries(
     prefix: &str,
     self_name: Option<&str>,
     self_message: &str,
-) -> Option<String> {
+) -> Result<(), String> {
     let mut seen = HashSet::with_capacity(entries.len());
     for entry in entries {
-        if let Err(error) = messaging::validate_name(entry) {
-            return Some(format!("{prefix} {entry:?}: {error}"));
-        }
+        messaging::validate_name(entry).map_err(|error| format!("{prefix} {entry:?}: {error}"))?;
         if self_name == Some(entry.as_str()) {
-            return Some(self_message.to_owned());
+            return Err(self_message.to_owned());
         }
         if !seen.insert(entry) {
-            return Some(format!("{prefix} {entry:?} is repeated"));
+            return Err(format!("{prefix} {entry:?} is repeated"));
         }
     }
-    None
+    Ok(())
 }
 
-fn validate_team_allow_scope(scope: &messaging::TeamScope) -> Option<String> {
-    if let Err(error) = messaging::validate_name(&scope.name) {
-        return Some(format!("team: {error}"));
-    }
+fn validate_team_allow_scope(scope: &messaging::TeamScope) -> Result<(), String> {
+    messaging::validate_name(&scope.name).map_err(|error| format!("team: {error}"))?;
     if scope.name.ends_with('-') {
-        return Some("team must not end in '-'".into());
+        return Err("team must not end in '-'".into());
     }
     if !scope.private && !scope.allow.is_empty() {
-        return Some("allow needs a private team".into());
+        return Err("allow needs a private team".into());
     }
     validate_allow_entries(
         &scope.allow,
@@ -222,12 +201,13 @@ fn validate_team_allow_scope(scope: &messaging::TeamScope) -> Option<String> {
 fn validate_session_agent_allow_scope(
     scope: &messaging::TeamScope,
     name: Option<&str>,
-) -> Option<String> {
+) -> Result<(), String> {
     if !scope.private && !scope.agents.is_empty() {
-        return Some("allow needs a private team".into());
+        // Kept as "allow needs a private team" because it is client-visible and existing tests freeze this text.
+        return Err("allow needs a private team".into());
     }
     if scope.agents.len() > 16 {
-        return Some("session allow has at most 16 entries".into());
+        return Err("session allow has at most 16 entries".into());
     }
     validate_allow_entries(
         &scope.agents,
@@ -235,11 +215,4 @@ fn validate_session_agent_allow_scope(
         name,
         "session allow entry must not name itself",
     )
-}
-
-fn validate_team_scope(scope: &messaging::TeamScope, name: Option<&str>) -> Option<String> {
-    if let Some(message) = validate_team_allow_scope(scope) {
-        return Some(message);
-    }
-    validate_session_agent_allow_scope(scope, name)
 }

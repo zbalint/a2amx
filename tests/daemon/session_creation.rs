@@ -161,30 +161,6 @@ async fn new_session_validation_messages_and_precedence() {
             None,
             "control_from entry \"Bad_Name\": invalid name \"Bad_Name\": expected [a-z0-9][a-z0-9-]{0,62}",
         ),
-        (
-            false,
-            40,
-            5,
-            vec![],
-            vec![],
-            vec![],
-            None,
-            "Bad_Name",
-            Some(""),
-            "role must not be empty",
-        ),
-        (
-            false,
-            40,
-            5,
-            vec![],
-            vec![],
-            vec![],
-            Some(1),
-            "Bad_Name",
-            None,
-            "session Bad_Name: heartbeat needs a non-empty watch",
-        ),
     ] {
         let response = client
             .request(Request::NewSession {
@@ -391,15 +367,11 @@ async fn failed_validation_does_not_burn_session_number_and_precedence_is_exact(
 
     let mut c5_c6 = base_request();
     if let Request::NewSession {
-        watch,
-        heartbeat,
-        name,
-        ..
+        watch, heartbeat, ..
     } = &mut c5_c6
     {
         *watch = vec!["Bad_Name".into()];
         *heartbeat = Some(0);
-        *name = Some("Bad_Name".into());
     }
     assert_eq!(
         client.request(c5_c6).await.unwrap(),
@@ -774,5 +746,142 @@ async fn cwd_environment_and_argument_boundaries_reach_the_child() {
     }
     assert!(text(&emu).contains("supplied|literal ; $text|xterm-256color|truecolor|"));
     assert!(text(&emu).contains(dir.path().to_str().unwrap()));
+    daemon.shutdown().await.unwrap();
+}
+
+const INVALID_BAD_NAME: &str = "invalid name \"Bad_Name\": expected [a-z0-9][a-z0-9-]{0,62}";
+
+#[tokio::test]
+async fn invalid_own_name_does_not_burn_a_session_number() {
+    let (dir, daemon) = common::start_daemon().await;
+    let mut client = Client::connect(dir.path()).await.unwrap();
+    assert_eq!(
+        client
+            .request(common::new_session_request(Some("Bad_Name"), &["cat"]))
+            .await
+            .unwrap(),
+        Response::Error {
+            message: INVALID_BAD_NAME.into(),
+        }
+    );
+    assert_eq!(create(&mut client, &["cat"], vec![]).await, "s1");
+    daemon.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn invalid_own_name_precedes_a_team_settings_conflict() {
+    use a2amx::messaging::TeamScope;
+
+    let (dir, daemon) = common::start_daemon().await;
+    let mut client = Client::connect(dir.path()).await.unwrap();
+    let mut first = common::new_session_request(Some("worker"), &["cat"]);
+    if let Request::NewSession { team, .. } = &mut first {
+        *team = Some(TeamScope {
+            name: "alpha".into(),
+            private: true,
+            allow: vec![],
+            agents: vec![],
+        });
+    }
+    assert!(matches!(
+        client.request(first).await.unwrap(),
+        Response::Created { .. }
+    ));
+
+    let mut second = common::new_session_request(Some("Bad_Name"), &["cat"]);
+    if let Request::NewSession { team, .. } = &mut second {
+        *team = Some(TeamScope {
+            name: "alpha".into(),
+            private: false,
+            allow: vec![],
+            agents: vec![],
+        });
+    }
+    assert_eq!(
+        client.request(second).await.unwrap(),
+        Response::Error {
+            message: INVALID_BAD_NAME.into(),
+        }
+    );
+    daemon.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn invalid_own_name_precedes_reset_role_and_heartbeat_errors() {
+    let (dir, daemon) = common::start_daemon().await;
+    let mut client = Client::connect(dir.path()).await.unwrap();
+
+    let mut bad_reset = common::new_session_request(Some("Bad_Name"), &["cat"]);
+    if let Request::NewSession { reset, .. } = &mut bad_reset {
+        *reset = vec!["clear".into()];
+    }
+    assert_eq!(
+        client.request(bad_reset).await.unwrap(),
+        Response::Error {
+            message: INVALID_BAD_NAME.into(),
+        }
+    );
+
+    let mut bad_role = common::new_session_request(Some("Bad_Name"), &["cat"]);
+    if let Request::NewSession { role, .. } = &mut bad_role {
+        *role = Some("".into());
+    }
+    assert_eq!(
+        client.request(bad_role).await.unwrap(),
+        Response::Error {
+            message: INVALID_BAD_NAME.into(),
+        }
+    );
+
+    let mut bad_heartbeat = common::new_session_request(Some("Bad_Name"), &["cat"]);
+    if let Request::NewSession { heartbeat, .. } = &mut bad_heartbeat {
+        *heartbeat = Some(1);
+    }
+    assert_eq!(
+        client.request(bad_heartbeat).await.unwrap(),
+        Response::Error {
+            message: INVALID_BAD_NAME.into(),
+        }
+    );
+
+    daemon.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn zero_dimensions_precede_an_invalid_own_name() {
+    let (dir, daemon) = common::start_daemon().await;
+    let mut client = Client::connect(dir.path()).await.unwrap();
+    let mut request = common::new_session_request(Some("Bad_Name"), &["cat"]);
+    if let Request::NewSession { cols, .. } = &mut request {
+        *cols = 0;
+    }
+    assert_eq!(
+        client.request(request).await.unwrap(),
+        Response::Error {
+            message: "command and nonzero dimensions are required".into(),
+        }
+    );
+    daemon.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn nested_confine_precedes_an_invalid_own_name() {
+    use a2amx::confine::ConfineRequest;
+
+    let (dir, daemon) = common::start_daemon().await;
+    let mut client = Client::connect(dir.path()).await.unwrap();
+    let request = Request::Confine {
+        confine: ConfineRequest::default(),
+        request: Box::new(Request::Confine {
+            confine: ConfineRequest::default(),
+            request: Box::new(common::new_session_request(Some("Bad_Name"), &["cat"])),
+        }),
+    };
+    assert_eq!(
+        client.request(request).await.unwrap(),
+        Response::Error {
+            message: "nested confinement requests are not allowed".into(),
+        }
+    );
     daemon.shutdown().await.unwrap();
 }
