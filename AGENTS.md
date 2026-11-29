@@ -72,6 +72,33 @@ existing large files would fail every change. A missing `cs` or `jq` is still an
 `cs delta` (no token, bad base) prints a "skipped" line. The code-health goal is no file over 1,000 lines, tests
 included; the report flags a file that grows past it.
 
+## Engineering standard
+
+This project is an experiment in how well agents follow a workflow and write code a human can
+maintain. It is not vibe coding. The code must read like a skilled senior developer wrote it, and
+the owner must be able to take it over and develop it without agents.
+
+- A CodeScene finding is a prompt to look at the design, never the goal. Do not move code, split
+  a function, add a parameter object or add a wrapper only to clear a finding or pass a gate. Ask
+  whether a senior developer would write this without the finding. If the honest answer is no,
+  change the design, or leave the finding and record why (a false positive, or a rule that would
+  make the code worse), and do not contort the code.
+- A refactor must make the code easier to understand for someone who has not seen the spec: one
+  responsibility per function and module, names that say the domain, one error style per module,
+  no one-line pass-through helpers, no single-caller helper that exists to cut a line count.
+- Do not grow an oversized test by adding a row; add a named test for the behavior instead. Tests
+  say in their names what they pin.
+- Update `docs/` and the module table below in the same commit as a change that moves or adds a
+  responsibility.
+- Follow the workflow with no shortcut: a locked spec, pins written first and shown failing or
+  passing as the spec says, an independent mutation pass, a design read, and fresh checks run by
+  the architect. Report your own deviation from a rule as plainly as a peer's.
+- Say what you checked and what you assumed. Never state that a command is still running, a peer
+  is idle, or a check passed without having looked.
+- The review record is evidence for evaluating the team: record every problem found, who found it,
+  and every miss, the architect's included, and mark a change that satisfies CodeScene without
+  being clearer to read.
+
 ## Semgrep rules
 
 Rules live in `.semgrep/rules/`, one per invariant, with a same-named fixture in `.semgrep/tests/`;
