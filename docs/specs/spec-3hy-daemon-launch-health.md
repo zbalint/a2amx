@@ -62,3 +62,25 @@ Any behavior or message change; `start_session_tasks`, `sample_activity`, channe
 | the validate functions use no `self` | `launch.rs:107-119`, `:181-288`, `:458-545` (`plan_confinement` `:123-179` takes `&self` and stays) | read (associated fns without receiver; `team_settings_conflict` and `check_team_and_name` are the two that read `self.sessions` and stay) |
 | `apply_session_identity_env` has one caller and uses `self` only for `host_name` | `launch.rs:311-329`, `:420` | read |
 | error literals are pinned by named tests | table to be filled by the developer (section 2) | pending |
+
+## Review record
+
+Models: architect Claude Sonnet 5.5; consultant Claude (consultant session, model not exposed to the architect); developer Gemini 4 Hydrogen (Medium) on antigravity (no advisor); tester opencode-go/deepseek-v4.1-flash on OMP (advisor model not exposed).
+
+BLOCKED/amend cycles: 0.
+
+| Found at | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| draft review | consultant | the target shape would not clear `create_session` Large Method: a struct-pattern destructure and an inline `messaging::address(...)` argument both grow under rustfmt (74 lines, still flagged) | spec changed to bind `admitted` whole and bind `address` first; line budget stated after `cargo fmt` (67) |
+| draft review | consultant | `Admitted` visibility unstated: sibling-module field access and `-D warnings` (`private_interfaces`) need `pub(super)` | stated in section 3 |
+| draft review | consultant | the acceptance `git diff` cannot see the untracked new file, and "byte for byte" was false after de-indentation and removing `Self::` | acceptance changed to a literal-multiset diff, token-identity after `cargo fmt`, and `git diff --no-index` |
+| draft review | consultant | section 2 named the wrong test for the identity env (the real pins are `tests/broker/sessions_and_naming.rs:615-701`); the `session {watcher} watches itself` prefix had no exact pin; wrong line anchors (`:19-34`, `:107-119`) and a wrong claim about `self` use | section 2, section 7 and the anchors corrected; the pin added in Step A |
+| draft review | consultant | a file-level `String Heavy Function Arguments` finding was possible on the new file | developer ran `cs` first; the file scored 10.00 |
+| tester pass | tester (deepseek-v4.1-flash) | mutant M1 first targeted a substring test and survived; the exact pin is `tests/daemon/confine.rs:232` | rerun on the exact pin, killed; recorded as test-strength context |
+| tester pass | tester (deepseek-v4.1-flash) | the tester printed environment variable names with `env \| cut -d= -f1` (no values) against the "no env/printenv" rule | recorded as a procedural deviation, no secret exposed |
+| tester pass | tester (deepseek-v4.1-flash) | the tester's whole-tree file list omitted the four tracked `.semgrep/tests/*.rs` files; the count (828) was unaffected | corrected by the tester (m_9918) |
+| architect review | consultant | F1: `create_session` mutates `admitted.request` through a borrow, then moves it; destructure `admitted` into locals | declined: rustfmt prints the three-field pattern vertically (about five lines), which would put `create_session` back over 70 lines |
+| architect review | consultant | F2, F3, F4: the own-name `validate_name` in `check_team_and_name` belongs with the moved cluster but moving it changes error precedence; `validate_new_session_params`, `has_valid_geometry` and `validate_team_scope` are metric-era pass-throughs; the module mixes `Result<_, String>` and `Option<String>` errors | follow-ups, not in a move-only spec |
+| push gate | architect | `cs delta` reports the pre-existing table test `new_session_validation_messages_and_precedence` (208 lines) twelve lines longer from the new self-watch pin row | accepted: the whole-tree count falls 831 to 828; the table is split in the later tests batch |
+
+Mutation result: 33 mutants, 33 killed; `session id space exhausted` has no seam (expected survivor).

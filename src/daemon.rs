@@ -29,6 +29,7 @@ mod registry;
 mod remote;
 mod reports;
 mod serve;
+mod session_request;
 mod trust;
 mod views;
 use lifecycle::Tasks;
