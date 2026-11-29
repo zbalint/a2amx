@@ -61,6 +61,7 @@ impl Drop for Cleanup<'_> {
     }
 }
 
+mod activity_start_reset;
 mod daemon_lifecycle;
 mod heartbeat_and_activity;
 mod kill_and_down;

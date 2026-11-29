@@ -635,7 +635,7 @@ async fn agy_background_job_suppresses_idle_activity_notice_while_row_stays() {
     let watcher = spawn_activity_watcher(&mut admin, vec!["p".into(), "q".into()]).await;
     let _p = spawn_screen_session(&mut admin, "p", Harness::Agy, &job_below).await;
     let q_command = format!(
-        "stty raw -echo; printf '\\033[2J\\033[?2004h\\033[2;1H{rules}\\033[3;1H> \\033[4;1H{rules}{job_below}\\033[3;3H\\033[?25h'; sleep 2; printf '\\033[2J\\033[?2004h\\033[2;1H{rules}\\033[3;1H> \\033[4;1H{rules}\\033[3;3H\\033[?25h'; exec cat >/dev/null"
+        "stty raw -echo; printf '\\033[2J\\033[?2004h\\033[2;1H{rules}\\033[3;1H> \\033[4;1H{rules}{job_below}\\033[3;3H\\033[?25h'; sleep 14; printf '\\033[2J\\033[?2004h\\033[2;1H{rules}\\033[3;1H> \\033[4;1H{rules}\\033[3;3H\\033[?25h'; exec cat >/dev/null"
     );
     let Response::Created { .. } = admin
         .request(Request::NewSession {
@@ -662,7 +662,7 @@ async fn agy_background_job_suppresses_idle_activity_notice_while_row_stays() {
         panic!("expected q created");
     };
 
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(25);
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(40);
     let text = loop {
         let Response::Screen { lines } = admin
             .request(Request::Screen {
@@ -686,6 +686,102 @@ async fn agy_background_job_suppresses_idle_activity_notice_while_row_stays() {
     assert!(
         !text.contains("- p: idle"),
         "unexpected p: idle notice while job row present:\n{text}"
+    );
+    daemon.shutdown().await.unwrap();
+}
+
+async fn wait_for_ready_explain(admin: &mut Client, session_id: &str) {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
+    loop {
+        let Response::Explain { info } = admin
+            .request(Request::Explain {
+                session: session_id.to_owned(),
+            })
+            .await
+            .unwrap()
+        else {
+            panic!("expected explain response");
+        };
+        if info.ready == Some(true) {
+            return;
+        }
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "timed out waiting for Agy peer readiness"
+        );
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+}
+
+async fn wait_for_watcher_p_working(admin: &mut Client, watcher: &str) -> String {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(25);
+    loop {
+        let Response::Screen { lines } = admin
+            .request(Request::Screen {
+                session: watcher.to_owned(),
+            })
+            .await
+            .unwrap()
+        else {
+            panic!("expected screen response");
+        };
+        let text = lines.join("\n");
+        if text.contains("- p: working") || tokio::time::Instant::now() >= deadline {
+            return text;
+        }
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+}
+
+#[tokio::test]
+async fn agy_startup_and_settling_tail_send_no_activity_notice() {
+    let dir = tempfile::tempdir().unwrap();
+    let daemon = common::start_daemon_in(dir.path(), Some("host-a"), Limits::default()).await;
+    let mut admin = Client::connect(dir.path()).await.unwrap();
+    let rules = "─".repeat(40);
+
+    let watcher = spawn_activity_watcher(&mut admin, vec!["p".into()]).await;
+    // On the old code, the Tracker's first settled state is silent and the start-tail artifact
+    // surfaces ~11 s after the latch as `- p: idle (was working)` before real work begins.
+    let p_command = format!(
+        "stty raw -echo; printf '\\033[?2004h'; i=0; while [ \"$i\" -lt 20 ]; do printf '\\rboot %d' \"$i\"; sleep 1; i=$((i+1)); done; printf '\\033[2J\\033[?2004h\\033[2;1H{rules}\\033[3;1H> \\033[4;1H{rules}\\033[3;3H\\033[?25h'; sleep 18; j=0; while [ \"$j\" -lt 4 ]; do printf '\\033[2J\\rwork %d' \"$j\"; sleep 1; j=$((j+1)); done; exec cat >/dev/null"
+    );
+    let Response::Created { session: p_id } = admin
+        .request(Request::NewSession {
+            argv: vec!["sh".into(), "-c".into(), p_command],
+            cols: 40,
+            rows: 10,
+            cwd: None,
+            env: vec![],
+            reset: vec![],
+            control_from: vec![],
+            watch: vec![],
+            name: Some("p".into()),
+            harness: Harness::Agy,
+            deliver: None,
+            heartbeat: None,
+            activity: None,
+            team: None,
+            role: None,
+            remote: None,
+        })
+        .await
+        .unwrap()
+    else {
+        panic!("expected p created");
+    };
+
+    wait_for_ready_explain(&mut admin, &p_id).await;
+    tokio::time::sleep(Duration::from_secs(15)).await;
+
+    let joined = wait_for_watcher_p_working(&mut admin, &watcher).await;
+    let p_lines: Vec<&str> = joined
+        .lines()
+        .filter(|line| line.starts_with("- p:"))
+        .collect();
+    assert!(
+        p_lines.len() == 1 && p_lines[0].starts_with("- p: working"),
+        "expected `- p: working` as first and only `- p:` line, got {p_lines:?}\nfull screen:\n{joined}"
     );
     daemon.shutdown().await.unwrap();
 }

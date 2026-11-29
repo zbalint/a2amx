@@ -2,7 +2,7 @@ use std::fs::File;
 use std::io::{Read, Write};
 use std::os::fd::BorrowedFd;
 use std::os::unix::process::ExitStatusExt;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc as std_mpsc;
 use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 use std::time::{Duration, Instant};
@@ -337,6 +337,7 @@ impl Session {
             daemon_ended: AtomicBool::new(false),
             resetting: AtomicBool::new(false),
             ready_latched: AtomicBool::new(false),
+            calm_from: AtomicU64::new(0),
         })
     }
 }

@@ -83,3 +83,29 @@ After the tester pass and the consultant design read (the implementation is acce
 - Section 5, mutation list: the mutant "stamp written after `resetting` clears" is an expected survivor (equivalent at a 1 s poll with thresholds of 1 s or more: the gap is a few instructions and one working sample never reaches `working_after`). The `exit_code` guard in `activity_starting` is killed by `status_reporting::exited_never_ready_team_member_is_not_starting`, not by `:147`. Removing the Generic exemption is killed by `status_reporting.rs:147` (`generic never starting`), not by the running-activity pins.
 - Pins 1 and 2 need a positive control and a stronger oracle (a fixed-wait "no notice" pin leaves about 3 s of margin under load): after the quiet window, `p` does real work for 3 s or more, and the test waits until the watcher shows `- p: working`, then asserts that this is the first and only `- p:` line before the control's own idle (the old-code artifact appears earlier). Pin 1 drops the vacuous `a2amx messages` check (it prints only a subject table, never the body); the watcher screen is the oracle.
 - `Session::stamp_calm_from` is private (its only callers are `session.rs` and its child `session/reset.rs`); the Generic skip in `observe_ready` carries a one-line why comment.
+
+## Review record
+
+Models: architect Claude Sonnet 5.5; consultant Claude (consultant session, model not exposed to the architect); developer Gemini 4 Hydrogen (Medium) on antigravity (no advisor); tester opencode-go/deepseek-v4.1-flash on OMP (advisor model not exposed).
+
+BLOCKED/amend cycles: 0 BLOCKED; 1 amendment (Amendment 1, after the tester pass and the design read).
+
+Origin: the spec was not a `cs` finding. It fixes a defect found while working: a peer start or reset is announced as work by an activity watcher with short thresholds, so the team file kept `working_after = 35s`. The architect drafted the first version without checking the 10 s settling tail; the owner pointed out the symptom (notices on agent start-up when thresholds are lowered).
+
+| Found at | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| draft review | consultant | the first draft cannot go green: the 10 s `ACTIVITY_QUIET` tail after every not-ready-to-ready transition announces working at the reset end and idle ten seconds later, even when the reset itself is ignored | spec rewritten: a calm stamp at the ready latch and at the reset end, so short thresholds work |
+| draft review | consultant | the first draft's fallback pin (`Request::List` ACTIVITY `busy`) exercises `session_activity_cause`, not `session_working` | dropped |
+| second draft review | consultant | stamping the latch for every harness breaks `heartbeat_and_activity.rs:254` deterministically and `broker/agy.rs:629` depending on the poll phase (both encode the start artifact) | stamp only for non-Generic harnesses; `:629` amended (`sleep 14`, deadline 40 s) |
+| second draft review | consultant | `Mutex<Option<Instant>>` would nest a lock under the state lock; stamp ordering at the reset end and first-latch-only were unstated | `AtomicU64` nanoseconds since `started`; both rules written into section 3 |
+| second draft review | consultant | the Agy pin could not use the `kill_and_down.rs` fake-agy seam; the in-process path in `tests/broker/agy.rs` runs the activity watcher | pin 2 moved to `tests/broker/agy.rs`; `kill_and_down.rs` out of scope |
+| tester pass | tester (deepseek-v4.1-flash) | spec section 5 names the wrong killers: the `exit_code` mutant is killed by `status_reporting::exited_never_ready_team_member_is_not_starting` and the Generic-exemption mutant by `status_reporting.rs:147`, not by the running-activity pins | corrected in Amendment 1 |
+| tester pass | tester (deepseek-v4.1-flash) | the stamp-after-clear mutant survives (a few instructions against a 1 s poll) | recorded as an expected survivor |
+| tester pass | tester (deepseek-v4.1-flash) | pin 1's `a2amx messages` check is vacuous (it prints a subject table, never a body) | removed in the fix round |
+| architect review | consultant | both negative pins lacked a positive control and relied on a fixed wait (about 3 s margin under load); the spec said the old-code failure is a working notice, it is an idle notice | positive control added to both pins (first and only `- p:` line is the working one); spec corrected in Amendment 1; verified red on `git archive HEAD` |
+| architect review | consultant | `stamp_calm_from` visibility; the Generic skip had no why comment | made private; comment added (the architect shortened the comment and removed its test line number) |
+| after tester pass | developer (self-reported) | an unrelated timing flake in `tests/relay` `pairing::gateway_run_pair_binary_prompts_and_writes_record` under load on one run | full rerun clean (1552 passed); recorded as a pre-existing flake |
+
+Mutation result: 10 mutants M1-M10; 9 killed, 1 survivor (stamp after the `resetting` clear, equivalent at a 1 s poll).
+
+Engineering note (cs-driven vs engineering): this is a defect fix, not a metric move. The cost accepted: real work within 10 s after a non-Generic ready latch or after a reset is detected up to 10 s late.

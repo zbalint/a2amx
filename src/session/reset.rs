@@ -23,6 +23,7 @@ pub(crate) struct ResetGuard<'a>(&'a Session);
 
 impl Drop for ResetGuard<'_> {
     fn drop(&mut self) {
+        self.0.stamp_calm_from();
         self.0.resetting.store(false, Ordering::Release);
         self.0.message_notify.notify_one();
     }

@@ -6,7 +6,7 @@
 //! `Pty::on_resize`, which would exit the process on failure.
 
 use std::fs::File;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -84,6 +84,7 @@ pub struct Session {
     // shortcut: Codex in-flight delivery is not gated; add a Codex in-flight flag to Session if a message lands inside a reset.
     resetting: AtomicBool,
     ready_latched: AtomicBool,
+    calm_from: AtomicU64,
 }
 
 struct Shared {
@@ -224,22 +225,47 @@ impl Session {
         )
     }
 
+    fn stamp_calm_from(&self) {
+        let ns = u64::try_from(
+            Instant::now()
+                .saturating_duration_since(self.started)
+                .as_nanos(),
+        )
+        .unwrap_or(u64::MAX)
+        .max(1);
+        self.calm_from.store(ns, Ordering::Release);
+    }
+
+    pub(crate) fn calm_from(&self) -> Option<Instant> {
+        let ns = self.calm_from.load(Ordering::Acquire);
+        (ns != 0).then(|| self.started + Duration::from_nanos(ns))
+    }
+
     pub(crate) fn observe_ready(&self, state: &State) -> bool {
         let ready = harness::ready(
             self.harness,
             &state.emulator.screen(),
             state.emulator.is_scrolled(),
         );
-        if ready {
+        if ready && !self.ready_latched.load(Ordering::Acquire) {
+            // A Generic session never starts, so its latch ends no start; stamping it would
+            // hide the first idle notice of a watched Generic peer.
+            if !matches!(self.harness, Harness::Generic) {
+                self.stamp_calm_from();
+            }
             self.ready_latched.store(true, Ordering::Release);
         }
         ready
     }
 
-    pub(crate) fn starting(&self) -> bool {
+    pub(crate) fn activity_starting(&self) -> bool {
         self.exit_code().is_none()
-            && !matches!(self.harness, Harness::Generic | Harness::Agy)
+            && !matches!(self.harness, Harness::Generic)
             && !self.ready_latched.load(Ordering::Acquire)
+    }
+
+    pub(crate) fn starting(&self) -> bool {
+        self.activity_starting() && !matches!(self.harness, Harness::Agy)
     }
 
     pub(crate) fn channel(&self) -> bool {
