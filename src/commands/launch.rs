@@ -252,6 +252,7 @@ pub(super) struct NewOptions {
 }
 
 /// What a session's harness command is wired with.
+#[derive(Clone, Copy)]
 pub(super) struct Wiring<'a> {
     pub(super) harness: Harness,
     pub(super) cwd: &'a Path,
@@ -335,6 +336,39 @@ pub(super) async fn wired_command(
     }
 }
 
+/// Build the session environment from the process environment and wiring.
+///
+/// Drops any inherited `A2AMX_ROLE`: the daemon takes the last one in the
+/// environment, so a session launched from inside a role-labelled session
+/// would otherwise inherit the launcher's role. Adds the client half of the
+/// three daemon carriers (`A2AMX_NO_AUTHORIZE_PEERS` read by `prepare_codex`,
+/// `A2AMX_ROLE` read by `apply_session_identity_env`, and
+/// `A2AMX_CLAUDE_CHANNEL` read by `prepare_session_identity`). `A2AMX_BIN` is
+/// a child variable passed through to the OMP child for its extension, not a
+/// daemon carrier.
+fn session_env(wiring: Wiring<'_>) -> anyhow::Result<Vec<(String, String)>> {
+    let mut env: Vec<(String, String)> = std::env::vars().collect();
+    env.retain(|(key, _)| key != crate::codex::ROLE_ENV);
+    if wiring.harness == Harness::Omp {
+        env.push((
+            "A2AMX_BIN".to_owned(),
+            std::env::current_exe()?.to_string_lossy().into_owned(),
+        ));
+    }
+    if wiring.harness == Harness::Codex && !wiring.authorize_peers {
+        env.push((crate::codex::NO_AUTHORIZE_ENV.to_owned(), "1".to_owned()));
+    }
+    if wiring.harness == Harness::Codex
+        && let Some(role) = wiring.role
+    {
+        env.push((crate::codex::ROLE_ENV.to_owned(), role.to_owned()));
+    }
+    if wiring.harness == Harness::Claude && wiring.channel {
+        env.push((crate::harness::CHANNEL_ENV.to_owned(), "1".to_owned()));
+    }
+    Ok(env)
+}
+
 fn resolve_confine_paths(
     base: &Path,
     option: &str,
@@ -414,39 +448,17 @@ pub(super) async fn create_session(
     }
     validate_watch_options(&watch, activity.as_ref(), heartbeat)?;
     let harness = harness.unwrap_or_else(|| Harness::infer(&command));
-    let command = wired_command(
-        home,
-        command,
-        Wiring {
-            harness,
-            cwd: &cwd,
-            role: role.as_deref(),
-            authorize_peers: !no_authorize_peers,
-            channel: !no_channel,
-            install_extension: true,
-        },
-    )
-    .await?;
+    let wiring = Wiring {
+        harness,
+        cwd: &cwd,
+        role: role.as_deref(),
+        authorize_peers: !no_authorize_peers,
+        channel: !no_channel,
+        install_extension: true,
+    };
+    let command = wired_command(home, command, wiring).await?;
     let cwd = cwd.to_string_lossy().into_owned();
-    let mut env: Vec<(String, String)> = std::env::vars().collect();
-    env.retain(|(key, _)| key != crate::codex::ROLE_ENV);
-    if harness == Harness::Omp {
-        env.push((
-            "A2AMX_BIN".to_owned(),
-            std::env::current_exe()?.to_string_lossy().into_owned(),
-        ));
-    }
-    if harness == Harness::Codex && no_authorize_peers {
-        env.push((crate::codex::NO_AUTHORIZE_ENV.to_owned(), "1".to_owned()));
-    }
-    if harness == Harness::Codex
-        && let Some(role) = &role
-    {
-        env.push((crate::codex::ROLE_ENV.to_owned(), role.clone()));
-    }
-    if harness == Harness::Claude && !no_channel {
-        env.push((crate::harness::CHANNEL_ENV.to_owned(), "1".to_owned()));
-    }
+    let env = session_env(wiring)?;
     let session = NewSession {
         argv: command,
         cols,

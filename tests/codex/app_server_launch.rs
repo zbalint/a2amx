@@ -157,6 +157,131 @@ async fn inherited_role_is_removed_by_the_cli_before_codex_launch() {
     drop(daemon);
 }
 
+async fn run_a2amx(home: &std::path::Path, args: &[&str], env: &[(&str, &str)]) {
+    let home = home.to_owned();
+    let args: Vec<String> = args.iter().map(|s| (*s).to_owned()).collect();
+    let env: Vec<(String, String)> = env
+        .iter()
+        .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+        .collect();
+    let output = tokio::task::spawn_blocking(move || {
+        Command::new(env!("CARGO_BIN_EXE_a2amx"))
+            .current_dir(&home)
+            .arg("--home")
+            .arg(&home)
+            .args(&args)
+            .stdin(std::process::Stdio::null())
+            .env_remove("A2AMX_ROLE")
+            .env_remove("A2AMX_NO_AUTHORIZE_PEERS")
+            .envs(env)
+            .env_remove("A2AMX_BIN")
+            .output()
+    })
+    .await
+    .unwrap()
+    .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+async fn server_args(dir: &std::path::Path) -> Vec<String> {
+    common::eventually(|| async {
+        let path = dir.join("server.args");
+        complete(&path).map(|text| text.lines().map(str::to_owned).collect::<Vec<_>>())
+    })
+    .await
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn no_authorize_peers_cli_flag_leaves_developer_instructions_out() {
+    let dir = tempfile::tempdir().unwrap();
+    let daemon = common::start_daemon_in(dir.path(), Some("host-a"), Limits::default()).await;
+    let bin = tempfile::tempdir().unwrap();
+    let program = bin.path().join("codex");
+    std::fs::write(&program, FAKE_CODEX).unwrap();
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let socket = bin.path().join("s.sock");
+    let _fake = FakeCodex::bind(&socket);
+    let args_dir = dir.path().to_string_lossy().into_owned();
+    let path = std::env::var("PATH").unwrap_or_default();
+    let socket_str = socket.to_string_lossy().into_owned();
+    let program_str = program.to_string_lossy().into_owned();
+    run_a2amx(
+        dir.path(),
+        &[
+            "new",
+            "--detach",
+            "--harness",
+            "codex",
+            "--no-authorize-peers",
+            "--",
+            &program_str,
+        ],
+        &[
+            ("ARGS_DIR", &args_dir),
+            ("PATH", &path),
+            ("FAKE_SOCKET", &socket_str),
+        ],
+    )
+    .await;
+    let server = server_args(dir.path()).await;
+    assert!(
+        server
+            .iter()
+            .all(|argument| !argument.starts_with("developer_instructions=")),
+        "expected no developer_instructions, got: {server:?}"
+    );
+    drop(daemon);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn role_team_up_passes_role_line_to_codex_developer_instructions() {
+    let dir = tempfile::tempdir().unwrap();
+    let daemon = common::start_daemon_in(dir.path(), Some("host-a"), Limits::default()).await;
+    let bin = tempfile::tempdir().unwrap();
+    let program = bin.path().join("codex");
+    std::fs::write(&program, FAKE_CODEX).unwrap();
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let socket = bin.path().join("s.sock");
+    let _fake = FakeCodex::bind(&socket);
+    let team_file = dir.path().join("team.toml");
+    std::fs::write(
+        &team_file,
+        format!(
+            "[[session]]\nname = 'worker'\nrole = 'developer'\ncommand = ['{}']\n",
+            program.display()
+        ),
+    )
+    .unwrap();
+    let args_dir = dir.path().to_string_lossy().into_owned();
+    let path = std::env::var("PATH").unwrap_or_default();
+    let socket_str = socket.to_string_lossy().into_owned();
+    let team_str = team_file.to_string_lossy().into_owned();
+    run_a2amx(
+        dir.path(),
+        &["team", "up", "--detach", "--file", &team_str],
+        &[
+            ("ARGS_DIR", &args_dir),
+            ("PATH", &path),
+            ("FAKE_SOCKET", &socket_str),
+        ],
+    )
+    .await;
+    let server = server_args(dir.path()).await;
+    assert!(
+        server.iter().any(|argument| {
+            argument.starts_with("developer_instructions=")
+                && argument.contains("Operator-assigned role for this session: developer.")
+        }),
+        "expected developer_instructions with role line, got: {server:?}"
+    );
+    run_a2amx(dir.path(), &["team", "down", "--file", &team_str], &[]).await;
+    daemon.shutdown().await.unwrap();
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_socket_path_beyond_sun_len_is_reached_through_the_link_the_server_makes() {
     let case = Case::start_deep().await;

@@ -12,6 +12,7 @@ async fn capture_launch(
 ) -> anyhow::Result<(Vec<String>, String)> {
     let args_path = home.join("arguments");
     let bin_path = home.join("binary");
+    let no_auth_path = home.join("no_authorize");
     let home = home.to_path_buf();
     let harness = harness.to_owned();
     let output = tokio::task::spawn_blocking({
@@ -23,9 +24,9 @@ async fn capture_launch(
             if !authorize {
                 command.arg("--no-authorize-peers");
             }
-            command.args(["--", "sh", "-c", "printf '%s\\n' \"$@\" >\"$ARGS\"; printf '%s' \"${A2AMX_BIN-unset}\" >\"$BIN\"; sleep 30", "sh"])
-                .env("ARGS", args_path).env("BIN", bin_path)
-                .env_remove("A2AMX_BIN").stdin(Stdio::null()).output()
+            command.args(["--", "sh", "-c", "printf '%s\\n' \"$@\" >\"$ARGS\"; printf '%s' \"${A2AMX_NO_AUTHORIZE_PEERS-unset}\" >\"$NO_AUTH\"; printf '%s' \"${A2AMX_BIN-unset}\" >\"$BIN\"; sleep 30", "sh"])
+                .env("ARGS", args_path).env("NO_AUTH", no_auth_path).env("BIN", bin_path)
+                .env_remove("A2AMX_BIN").env_remove("A2AMX_NO_AUTHORIZE_PEERS").stdin(Stdio::null()).output()
         }
     }).await??;
     assert!(
@@ -99,14 +100,29 @@ async fn no_authorize_peers_leaves_the_operator_line_out() -> anyhow::Result<()>
     Ok(())
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn generic_sessions_get_no_a2amx_bin() -> anyhow::Result<()> {
+async fn launch_generic(authorize: bool) -> anyhow::Result<(tempfile::TempDir, String)> {
     let state = tempfile::tempdir()?;
     let user_home = tempfile::tempdir()?;
     let runtime = tempfile::tempdir()?;
     let _daemon = common::spawn_daemon_process(state.path(), user_home.path(), runtime.path());
-    let (_, bin) = capture_launch(state.path(), "generic", true).await?;
+    let (_, bin) = capture_launch(state.path(), "generic", authorize).await?;
+    Ok((state, bin))
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn generic_sessions_get_no_a2amx_bin() -> anyhow::Result<()> {
+    let (_state, bin) = launch_generic(true).await?;
     assert_eq!(bin, "unset");
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn generic_no_authorize_peers_leaves_carrier_unset() -> anyhow::Result<()> {
+    let (state, _) = launch_generic(false).await?;
+    assert_eq!(
+        std::fs::read_to_string(state.path().join("no_authorize"))?,
+        "unset"
+    );
     Ok(())
 }
 
