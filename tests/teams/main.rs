@@ -6,7 +6,7 @@ mod common;
 use a2amx::client::Client;
 use a2amx::harness::{Deliver, Harness};
 use a2amx::messaging::TeamScope;
-use a2amx::wire::{Request, Response};
+use a2amx::wire::{NewSession, Request, Response};
 use common::pty::PtyHarness;
 use std::path::Path;
 use std::process::{Command, Output};

@@ -2,7 +2,7 @@ use super::*;
 
 async fn exit_session(admin: &mut Client, name: &str, team: TeamScope) -> String {
     let response = admin
-        .request(Request::NewSession {
+        .request(Request::NewSession(NewSession {
             argv: vec!["sh".into(), "-c".into(), "exit 0".into()],
             cols: 40,
             rows: 10,
@@ -19,7 +19,7 @@ async fn exit_session(admin: &mut Client, name: &str, team: TeamScope) -> String
             remote: None,
             heartbeat: None,
             activity: None,
-        })
+        }))
         .await
         .unwrap();
     let Response::Created { session } = response else {

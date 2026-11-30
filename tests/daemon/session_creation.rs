@@ -163,7 +163,7 @@ async fn new_session_validation_messages_and_precedence() {
         ),
     ] {
         let response = client
-            .request(Request::NewSession {
+            .request(Request::NewSession(NewSession {
                 argv: if empty_argv {
                     vec![]
                 } else {
@@ -184,7 +184,7 @@ async fn new_session_validation_messages_and_precedence() {
                 team: None,
                 role: role.map(str::to_owned),
                 remote: None,
-            })
+            }))
             .await
             .unwrap();
         assert_eq!(
@@ -210,7 +210,7 @@ async fn failed_spawns_and_zero_sizes_leave_no_sessions() {
     ] {
         assert!(matches!(
             client
-                .request(Request::NewSession {
+                .request(Request::NewSession(NewSession {
                     argv,
                     cols,
                     rows,
@@ -227,7 +227,7 @@ async fn failed_spawns_and_zero_sizes_leave_no_sessions() {
                     team: None,
                     role: None,
                     remote: None,
-                })
+                }))
                 .await
                 .unwrap(),
             Response::Error { .. }
@@ -305,27 +305,29 @@ async fn failed_validation_does_not_burn_session_number_and_precedence_is_exact(
     let (dir, daemon) = common::start_daemon().await;
     let mut client = Client::connect(dir.path()).await.unwrap();
 
-    let base_request = || Request::NewSession {
-        argv: vec!["sh".into(), "-c".into(), "sleep 30".into()],
-        cols: 40,
-        rows: 5,
-        cwd: None,
-        env: vec![],
-        reset: vec![],
-        control_from: vec![],
-        watch: vec![],
-        name: None,
-        harness: a2amx::harness::Harness::Generic,
-        deliver: None,
-        heartbeat: None,
-        activity: None,
-        team: None,
-        role: None,
-        remote: None,
+    let base_request = || {
+        Request::NewSession(NewSession {
+            argv: vec!["sh".into(), "-c".into(), "sleep 30".into()],
+            cols: 40,
+            rows: 5,
+            cwd: None,
+            env: vec![],
+            reset: vec![],
+            control_from: vec![],
+            watch: vec![],
+            name: None,
+            harness: a2amx::harness::Harness::Generic,
+            deliver: None,
+            heartbeat: None,
+            activity: None,
+            team: None,
+            role: None,
+            remote: None,
+        })
     };
 
     let mut zero_dims = base_request();
-    if let Request::NewSession { cols, .. } = &mut zero_dims {
+    if let Request::NewSession(NewSession { cols, .. }) = &mut zero_dims {
         *cols = 0;
     }
     assert_eq!(
@@ -337,7 +339,7 @@ async fn failed_validation_does_not_burn_session_number_and_precedence_is_exact(
     assert_eq!(create(&mut client, &["cat"], vec![]).await, "s1");
 
     let mut c3_c4 = base_request();
-    if let Request::NewSession { argv, reset, .. } = &mut c3_c4 {
+    if let Request::NewSession(NewSession { argv, reset, .. }) = &mut c3_c4 {
         argv.clear();
         *reset = vec!["bad".into()];
     }
@@ -349,11 +351,11 @@ async fn failed_validation_does_not_burn_session_number_and_precedence_is_exact(
     );
 
     let mut c4_c5 = base_request();
-    if let Request::NewSession {
+    if let Request::NewSession(NewSession {
         reset,
         control_from,
         ..
-    } = &mut c4_c5
+    }) = &mut c4_c5
     {
         *reset = vec!["bad".into()];
         *control_from = vec!["Bad_Name".into()];
@@ -366,9 +368,9 @@ async fn failed_validation_does_not_burn_session_number_and_precedence_is_exact(
     );
 
     let mut c5_c6 = base_request();
-    if let Request::NewSession {
+    if let Request::NewSession(NewSession {
         watch, heartbeat, ..
-    } = &mut c5_c6
+    }) = &mut c5_c6
     {
         *watch = vec!["Bad_Name".into()];
         *heartbeat = Some(0);
@@ -381,7 +383,7 @@ async fn failed_validation_does_not_burn_session_number_and_precedence_is_exact(
     );
 
     let mut c6_c7 = base_request();
-    if let Request::NewSession { heartbeat, .. } = &mut c6_c7 {
+    if let Request::NewSession(NewSession { heartbeat, .. }) = &mut c6_c7 {
         *heartbeat = Some(0);
     }
     assert_eq!(
@@ -394,11 +396,11 @@ async fn failed_validation_does_not_burn_session_number_and_precedence_is_exact(
     );
 
     let mut c7_c8 = base_request();
-    if let Request::NewSession {
+    if let Request::NewSession(NewSession {
         heartbeat,
         activity,
         ..
-    } = &mut c7_c8
+    }) = &mut c7_c8
     {
         *heartbeat = Some(10);
         *activity = Some(ActivityWatch {
@@ -414,7 +416,7 @@ async fn failed_validation_does_not_burn_session_number_and_precedence_is_exact(
     );
 
     let mut c8_c9 = base_request();
-    if let Request::NewSession { activity, team, .. } = &mut c8_c9 {
+    if let Request::NewSession(NewSession { activity, team, .. }) = &mut c8_c9 {
         *activity = Some(ActivityWatch {
             working_after: None,
             idle_after: None,
@@ -434,7 +436,7 @@ async fn failed_validation_does_not_burn_session_number_and_precedence_is_exact(
     );
 
     let mut c9_c10 = base_request();
-    if let Request::NewSession { team, role, .. } = &mut c9_c10 {
+    if let Request::NewSession(NewSession { team, role, .. }) = &mut c9_c10 {
         *team = Some(TeamScope {
             name: "Bad_Team".into(),
             private: true,
@@ -451,7 +453,7 @@ async fn failed_validation_does_not_burn_session_number_and_precedence_is_exact(
     );
 
     let mut c10_c11 = base_request();
-    if let Request::NewSession { role, remote, .. } = &mut c10_c11 {
+    if let Request::NewSession(NewSession { role, remote, .. }) = &mut c10_c11 {
         *role = Some("".into());
         *remote = Some(RemoteMode::Both);
     }
@@ -463,7 +465,7 @@ async fn failed_validation_does_not_burn_session_number_and_precedence_is_exact(
     );
 
     let mut running_team = base_request();
-    if let Request::NewSession { name, team, .. } = &mut running_team {
+    if let Request::NewSession(NewSession { name, team, .. }) = &mut running_team {
         *name = Some("worker".into());
         *team = Some(TeamScope {
             name: "alpha".into(),
@@ -478,7 +480,7 @@ async fn failed_validation_does_not_burn_session_number_and_precedence_is_exact(
     ));
 
     let mut c12_c13 = base_request();
-    if let Request::NewSession { name, team, .. } = &mut c12_c13 {
+    if let Request::NewSession(NewSession { name, team, .. }) = &mut c12_c13 {
         *name = Some("other".into());
         *team = Some(TeamScope {
             name: "alpha".into(),
@@ -501,7 +503,7 @@ async fn failed_validation_does_not_burn_session_number_and_precedence_is_exact(
     );
 
     let mut exited_req = base_request();
-    if let Request::NewSession { argv, name, .. } = &mut exited_req {
+    if let Request::NewSession(NewSession { argv, name, .. }) = &mut exited_req {
         *argv = vec!["true".into()];
         *name = Some("done".into());
     }
@@ -518,7 +520,7 @@ async fn failed_validation_does_not_burn_session_number_and_precedence_is_exact(
     })
     .await;
     let mut reuse_exited = base_request();
-    if let Request::NewSession { name, .. } = &mut reuse_exited {
+    if let Request::NewSession(NewSession { name, .. }) = &mut reuse_exited {
         *name = Some("done".into());
     }
     assert_eq!(
@@ -541,7 +543,7 @@ async fn generic_session_with_channel_env_refuses_bridge_and_codex_strips_no_aut
     // Generic session with A2AMX_CHANNEL=1 must not enable channel bridge.
     let token_path = dir.path().join("generic.token");
     let generic_resp = client
-        .request(Request::NewSession {
+        .request(Request::NewSession(NewSession {
             argv: vec![
                 "sh".into(),
                 "-c".into(),
@@ -565,7 +567,7 @@ async fn generic_session_with_channel_env_refuses_bridge_and_codex_strips_no_aut
             team: None,
             role: None,
             remote: None,
-        })
+        }))
         .await
         .unwrap();
     assert!(matches!(generic_resp, Response::Created { .. }));
@@ -602,7 +604,7 @@ if len(sys.argv) >= 2 and sys.argv[1] == "app-server":
     .unwrap();
     std::fs::set_permissions(&stub, std::fs::Permissions::from_mode(0o700)).unwrap();
     let _codex_resp = client
-        .request(Request::NewSession {
+        .request(Request::NewSession(NewSession {
             argv: vec![stub.to_string_lossy().into_owned()],
             cols: 40,
             rows: 5,
@@ -619,7 +621,7 @@ if len(sys.argv) >= 2 and sys.argv[1] == "app-server":
             team: None,
             role: None,
             remote: None,
-        })
+        }))
         .await
         .unwrap();
     let recorded = common::eventually(|| async { std::fs::read_to_string(&env_record).ok() }).await;
@@ -634,7 +636,7 @@ async fn concurrent_new_session_with_one_name_creates_exactly_one() {
     let mut first_client = Client::connect(dir.path()).await.unwrap();
     let mut second_client = Client::connect(dir.path()).await.unwrap();
     let (first_result, second_result) = tokio::join!(
-        first_client.request(Request::NewSession {
+        first_client.request(Request::NewSession(NewSession {
             argv: vec!["sleep".into(), "60".into()],
             cols: 40,
             rows: 5,
@@ -651,8 +653,8 @@ async fn concurrent_new_session_with_one_name_creates_exactly_one() {
             team: None,
             role: None,
             remote: None,
-        }),
-        second_client.request(Request::NewSession {
+        })),
+        second_client.request(Request::NewSession(NewSession {
             argv: vec!["sleep".into(), "60".into()],
             cols: 40,
             rows: 5,
@@ -669,7 +671,7 @@ async fn concurrent_new_session_with_one_name_creates_exactly_one() {
             team: None,
             role: None,
             remote: None,
-        })
+        }))
     );
     let first_response = first_result.unwrap();
     let second_response = second_result.unwrap();
@@ -696,7 +698,7 @@ async fn cwd_environment_and_argument_boundaries_reach_the_child() {
     let (dir, daemon) = common::start_daemon().await;
     let mut client = Client::connect(dir.path()).await.unwrap();
     let result = client
-        .request(Request::NewSession {
+        .request(Request::NewSession(NewSession {
             argv: vec![
                 "sh".into(),
                 "-c".into(),
@@ -724,7 +726,7 @@ async fn cwd_environment_and_argument_boundaries_reach_the_child() {
             team: None,
             role: None,
             remote: None,
-        })
+        }))
         .await
         .unwrap();
     let Response::Created { session: id } = result else {

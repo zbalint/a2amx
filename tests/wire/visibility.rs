@@ -337,7 +337,7 @@ fn status_members_default_omit_and_round_trip() {
 #[test]
 fn team_fields_round_trip_and_old_new_session_defaults_are_compatible() {
     use a2amx::messaging::TeamScope;
-    let request = Request::NewSession {
+    let request = Request::NewSession(NewSession {
         argv: vec!["sh".into()],
         cols: 40,
         rows: 10,
@@ -359,7 +359,7 @@ fn team_fields_round_trip_and_old_new_session_defaults_are_compatible() {
         }),
         role: Some("worker".into()),
         remote: None,
-    };
+    });
     let value = serde_json::to_value(&request).unwrap();
     assert_eq!(value["team"]["name"], "demo");
     assert_eq!(value["team"]["private"], true);
@@ -384,7 +384,8 @@ fn team_fields_round_trip_and_old_new_session_defaults_are_compatible() {
         "name": "worker",
         "harness": "generic"
     });
-    let Request::NewSession { team, role, .. } = serde_json::from_value(old).unwrap() else {
+    let Request::NewSession(NewSession { team, role, .. }) = serde_json::from_value(old).unwrap()
+    else {
         panic!("old request tag");
     };
     assert_eq!(team, None);
@@ -405,7 +406,7 @@ fn confine_request_round_trips_and_defaults_missing_fields() {
             keep_env: vec!["GITHUB_TOKEN".into()],
             team_file: Some("/workspace/team.toml".into()),
         },
-        request: Box::new(Request::NewSession {
+        request: Box::new(Request::NewSession(NewSession {
             argv: vec!["sh".into()],
             cols: 40,
             rows: 10,
@@ -422,7 +423,7 @@ fn confine_request_round_trips_and_defaults_missing_fields() {
             team: None,
             role: None,
             remote: None,
-        }),
+        })),
     };
     let encoded = serde_json::to_value(&request).unwrap();
     assert_eq!(

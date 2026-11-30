@@ -3,37 +3,23 @@ use std::time::Duration;
 
 use crate::confine;
 use crate::messaging;
-use crate::wire::Request;
+use crate::wire::{NewSession, Request};
 
 pub(super) struct Admitted {
     pub(super) confine: Option<confine::ConfineRequest>,
-    pub(super) request: Request,
+    pub(super) session: NewSession,
     pub(super) heartbeat: Option<Duration>,
-}
-
-struct NewSessionValidation<'a> {
-    argv: &'a [String],
-    cols: u16,
-    rows: u16,
-    cwd: Option<&'a str>,
-    reset: &'a [String],
-    control_from: &'a [String],
-    watch: &'a [String],
-    activity: Option<&'a crate::wire::ActivityWatch>,
-    heartbeat: Option<u64>,
-    name: Option<&'a str>,
-    team: Option<&'a messaging::TeamScope>,
-    role: Option<&'a str>,
-    remote: Option<messaging::RemoteMode>,
-    confined: bool,
 }
 
 pub(super) fn admit(request: Request) -> Result<Admitted, String> {
     let (confine, request) = split_confine(request)?;
-    let heartbeat = validate_new_session_request(&request, confine.is_some())?;
+    let Request::NewSession(session) = request else {
+        return Err("expected new_session".into());
+    };
+    let heartbeat = validate_new_session_request(&session, confine.is_some())?;
     Ok(Admitted {
         confine,
-        request,
+        session,
         heartbeat,
     })
 }
@@ -50,97 +36,66 @@ fn split_confine(request: Request) -> Result<(Option<confine::ConfineRequest>, R
     }
 }
 
-fn validate_session_inputs(params: &NewSessionValidation<'_>) -> Result<Option<Duration>, String> {
-    if params.argv.is_empty() || params.cols == 0 || params.rows == 0 {
+fn validate_session_inputs(session: &NewSession) -> Result<Option<Duration>, String> {
+    if session.argv.is_empty() || session.cols == 0 || session.rows == 0 {
         return Err("command and nonzero dimensions are required".into());
     }
-    if let Some(name) = params.name {
+    if let Some(name) = session.name.as_deref() {
         messaging::validate_name(name).map_err(|error| error.to_string())?;
     }
-    messaging::validate_reset_steps(params.reset).map_err(|error| error.to_string())?;
-    validate_watch_lists(params.control_from, params.watch, params.name)?;
-    let heartbeat = params
+    messaging::validate_reset_steps(&session.reset).map_err(|error| error.to_string())?;
+    validate_watch_lists(
+        &session.control_from,
+        &session.watch,
+        session.name.as_deref(),
+    )?;
+    let heartbeat = session
         .heartbeat
         .map(|seconds| messaging::interval_from_seconds(seconds, "heartbeat"))
         .transpose()
         .map_err(|error| error.to_string())?;
-    let unnamed = params.name.unwrap_or("unnamed");
-    if heartbeat.is_some() && params.watch.is_empty() {
+    let unnamed = session.name.as_deref().unwrap_or("unnamed");
+    if heartbeat.is_some() && session.watch.is_empty() {
         return Err(format!(
             "session {unnamed}: heartbeat needs a non-empty watch"
         ));
     }
-    if let Some(activity) = params.activity {
+    if let Some(activity) = session.activity.as_ref() {
         activity
-            .validate(!params.watch.is_empty())
+            .validate(!session.watch.is_empty())
             .map_err(|error| format!("session {unnamed}: {error}"))?;
     }
     Ok(heartbeat)
 }
 
-fn validate_team_and_role(params: &NewSessionValidation<'_>) -> Result<(), String> {
-    if let Some(scope) = params.team {
+fn validate_team_and_role(session: &NewSession) -> Result<(), String> {
+    if let Some(scope) = session.team.as_ref() {
         validate_team_allow_scope(scope)?;
-        validate_session_agent_allow_scope(scope, params.name)?;
+        validate_session_agent_allow_scope(scope, session.name.as_deref())?;
     }
-    if let Some(role) = params.role {
+    if let Some(role) = session.role.as_deref() {
         messaging::validate_role(role).map_err(|error| error.to_string())?;
     }
     Ok(())
 }
 
-fn validate_confinement_preconditions(params: &NewSessionValidation<'_>) -> Result<(), String> {
-    if params.remote.is_some() && !params.confined {
+fn validate_confinement_preconditions(session: &NewSession, confined: bool) -> Result<(), String> {
+    if session.remote.is_some() && !confined {
         return Err("remote messaging needs a confined session".into());
     }
-    if params.confined && params.cwd.is_none() {
+    if confined && session.cwd.is_none() {
         return Err("confinement requires an explicit cwd".into());
     }
     Ok(())
 }
 
 fn validate_new_session_request(
-    request: &Request,
+    session: &NewSession,
     confined: bool,
 ) -> Result<Option<Duration>, String> {
-    let Request::NewSession {
-        argv,
-        cols,
-        rows,
-        cwd,
-        reset,
-        control_from,
-        watch,
-        activity,
-        heartbeat,
-        name,
-        team,
-        role,
-        remote,
-        ..
-    } = request
-    else {
-        return Err("expected new_session".into());
-    };
-    let params = NewSessionValidation {
-        argv,
-        cols: *cols,
-        rows: *rows,
-        cwd: cwd.as_deref(),
-        reset,
-        control_from,
-        watch,
-        activity: activity.as_ref(),
-        heartbeat: *heartbeat,
-        name: name.as_deref(),
-        team: team.as_ref(),
-        role: role.as_deref(),
-        remote: *remote,
-        confined,
-    };
-    let heartbeat = validate_session_inputs(&params)?;
-    validate_team_and_role(&params)?;
-    validate_confinement_preconditions(&params)?;
+    let heartbeat = validate_session_inputs(session)?;
+    validate_team_and_role(session)?;
+    validate_confinement_preconditions(session, confined)?;
     Ok(heartbeat)
 }
 

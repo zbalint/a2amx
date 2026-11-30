@@ -65,7 +65,7 @@ async fn bridged_omp_session(
     provider: &str,
 ) -> (String, BridgeLink) {
     let response = admin
-        .request(Request::NewSession {
+        .request(Request::NewSession(NewSession {
             argv: vec![executable.to_string_lossy().into_owned()],
             cols: 169,
             rows: 51,
@@ -82,7 +82,7 @@ async fn bridged_omp_session(
             name: Some(name.into()),
             harness: Harness::Omp,
             deliver: Some(Deliver::Hold),
-        })
+        }))
         .await
         .unwrap();
     let Response::Created { session } = response else {
@@ -135,7 +135,7 @@ async fn direct_omp_session(
     cwd: &Path,
 ) -> String {
     let response = admin
-        .request(Request::NewSession {
+        .request(Request::NewSession(NewSession {
             argv: vec![executable.to_string_lossy().into_owned()],
             cols: 169,
             rows: 51,
@@ -152,7 +152,7 @@ async fn direct_omp_session(
             name: Some(name.into()),
             harness: Harness::Omp,
             deliver: Some(Deliver::Hold),
-        })
+        }))
         .await
         .unwrap();
     let Response::Created { session } = response else {

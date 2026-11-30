@@ -28,7 +28,7 @@ fn audience(request: &Request) -> Audience {
         | Request::BridgeAttach => Audience::AdminOrSession,
         Request::Hello { .. }
         | Request::Confine { .. }
-        | Request::NewSession { .. }
+        | Request::NewSession(_)
         | Request::List
         | Request::Version
         | Request::Attach { .. }

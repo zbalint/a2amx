@@ -53,3 +53,21 @@ Shrinking test literals; renaming fields; a field for `--no-authorize-peers` (th
 ## 6. Acceptance
 
 `cargo test`, `cargo clippy --all-targets -- -D warnings`, `cargo fmt --check`; whole-tree cs (the list-file method: `(git ls-files '*.rs'; git ls-files -o --exclude-standard '*.rs') | cs check --file-list -`, count of `warn:` lines) not above 821, lower is better, and the touched files' scores not below their current ones; `rg "NewSessionRequest|NewSessionValidation" src tests` finds nothing; `rg "expected new_session" src` finds exactly one production site (`admit`); the git diff of tests shows only wrapping: `git diff --word-diff=porcelain -U0 -- tests` contains no removed token except the reflowed line of `tests/wire/visibility.rs`, and the only added tokens are `(NewSession`, `)` and the `NewSession` import names (the tester runs this and lists anything else). Tester pass with the mutants above. Design read by the consultant.
+
+## Review record
+
+Models: architect Claude Sonnet 5.5; consultant Claude Opus 5.5 (read-only); developer a2amx-senior-developer (agy, Gemini 4 Hydrogen Medium, no advisor); tester a2amx-tester (omp, opencode-go/deepseek-v4.1-flash, advisor attached). BLOCKED/amend cycles: 0. Design read: consultant, verdict accept.
+
+| Found | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| Design question (m_10142) | consultant | The brief said 17 fields; there are 16 | Spec uses 16 |
+| Draft review (m_10145) | consultant | The "tests only wrapped" acceptance could not pass: rustfmt reflows `tests/wire/visibility.rs:387`; the import of `NewSession` was named only for one file; the check regex was not named; the counts were 87 literals and 39 files (it is about 84 and 40); the `validate_*` signature line was ambiguous; the unwrap must stay in `admit` | Applied before locking (word-diff check, import rule, counts, signatures, explicit `admit` rule) |
+| Draft | architect | Miss: the draft's acceptance wording and counts came from recall, not from a probe of line lengths and file counts | Fixed in the locked text |
+| Implementation | developer | 3 literals in `tests/daemon/session_creation.rs` sit inside a macro and had to be wrapped by hand | Read by the tester and the consultant; wrapping only |
+| Tester pass (m_10155) | tester | The new comment in `daemon/launch.rs` said a field is "a one-place edit"; false (the CLI builder and the test literals still list every field) | `engineering`: comment reworded twice (tester wording, then the consultant's) |
+| Tester pass | tester | The acceptance sentence "only added tokens are `(NewSession`, `)` and import names" is literally exceeded by rustfmt reflow of four import lines | Accepted: formatting only, no value changed |
+| Design read | consultant | `Admitted.request` is a leftover name for a `NewSession` | `engineering`: renamed `session` |
+| Design read | consultant | `validate_new_session_request` is a single-caller three-call forwarder; inlining it into `admit` would be clearer | Not done here (the locked spec says it stays); follow-up with the optional shrink spec |
+| Design read | consultant | The test literals can shrink; `tests/common::new_session_request` could return `NewSession`; top files: `daemon/session_creation.rs`, `broker/sessions_and_naming.rs`, `broker/main.rs`, `explain.rs` | Follow-up spec (not started); `..NewSession::default()` is unsafe for `argv`, `cols`, `rows` and `deliver` |
+
+Tags: all `engineering`; none `cs-driven`. Mutants: 10 of 10 killed (tester), the developer's 5 killed. Whole-tree cs unchanged at 821; no touched file's score changed.

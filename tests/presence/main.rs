@@ -8,7 +8,9 @@ use a2amx::confine::ConfineRequest;
 use a2amx::emulator::Scroll;
 use a2amx::harness::{Deliver, Harness};
 use a2amx::messaging::{self, Limits, RemoteMode, code};
-use a2amx::wire::{ClientFrame, RemoteLease, RemoteStatus, Request, Response, ServerFrame};
+use a2amx::wire::{
+    ClientFrame, NewSession, RemoteLease, RemoteStatus, Request, Response, ServerFrame,
+};
 use common::{
     create_confined_with_token, gateway, issue_and_redeem, new_session_request,
     start_confined_daemon, start_confined_daemon_with_limits, start_daemon, team_scope,

@@ -3,9 +3,7 @@
 use anyhow::anyhow;
 
 use crate::confine::ConfineRequest;
-use crate::harness::{Deliver, Harness};
-use crate::messaging::{RemoteMode, TeamScope};
-use crate::wire::{ActivityWatch, ExplainInfo, MessageInfo, Request, Response, SessionSummary};
+use crate::wire::{ExplainInfo, MessageInfo, NewSession, Request, Response, SessionSummary};
 
 use super::Client;
 
@@ -14,26 +12,6 @@ pub struct IssuedLeaseCode {
     pub code: String,
     pub agents: Vec<String>,
     pub valid_secs: u64,
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct NewSessionRequest {
-    pub argv: Vec<String>,
-    pub cols: u16,
-    pub rows: u16,
-    pub cwd: Option<String>,
-    pub env: Vec<(String, String)>,
-    pub reset: Vec<String>,
-    pub control_from: Vec<String>,
-    pub watch: Vec<String>,
-    pub activity: Option<ActivityWatch>,
-    pub heartbeat: Option<u64>,
-    pub name: Option<String>,
-    pub harness: Harness,
-    pub deliver: Option<Deliver>,
-    pub team: Option<TeamScope>,
-    pub role: Option<String>,
-    pub remote: Option<RemoteMode>,
 }
 
 fn unexpected(response: Response) -> anyhow::Error {
@@ -144,46 +122,11 @@ impl Client {
 
     pub async fn create_session(
         &mut self,
-        session: NewSessionRequest,
+        session: NewSession,
         confine: Option<ConfineRequest>,
     ) -> anyhow::Result<String> {
-        let NewSessionRequest {
-            argv,
-            cols,
-            rows,
-            cwd,
-            env,
-            reset,
-            control_from,
-            watch,
-            activity,
-            heartbeat,
-            name,
-            harness,
-            deliver,
-            team,
-            role,
-            remote,
-        } = session;
         let confined = confine.is_some();
-        let request = Request::NewSession {
-            argv,
-            cols,
-            rows,
-            cwd,
-            env,
-            reset,
-            control_from,
-            watch,
-            activity,
-            heartbeat,
-            name,
-            harness,
-            deliver,
-            team,
-            role,
-            remote,
-        };
+        let request = Request::NewSession(session);
         let request = match confine {
             Some(confine) => Request::Confine {
                 confine,

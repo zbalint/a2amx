@@ -8,7 +8,7 @@ use a2amx::confine::{ConfineRequest, Host};
 use a2amx::daemon::Daemon;
 use a2amx::harness::{Deliver, Harness};
 use a2amx::messaging::Limits;
-use a2amx::wire::{MessageInfo, Request, Response, SessionSummary};
+use a2amx::wire::{MessageInfo, NewSession, Request, Response, SessionSummary};
 use common::fake_codex::{FakeCodex, TurnStart};
 use serde_json::{Value, json};
 use std::net::SocketAddr;
@@ -144,7 +144,7 @@ impl Case {
                 .find_map(|(k, v)| (*k == "A2AMX_ROLE").then(|| (*v).to_owned()));
             async move {
                 admin
-                    .request(Request::NewSession {
+                    .request(Request::NewSession(NewSession {
                         argv: vec![program],
                         cols: 40,
                         rows: 10,
@@ -161,7 +161,7 @@ impl Case {
                         team: None,
                         role,
                         remote: None,
-                    })
+                    }))
                     .await
                     .unwrap()
             }

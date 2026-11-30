@@ -16,7 +16,7 @@ fn messaging_control_variants_round_trip() {
             state: Some("pending".into()),
         },
         Request::CancelMessage { id: "m_1".into() },
-        Request::NewSession {
+        Request::NewSession(NewSession {
             argv: vec!["sh".into()],
             cols: 40,
             rows: 10,
@@ -33,7 +33,7 @@ fn messaging_control_variants_round_trip() {
             team: None,
             role: None,
             remote: None,
-        },
+        }),
     ];
     let request_json = [
         serde_json::json!({"type":"send_message","to":"agent-review@host-a","subject":"Parser issue","message":"I found the regression in parser.py."}),

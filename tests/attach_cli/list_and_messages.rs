@@ -93,7 +93,7 @@ async fn list_attached_cell_shows_viewer_and_interactive_modes() -> anyhow::Resu
     let (dir, daemon) = common::start_daemon().await;
     let mut admin = Client::connect(dir.path()).await?;
     let id = match admin
-        .request(Request::NewSession {
+        .request(Request::NewSession(NewSession {
             argv: vec!["cat".into()],
             cols: 40,
             rows: 10,
@@ -110,7 +110,7 @@ async fn list_attached_cell_shows_viewer_and_interactive_modes() -> anyhow::Resu
             team: None,
             role: None,
             remote: None,
-        })
+        }))
         .await?
     {
         a2amx::wire::Response::Created { session } => session,

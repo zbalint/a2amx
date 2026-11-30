@@ -13,7 +13,7 @@ use a2amx::client::Client;
 use a2amx::harness::{Deliver, Harness};
 use a2amx::messaging::RemoteMode;
 use a2amx::team::{self, TeamSession};
-use a2amx::wire::{Request, Response, SessionSummary};
+use a2amx::wire::{NewSession, Request, Response, SessionSummary};
 
 fn run_binary(home: &Path, args: &[&str]) -> std::io::Result<Output> {
     Command::new(env!("CARGO_BIN_EXE_a2amx"))

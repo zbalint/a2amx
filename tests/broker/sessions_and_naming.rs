@@ -35,7 +35,7 @@ async fn session_tokens_roles_permissions_and_child_identity() {
     let override_output = tempfile::NamedTempFile::new_in(dir.path()).unwrap();
     let supplied_token = "client-supplied-token";
     let override_response = admin
-        .request(Request::NewSession {
+        .request(Request::NewSession(NewSession {
             argv: vec![
                 "sh".into(),
                 "-c".into(),
@@ -62,7 +62,7 @@ async fn session_tokens_roles_permissions_and_child_identity() {
             team: None,
             role: None,
             remote: None,
-        })
+        }))
         .await
         .unwrap();
     assert!(matches!(override_response, Response::Created { .. }));
@@ -92,7 +92,7 @@ async fn session_tokens_roles_permissions_and_child_identity() {
         },
         Request::Shutdown { now: true },
         Request::List,
-        Request::NewSession {
+        Request::NewSession(NewSession {
             argv: vec!["sh".into()],
             cols: 40,
             rows: 10,
@@ -109,7 +109,7 @@ async fn session_tokens_roles_permissions_and_child_identity() {
             team: None,
             role: None,
             remote: None,
-        },
+        }),
         Request::Attach {
             session: sender_id.clone(),
             force: false,
@@ -219,7 +219,7 @@ async fn naming_addresses_and_role_expires_after_exit() {
 
     for name in ["s12", "Agent", &"a".repeat(64)] {
         let response = admin
-            .request(Request::NewSession {
+            .request(Request::NewSession(NewSession {
                 argv: vec!["sh".into()],
                 cols: 40,
                 rows: 10,
@@ -236,13 +236,13 @@ async fn naming_addresses_and_role_expires_after_exit() {
                 team: None,
                 role: None,
                 remote: None,
-            })
+            }))
             .await
             .unwrap();
         assert!(matches!(response, Response::Error { .. }));
     }
     let duplicate = admin
-        .request(Request::NewSession {
+        .request(Request::NewSession(NewSession {
             argv: vec!["sh".into()],
             cols: 40,
             rows: 10,
@@ -259,7 +259,7 @@ async fn naming_addresses_and_role_expires_after_exit() {
             team: None,
             role: None,
             remote: None,
-        })
+        }))
         .await
         .unwrap();
     assert!(error_message(duplicate).contains("already in use"));
@@ -290,7 +290,7 @@ async fn naming_addresses_and_role_expires_after_exit() {
         Err(_) | Ok(Response::Error { .. })
     ));
     let natural = admin
-        .request(Request::NewSession {
+        .request(Request::NewSession(NewSession {
             argv: vec!["sh".into(), "-c".into(), "exit 0".into()],
             cols: 40,
             rows: 10,
@@ -307,7 +307,7 @@ async fn naming_addresses_and_role_expires_after_exit() {
             team: None,
             role: None,
             remote: None,
-        })
+        }))
         .await
         .unwrap();
     assert!(matches!(natural, Response::Created { .. }));
@@ -331,7 +331,7 @@ async fn naming_addresses_and_role_expires_after_exit() {
         agent.address == "s2@host-a" && agent.state == "running" && !agent.attached
     }));
     let duplicate_after_natural = admin
-        .request(Request::NewSession {
+        .request(Request::NewSession(NewSession {
             argv: vec!["sh".into()],
             cols: 40,
             rows: 10,
@@ -348,7 +348,7 @@ async fn naming_addresses_and_role_expires_after_exit() {
             team: None,
             role: None,
             remote: None,
-        })
+        }))
         .await
         .unwrap();
     assert!(error_message(duplicate_after_natural).contains("already in use"));
@@ -360,7 +360,7 @@ async fn list_agents_reports_harness_and_spawn_directory() {
     let (dir, daemon) = common::start_daemon().await;
     let mut admin = Client::connect(dir.path()).await.unwrap();
     let response = admin
-        .request(Request::NewSession {
+        .request(Request::NewSession(NewSession {
             argv: vec!["sh".into(), "-c".into(), "cd / && sleep 30".into()],
             cols: 40,
             rows: 10,
@@ -377,7 +377,7 @@ async fn list_agents_reports_harness_and_spawn_directory() {
             team: None,
             role: None,
             remote: None,
-        })
+        }))
         .await
         .unwrap();
     assert!(matches!(response, Response::Created { .. }));
@@ -478,28 +478,26 @@ async fn message_status_visibility_and_hold_reason() {
 async fn ready_recipient(admin: &mut Client, dir: &Path) -> (String, String, SocketAddr) {
     let out = tempfile::NamedTempFile::new_in(dir).unwrap();
     let response = admin
-        .request(Request::NewSession {
-            argv: vec![
-                "sh".into(),
-                "-c".into(),
-                "printf '\\033[?2004h'; printf '%s\\n%s\\n' \"$A2AMX_TOKEN\" \"$A2AMX_ADDR\" > \"$OUT\"; sleep 30".into(),
-            ],
-            cols: 40,
-            rows: 10,
-            cwd: None,
-            env: vec![("OUT".into(), out.path().to_string_lossy().into_owned())],
-            reset: vec![],
-            control_from: vec![],
-            watch: vec![],
-            name: Some("recipient".into()),
-            harness: Harness::Generic,
-            deliver: Some(Deliver::Auto),
-            heartbeat: None,
-            activity: None,
-            team: None,
-            role: None,
-            remote: None,
-        })
+        .request(Request::NewSession(NewSession { argv: vec![
+            "sh".into(),
+            "-c".into(),
+            "printf '\\033[?2004h'; printf '%s\\n%s\\n' \"$A2AMX_TOKEN\" \"$A2AMX_ADDR\" > \"$OUT\"; sleep 30".into(),
+        ],
+        cols: 40,
+        rows: 10,
+        cwd: None,
+        env: vec![("OUT".into(), out.path().to_string_lossy().into_owned())],
+        reset: vec![],
+        control_from: vec![],
+        watch: vec![],
+        name: Some("recipient".into()),
+        harness: Harness::Generic,
+        deliver: Some(Deliver::Auto),
+        heartbeat: None,
+        activity: None,
+        team: None,
+        role: None,
+        remote: None, }))
         .await
         .unwrap();
     let session = match response {
@@ -581,28 +579,26 @@ async fn spawn_env_probe(
     let mut env = vec![("OUT".into(), out_path.to_string_lossy().into_owned())];
     env.extend(extra_env);
     let response = client
-        .request(Request::NewSession {
-            argv: vec![
-                "sh".into(),
-                "-c".into(),
-                "printf '%s\\n%s\\n' \"${A2AMX_SESSION-unset}\" \"${A2AMX_ROLE-unset}\" > \"$OUT\"; sleep 30".into(),
-            ],
-            cols: 40,
-            rows: 10,
-            cwd: None,
-            env,
-            reset: vec![],
-            control_from: vec![],
-            watch: vec![],
-            name: name.map(str::to_owned),
-            harness: Harness::Generic,
-            deliver: Some(Deliver::Hold),
-            heartbeat: None,
-            activity: None,
-            team: None,
-            role: role.map(str::to_owned),
-            remote: None,
-        })
+        .request(Request::NewSession(NewSession { argv: vec![
+            "sh".into(),
+            "-c".into(),
+            "printf '%s\\n%s\\n' \"${A2AMX_SESSION-unset}\" \"${A2AMX_ROLE-unset}\" > \"$OUT\"; sleep 30".into(),
+        ],
+        cols: 40,
+        rows: 10,
+        cwd: None,
+        env,
+        reset: vec![],
+        control_from: vec![],
+        watch: vec![],
+        name: name.map(str::to_owned),
+        harness: Harness::Generic,
+        deliver: Some(Deliver::Hold),
+        heartbeat: None,
+        activity: None,
+        team: None,
+        role: role.map(str::to_owned),
+        remote: None, }))
         .await
         .unwrap();
     match response {
@@ -708,28 +704,26 @@ async fn session_identity_env_confined_session() {
     let response = admin
         .request(Request::Confine {
             confine: a2amx::wire::ConfineRequest::default(),
-            request: Box::new(Request::NewSession {
-                argv: vec![
-                    "sh".into(),
-                    "-c".into(),
-                    "printf '%s\\n%s\\n' \"${A2AMX_SESSION-unset}\" \"${A2AMX_ROLE-unset}\" > probe.out; sleep 30".into(),
-                ],
-                cols: 40,
-                rows: 10,
-                cwd: Some(work.path().to_string_lossy().into_owned()),
-                env: vec![],
-                reset: vec![],
-                control_from: vec![],
-                watch: vec![],
-                name: Some("confined-impl".into()),
-                harness: Harness::Generic,
-                deliver: Some(Deliver::Hold),
-                heartbeat: None,
-                activity: None,
-                team: None,
-                role: Some("tester".into()),
-                remote: None,
-            }),
+            request: Box::new(Request::NewSession(NewSession { argv: vec![
+                "sh".into(),
+                "-c".into(),
+                "printf '%s\\n%s\\n' \"${A2AMX_SESSION-unset}\" \"${A2AMX_ROLE-unset}\" > probe.out; sleep 30".into(),
+            ],
+            cols: 40,
+            rows: 10,
+            cwd: Some(work.path().to_string_lossy().into_owned()),
+            env: vec![],
+            reset: vec![],
+            control_from: vec![],
+            watch: vec![],
+            name: Some("confined-impl".into()),
+            harness: Harness::Generic,
+            deliver: Some(Deliver::Hold),
+            heartbeat: None,
+            activity: None,
+            team: None,
+            role: Some("tester".into()),
+            remote: None, })),
         })
         .await
         .unwrap();

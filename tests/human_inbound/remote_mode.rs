@@ -202,7 +202,7 @@ fn remote_mode_wire_shape_is_stable_and_backward_compatible() {
     assert!(!without_json.as_object().unwrap().contains_key("remote"));
 
     let mut with = new_session_request_with_remote(None, &["sh"], Some(RemoteMode::Both));
-    if let Request::NewSession { role, .. } = &mut with {
+    if let Request::NewSession(NewSession { role, .. }) = &mut with {
         *role = Some("worker".into());
     }
     let encoded = serde_json::to_string(&with).unwrap();
@@ -215,7 +215,8 @@ fn remote_mode_wire_shape_is_stable_and_backward_compatible() {
     );
     let mut old = serde_json::to_value(&with).unwrap();
     old.as_object_mut().unwrap().remove("remote");
-    let Request::NewSession { remote, .. } = serde_json::from_value(old).unwrap() else {
+    let Request::NewSession(NewSession { remote, .. }) = serde_json::from_value(old).unwrap()
+    else {
         panic!("expected new_session request");
     };
     assert_eq!(remote, None);

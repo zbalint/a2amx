@@ -365,7 +365,7 @@ gate.recv(1)
 "#;
         let mut control = Client::connect(dir.path()).await?;
         let Response::Created { session } = control
-            .request(Request::NewSession {
+            .request(Request::NewSession(NewSession {
                 argv: vec![
                     "python3".into(),
                     "-c".into(),
@@ -387,7 +387,7 @@ gate.recv(1)
                 team: None,
                 role: None,
                 remote: None,
-            })
+            }))
             .await?
         else {
             panic!("session creation");

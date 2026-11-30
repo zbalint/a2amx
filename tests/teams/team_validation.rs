@@ -14,7 +14,7 @@ async fn live_team_settings_are_consistent_until_the_first_member_exits() {
     )
     .await;
     let different = admin
-        .request(Request::NewSession {
+        .request(Request::NewSession(NewSession {
             argv: vec!["sh".into(), "-c".into(), "sleep 30".into()],
             cols: 40,
             rows: 10,
@@ -31,7 +31,7 @@ async fn live_team_settings_are_consistent_until_the_first_member_exits() {
             remote: None,
             heartbeat: None,
             activity: None,
-        })
+        }))
         .await
         .unwrap();
     assert_eq!(
@@ -41,7 +41,7 @@ async fn live_team_settings_are_consistent_until_the_first_member_exits() {
         }
     );
     let same = admin
-        .request(Request::NewSession {
+        .request(Request::NewSession(NewSession {
             argv: vec!["sh".into(), "-c".into(), "sleep 30".into()],
             cols: 40,
             rows: 10,
@@ -58,7 +58,7 @@ async fn live_team_settings_are_consistent_until_the_first_member_exits() {
             remote: None,
             heartbeat: None,
             activity: None,
-        })
+        }))
         .await
         .unwrap();
     let same_id = match same {
@@ -86,7 +86,7 @@ async fn live_team_settings_are_consistent_until_the_first_member_exits() {
         Response::Ok
     );
     let after_exit = admin
-        .request(Request::NewSession {
+        .request(Request::NewSession(NewSession {
             argv: vec!["sh".into(), "-c".into(), "sleep 30".into()],
             cols: 40,
             rows: 10,
@@ -103,14 +103,14 @@ async fn live_team_settings_are_consistent_until_the_first_member_exits() {
             remote: None,
             heartbeat: None,
             activity: None,
-        })
+        }))
         .await
         .unwrap();
     assert!(matches!(after_exit, Response::Created { .. }));
 }
 
 fn new_session_request(name: &str, team: TeamScope) -> Request {
-    Request::NewSession {
+    Request::NewSession(NewSession {
         argv: vec!["sh".into(), "-c".into(), "sleep 30".into()],
         cols: 40,
         rows: 10,
@@ -127,7 +127,7 @@ fn new_session_request(name: &str, team: TeamScope) -> Request {
         remote: None,
         heartbeat: None,
         activity: None,
-    }
+    })
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -242,7 +242,7 @@ async fn new_session_team_validation_messages_and_precedence() {
         ),
     ] {
         let mut request = new_session_request("worker", team);
-        if let Request::NewSession { role: value, .. } = &mut request {
+        if let Request::NewSession(NewSession { role: value, .. }) = &mut request {
             *value = role.map(str::to_owned);
         }
         assert_eq!(
@@ -361,7 +361,7 @@ async fn new_session_team_conflict_precedes_in_use_name() {
 
     // Natural exit of a team member clears team_settings_conflict without explicit kill.
     let mut short_req = new_session_request("short", scope("exited-team", true, &[]));
-    if let Request::NewSession { argv, .. } = &mut short_req {
+    if let Request::NewSession(NewSession { argv, .. }) = &mut short_req {
         *argv = vec!["true".into()];
     }
     assert!(matches!(

@@ -6,7 +6,7 @@ use a2amx::client::Client;
 use a2amx::gateway::{Event, Gateway, MAX_CHAT_CHARS, Next, UNREACHABLE_LINE, split_message};
 use a2amx::harness::{Deliver, Harness};
 use a2amx::messaging::{HUMAN_SESSION, HUMAN_SUBJECT, RemoteMode};
-use a2amx::wire::{Request, Response};
+use a2amx::wire::{NewSession, Request, Response};
 use common::{
     create_confined_with_team, create_confined_with_token, eventually, gateway as gateway_client,
     issue_and_redeem, issue_code, new_session_request_with_remote, start_confined_daemon,
@@ -145,14 +145,14 @@ async fn gateway_agents_lists_only_running_confined_leased_remote_agents() {
         &["sleep", "30"],
         Some(RemoteMode::Both),
     );
-    if let Request::NewSession { team, .. } = &mut unconfined_request {
+    if let Request::NewSession(NewSession { team, .. }) = &mut unconfined_request {
         team.replace(team_scope("eligible-team"));
     }
     let _unconfined = admin.request(unconfined_request).await.unwrap();
     let exited = match admin
         .request(Request::Confine {
             confine: a2amx::confine::ConfineRequest::default(),
-            request: Box::new(Request::NewSession {
+            request: Box::new(Request::NewSession(NewSession {
                 argv: vec!["sleep".into(), "1".into()],
                 cols: 40,
                 rows: 10,
@@ -169,7 +169,7 @@ async fn gateway_agents_lists_only_running_confined_leased_remote_agents() {
                 team: Some(team_scope("eligible-team")),
                 role: None,
                 remote: Some(RemoteMode::Both),
-            }),
+            })),
         })
         .await
         .unwrap()

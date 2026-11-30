@@ -489,7 +489,7 @@ async fn large_final_snapshot_is_split_at_the_data_limit_and_precedes_exit() {
     let (dir, daemon) = common::start_daemon().await;
     let mut client = Client::connect(dir.path()).await.unwrap();
     let Response::Created { session: id } = client
-        .request(Request::NewSession {
+        .request(Request::NewSession(NewSession {
             argv: vec![
                 "sh".into(),
                 "-c".into(),
@@ -510,7 +510,7 @@ async fn large_final_snapshot_is_split_at_the_data_limit_and_precedes_exit() {
             team: None,
             role: None,
             remote: None,
-        })
+        }))
         .await
         .unwrap()
     else {

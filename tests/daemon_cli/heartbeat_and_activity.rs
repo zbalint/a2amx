@@ -698,7 +698,7 @@ fn new_activity_validates_interval_and_requires_watch() {
 #[tokio::test]
 async fn daemon_new_session_activity_validation_rejects_invalid_requests() {
     use a2amx::harness::Harness;
-    use a2amx::wire::{ActivityWatch, Request, Response};
+    use a2amx::wire::{ActivityWatch, NewSession, Request, Response};
 
     let (dir, daemon) = common::start_daemon().await;
     let mut client = a2amx::client::Client::connect(dir.path()).await.unwrap();
@@ -733,7 +733,7 @@ async fn daemon_new_session_activity_validation_rejects_invalid_requests() {
     ];
     for (name, watch, activity, expected) in cases {
         let response = client
-            .request(Request::NewSession {
+            .request(Request::NewSession(NewSession {
                 argv: vec!["sleep".into(), "1".into()],
                 cols: 40,
                 rows: 5,
@@ -750,7 +750,7 @@ async fn daemon_new_session_activity_validation_rejects_invalid_requests() {
                 team: None,
                 role: None,
                 remote: None,
-            })
+            }))
             .await
             .unwrap();
         assert_eq!(

@@ -72,31 +72,29 @@ async fn spawn_omp_exit_session(
 ) -> String {
     let token_out = tempfile::NamedTempFile::new_in(dir).unwrap();
     let Response::Created { .. } = admin
-        .request(Request::NewSession {
-            argv: vec![
-                "sh".into(),
-                "-c".into(),
-                "printf '%s\\n' \"$A2AMX_TOKEN\" > \"$OUT\"; while [ ! -f \"$EXIT\" ]; do sleep 0.05; done".into(),
-            ],
-            cols: 40,
-            rows: 5,
-            cwd: None,
-            env: vec![
-                ("OUT".into(), token_out.path().to_string_lossy().into_owned()),
-                ("EXIT".into(), exit_flag.to_string_lossy().into_owned()),
-            ],
-            reset: vec![],
-            control_from: vec![],
-            watch: vec![],
-            name: Some("omp-exit".into()),
-            harness: Harness::Omp,
-            deliver: Some(Deliver::Auto),
-            heartbeat: None,
-            activity: None,
-            team: None,
-            role: None,
-            remote: None,
-        })
+        .request(Request::NewSession(NewSession { argv: vec![
+            "sh".into(),
+            "-c".into(),
+            "printf '%s\\n' \"$A2AMX_TOKEN\" > \"$OUT\"; while [ ! -f \"$EXIT\" ]; do sleep 0.05; done".into(),
+        ],
+        cols: 40,
+        rows: 5,
+        cwd: None,
+        env: vec![
+            ("OUT".into(), token_out.path().to_string_lossy().into_owned()),
+            ("EXIT".into(), exit_flag.to_string_lossy().into_owned()),
+        ],
+        reset: vec![],
+        control_from: vec![],
+        watch: vec![],
+        name: Some("omp-exit".into()),
+        harness: Harness::Omp,
+        deliver: Some(Deliver::Auto),
+        heartbeat: None,
+        activity: None,
+        team: None,
+        role: None,
+        remote: None, }))
         .await
         .unwrap()
     else {

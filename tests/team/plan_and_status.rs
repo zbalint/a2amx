@@ -427,7 +427,7 @@ async fn start_fake_claude(dir: &Path) -> anyhow::Result<()> {
     let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/fake_claude.sh");
     let mut client = Client::connect(dir).await?;
     let response = client
-        .request(Request::NewSession {
+        .request(Request::NewSession(NewSession {
             argv: vec!["sh".into(), fixture.to_string_lossy().into_owned()],
             cols: 80,
             rows: 24,
@@ -453,7 +453,7 @@ async fn start_fake_claude(dir: &Path) -> anyhow::Result<()> {
             remote: None,
             heartbeat: None,
             activity: None,
-        })
+        }))
         .await?;
     match response {
         Response::Created { .. } => Ok(()),

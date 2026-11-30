@@ -86,7 +86,7 @@ async fn limit_edge_exact_body_is_delivered_and_submitted() {
     .await;
     let output = dir.path().join("recipient.input");
     let response = admin
-        .request(Request::NewSession {
+        .request(Request::NewSession(NewSession {
             argv: vec![
                 "sh".into(),
                 "-c".into(),
@@ -108,7 +108,7 @@ async fn limit_edge_exact_body_is_delivered_and_submitted() {
             team: None,
             role: None,
             remote: None,
-        })
+        }))
         .await
         .unwrap();
     assert!(matches!(response, Response::Created { .. }));
@@ -462,7 +462,7 @@ async fn recipient_exit_cancelling_and_filtering() {
     .await;
     let exit_marker = dir.path().join("recipient.exit");
     let recipient_response = admin
-        .request(Request::NewSession {
+        .request(Request::NewSession(NewSession {
             argv: vec![
                 "sh".into(),
                 "-c".into(),
@@ -483,7 +483,7 @@ async fn recipient_exit_cancelling_and_filtering() {
             team: None,
             role: None,
             remote: None,
-        })
+        }))
         .await
         .unwrap();
     let recipient_id = match recipient_response {

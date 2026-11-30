@@ -4,7 +4,7 @@ async fn claude_reset_target(admin: &mut Client, composer: &str) -> String {
     let screen = claude_ready_screen(composer);
     let command = format!("stty raw -echo; {screen}; exec cat >/dev/null");
     match admin
-        .request(Request::NewSession {
+        .request(Request::NewSession(NewSession {
             argv: vec!["sh".into(), "-c".into(), command],
             cols: 40,
             rows: 10,
@@ -21,7 +21,7 @@ async fn claude_reset_target(admin: &mut Client, composer: &str) -> String {
             team: None,
             role: None,
             remote: None,
-        })
+        }))
         .await
         .unwrap()
     {

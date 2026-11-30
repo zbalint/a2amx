@@ -7,7 +7,7 @@ use a2amx::client::{BridgeLink, Client};
 use a2amx::emulator::{Emulator, Size};
 use a2amx::harness::{Deliver, Harness};
 use a2amx::quota;
-use a2amx::wire::{BridgeDown, BridgeUp, QuotaInfo, Request, Response, SessionSummary};
+use a2amx::wire::{BridgeDown, BridgeUp, NewSession, QuotaInfo, Request, Response, SessionSummary};
 use std::collections::BTreeMap;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;

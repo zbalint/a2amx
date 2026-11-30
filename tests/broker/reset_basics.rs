@@ -30,7 +30,7 @@ async fn reset_authorizes_controller_and_rejects_unlisted_or_self() {
     )
     .await;
     let target = match admin
-        .request(Request::NewSession {
+        .request(Request::NewSession(NewSession {
             argv: vec![
                 "sh".into(),
                 "-c".into(),
@@ -51,7 +51,7 @@ async fn reset_authorizes_controller_and_rejects_unlisted_or_self() {
             team: None,
             role: None,
             remote: None,
-        })
+        }))
         .await
         .unwrap()
     {
@@ -153,7 +153,7 @@ async fn reset_holds_message_delivery_until_sequence_finishes() {
     )
     .await;
     let target = match admin
-        .request(Request::NewSession {
+        .request(Request::NewSession(NewSession {
             argv: vec![
                 "sh".into(),
                 "-c".into(),
@@ -174,7 +174,7 @@ async fn reset_holds_message_delivery_until_sequence_finishes() {
             team: None,
             role: None,
             remote: None,
-        })
+        }))
         .await
         .unwrap()
     {

@@ -84,28 +84,26 @@ async fn reset_rejects_an_in_flight_native_delivery_as_busy() {
     .await;
     let output = tempfile::NamedTempFile::new_in(dir.path()).unwrap();
     let target = match admin
-        .request(Request::NewSession {
-            argv: vec![
-                "sh".into(),
-                "-c".into(),
-                "printf '%s\\n%s\\n' \"$A2AMX_TOKEN\" \"$A2AMX_ADDR\" > \"$OUT\"; printf '\\033[?2004h'; sleep 30".into(),
-            ],
-            cols: 40,
-            rows: 10,
-            cwd: None,
-            env: vec![("OUT".into(), output.path().to_string_lossy().into_owned())],
-            reset: vec![],
-            control_from: vec!["controller".into()],
-            watch: vec![],
-            name: Some("target".into()),
-            harness: Harness::Omp,
-            deliver: Some(Deliver::Auto),
-            heartbeat: None,
-                activity: None,
-            team: None,
-            role: None,
-            remote: None,
-        })
+        .request(Request::NewSession(NewSession { argv: vec![
+            "sh".into(),
+            "-c".into(),
+            "printf '%s\\n%s\\n' \"$A2AMX_TOKEN\" \"$A2AMX_ADDR\" > \"$OUT\"; printf '\\033[?2004h'; sleep 30".into(),
+        ],
+        cols: 40,
+        rows: 10,
+        cwd: None,
+        env: vec![("OUT".into(), output.path().to_string_lossy().into_owned())],
+        reset: vec![],
+        control_from: vec!["controller".into()],
+        watch: vec![],
+        name: Some("target".into()),
+        harness: Harness::Omp,
+        deliver: Some(Deliver::Auto),
+        heartbeat: None,
+            activity: None,
+        team: None,
+        role: None,
+        remote: None, }))
         .await
         .unwrap()
     {

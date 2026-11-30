@@ -26,7 +26,7 @@ async fn confined_codex_uses_private_socket_dir_and_delivers() {
     std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
     let request = Request::Confine {
         confine: ConfineRequest::default(),
-        request: Box::new(Request::NewSession {
+        request: Box::new(Request::NewSession(NewSession {
             argv: vec![program.to_string_lossy().into_owned()],
             cols: 40,
             rows: 10,
@@ -48,7 +48,7 @@ async fn confined_codex_uses_private_socket_dir_and_delivers() {
             team: None,
             role: None,
             remote: None,
-        }),
+        })),
     };
     let session_dir = state_dir.path().join("run/codex/s2");
     let socket_dir = session_dir.join("sock");
@@ -263,7 +263,7 @@ async fn confined_codex_plan_failure_does_not_start_app_server() {
                 write: vec!["relative".into()],
                 ..ConfineRequest::default()
             },
-            request: Box::new(Request::NewSession {
+            request: Box::new(Request::NewSession(NewSession {
                 argv: vec![fake_path],
                 cols: 40,
                 rows: 10,
@@ -280,7 +280,7 @@ async fn confined_codex_plan_failure_does_not_start_app_server() {
                 team: None,
                 role: None,
                 remote: None,
-            }),
+            })),
         })
         .await;
     assert!(response.is_ok(), "daemon request failed: {response:?}");
@@ -343,7 +343,7 @@ async fn confined_codex_rejects_hostile_socket_links() {
         std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
         let request = Request::Confine {
             confine: ConfineRequest::default(),
-            request: Box::new(Request::NewSession {
+            request: Box::new(Request::NewSession(NewSession {
                 argv: vec![program.to_string_lossy().into_owned()],
                 cols: 40,
                 rows: 10,
@@ -368,7 +368,7 @@ async fn confined_codex_rejects_hostile_socket_links() {
                 team: None,
                 role: None,
                 remote: None,
-            }),
+            })),
         };
         let mut request_client = Client::connect(state_dir.path()).await.unwrap();
         let mut fake_server: Option<FakeCodex> = None;
@@ -456,7 +456,7 @@ async fn confined_codex_rejects_host_substituted_socket_dir() {
     std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
     let request = Request::Confine {
         confine: ConfineRequest::default(),
-        request: Box::new(Request::NewSession {
+        request: Box::new(Request::NewSession(NewSession {
             argv: vec![program.to_string_lossy().into_owned()],
             cols: 40,
             rows: 10,
@@ -478,7 +478,7 @@ async fn confined_codex_rejects_host_substituted_socket_dir() {
             team: None,
             role: None,
             remote: None,
-        }),
+        })),
     };
     std::fs::create_dir_all(state_dir.path().join("run/codex")).unwrap();
     let session_dir = state_dir.path().join("run/codex/s2");
@@ -543,7 +543,7 @@ async fn confined_codex_guest_cannot_replace_socket_directory() {
     let socket_dir = session_dir.join("sock");
     let request = Request::Confine {
         confine: ConfineRequest::default(),
-        request: Box::new(Request::NewSession {
+        request: Box::new(Request::NewSession(NewSession {
             argv: vec![program.to_string_lossy().into_owned()],
             cols: 40,
             rows: 10,
@@ -569,7 +569,7 @@ async fn confined_codex_guest_cannot_replace_socket_directory() {
             team: None,
             role: None,
             remote: None,
-        }),
+        })),
     };
     let created = tokio::spawn(async move { admin.request(request).await.unwrap() });
     common::eventually(|| async {

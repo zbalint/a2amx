@@ -5,11 +5,13 @@ mod common;
 use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
 
-use a2amx::client::{Client, IssuedLeaseCode, NewSessionRequest};
+use a2amx::client::{Client, IssuedLeaseCode};
 use a2amx::confine::ConfineRequest;
 use a2amx::harness::{Deliver, Harness};
 use a2amx::messaging::{RemoteMode, TeamScope};
-use a2amx::wire::{ActivityWatch, ExplainInfo, MessageInfo, Request, ResetVerdict, Response};
+use a2amx::wire::{
+    ActivityWatch, ExplainInfo, MessageInfo, NewSession, Request, ResetVerdict, Response,
+};
 use tokio::net::TcpListener;
 
 async fn spawn_fake(
@@ -489,8 +491,8 @@ async fn issue_lease_code_success_error_and_unexpected() {
     );
 }
 
-fn new_session() -> NewSessionRequest {
-    NewSessionRequest {
+fn new_session() -> NewSession {
+    NewSession {
         argv: vec!["sleep".into(), "60".into()],
         cols: 100,
         rows: 30,

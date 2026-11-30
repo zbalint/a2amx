@@ -19,7 +19,7 @@ async fn agy_reset_target(
         }
     );
     match admin
-        .request(Request::NewSession {
+        .request(Request::NewSession(NewSession {
             argv: vec!["sh".into(), "-c".into(), command],
             cols: 40,
             rows: 10,
@@ -36,7 +36,7 @@ async fn agy_reset_target(
             team: None,
             role: None,
             remote: None,
-        })
+        }))
         .await
         .unwrap()
     {
@@ -520,7 +520,7 @@ async fn spawn_screen_session(
         "stty raw -echo; printf '\\033[2J\\033[?2004h\\033[2;1H{rules}\\033[3;1H> \\033[4;1H{rules}{below}\\033[3;3H\\033[?25h'; exec cat >/dev/null"
     );
     match admin
-        .request(Request::NewSession {
+        .request(Request::NewSession(NewSession {
             argv: vec!["sh".into(), "-c".into(), command],
             cols: 40,
             rows: 10,
@@ -537,7 +537,7 @@ async fn spawn_screen_session(
             team: None,
             role: None,
             remote: None,
-        })
+        }))
         .await
         .unwrap()
     {
@@ -591,7 +591,7 @@ async fn agy_background_job_activity_is_waiting_after_quiet_and_working_on_chang
 
 async fn spawn_activity_watcher(admin: &mut Client, watch: Vec<String>) -> String {
     match admin
-        .request(Request::NewSession {
+        .request(Request::NewSession(NewSession {
             argv: vec![
                 "sh".into(),
                 "-c".into(),
@@ -615,7 +615,7 @@ async fn spawn_activity_watcher(admin: &mut Client, watch: Vec<String>) -> Strin
             team: None,
             role: None,
             remote: None,
-        })
+        }))
         .await
         .unwrap()
     {
@@ -638,7 +638,7 @@ async fn agy_background_job_suppresses_idle_activity_notice_while_row_stays() {
         "stty raw -echo; printf '\\033[2J\\033[?2004h\\033[2;1H{rules}\\033[3;1H> \\033[4;1H{rules}{job_below}\\033[3;3H\\033[?25h'; sleep 14; printf '\\033[2J\\033[?2004h\\033[2;1H{rules}\\033[3;1H> \\033[4;1H{rules}\\033[3;3H\\033[?25h'; exec cat >/dev/null"
     );
     let Response::Created { .. } = admin
-        .request(Request::NewSession {
+        .request(Request::NewSession(NewSession {
             argv: vec!["sh".into(), "-c".into(), q_command],
             cols: 40,
             rows: 10,
@@ -655,7 +655,7 @@ async fn agy_background_job_suppresses_idle_activity_notice_while_row_stays() {
             team: None,
             role: None,
             remote: None,
-        })
+        }))
         .await
         .unwrap()
     else {
@@ -747,7 +747,7 @@ async fn agy_startup_and_settling_tail_send_no_activity_notice() {
         "stty raw -echo; printf '\\033[?2004h'; i=0; while [ \"$i\" -lt 20 ]; do printf '\\rboot %d' \"$i\"; sleep 1; i=$((i+1)); done; printf '\\033[2J\\033[?2004h\\033[2;1H{rules}\\033[3;1H> \\033[4;1H{rules}\\033[3;3H\\033[?25h'; sleep 18; j=0; while [ \"$j\" -lt 4 ]; do printf '\\033[2J\\rwork %d' \"$j\"; sleep 1; j=$((j+1)); done; exec cat >/dev/null"
     );
     let Response::Created { session: p_id } = admin
-        .request(Request::NewSession {
+        .request(Request::NewSession(NewSession {
             argv: vec!["sh".into(), "-c".into(), p_command],
             cols: 40,
             rows: 10,
@@ -764,7 +764,7 @@ async fn agy_startup_and_settling_tail_send_no_activity_notice() {
             team: None,
             role: None,
             remote: None,
-        })
+        }))
         .await
         .unwrap()
     else {

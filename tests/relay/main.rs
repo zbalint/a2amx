@@ -6,7 +6,7 @@ mod common;
 use a2amx::messaging::RemoteMode;
 use a2amx::relay::{Io, pair_only, run};
 use a2amx::relay_files::{self, Loaded};
-use a2amx::wire::{Request, Response};
+use a2amx::wire::{NewSession, Request, Response};
 use common::eventually;
 use common::fake_discord::FakeDiscord;
 use common::start_daemon;

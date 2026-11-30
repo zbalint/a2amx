@@ -4,7 +4,7 @@ mod common;
 
 use a2amx::client::Client;
 use a2amx::harness::{Deliver, Harness};
-use a2amx::wire::{BridgeDown, BridgeUp, ClientFrame, Request, Response};
+use a2amx::wire::{BridgeDown, BridgeUp, ClientFrame, NewSession, Request, Response};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
@@ -145,7 +145,7 @@ async fn claude_explain_target(admin: &mut Client, composer: &str) -> String {
         "stty raw -echo; printf '\\033[2J\\033[?2004h\\033[2;1H{rules}\\033[3;1H❯ {composer}\\033[4;1H{rules}\\033[3;3H\\033[?25h'; exec cat >/dev/null"
     );
     match admin
-        .request(Request::NewSession {
+        .request(Request::NewSession(NewSession {
             argv: vec!["sh".into(), "-c".into(), command],
             cols: 40,
             rows: 10,
@@ -162,7 +162,7 @@ async fn claude_explain_target(admin: &mut Client, composer: &str) -> String {
             team: None,
             role: None,
             remote: None,
-        })
+        }))
         .await
         .unwrap()
     {
@@ -438,28 +438,26 @@ async fn stale_omp_draft_preview_does_not_clear_the_hold() {
     .await;
     let output = dir.path().join("target.credentials");
     let target = match admin
-        .request(Request::NewSession {
-            argv: vec![
-                "sh".into(),
-                "-c".into(),
-                "printf '%s\\n%s\\n' \"$A2AMX_TOKEN\" \"$A2AMX_ADDR\" > \"$OUT\"; printf '\\033[?2004h'; exec cat".into(),
-            ],
-            cols: 40,
-            rows: 10,
-            cwd: None,
-            env: vec![("OUT".into(), output.to_string_lossy().into_owned())],
-            reset: vec![],
-            control_from: vec!["controller".into()],
-            watch: vec![],
-            activity: None,
-            heartbeat: None,
-            name: Some("target".into()),
-            harness: Harness::Omp,
-            deliver: Some(Deliver::Auto),
-            team: None,
-            role: None,
-            remote: None,
-        })
+        .request(Request::NewSession(NewSession { argv: vec![
+            "sh".into(),
+            "-c".into(),
+            "printf '%s\\n%s\\n' \"$A2AMX_TOKEN\" \"$A2AMX_ADDR\" > \"$OUT\"; printf '\\033[?2004h'; exec cat".into(),
+        ],
+        cols: 40,
+        rows: 10,
+        cwd: None,
+        env: vec![("OUT".into(), output.to_string_lossy().into_owned())],
+        reset: vec![],
+        control_from: vec!["controller".into()],
+        watch: vec![],
+        activity: None,
+        heartbeat: None,
+        name: Some("target".into()),
+        harness: Harness::Omp,
+        deliver: Some(Deliver::Auto),
+        team: None,
+        role: None,
+        remote: None, }))
         .await
         .unwrap()
     {
@@ -645,7 +643,7 @@ async fn agy_background_job_explain_reports_waiting_and_cause() {
         "stty raw -echo; printf '\\033[2J\\033[?2004h\\033[2;1H{rules}\\033[3;1H> \\033[4;1H{rules}\\033[5;1H  ● [21:48:54] sleep 60 running\\033[6;1H{rules}\\033[3;3H\\033[?25h'; exec cat >/dev/null"
     );
     let Response::Created { session } = admin
-        .request(Request::NewSession {
+        .request(Request::NewSession(NewSession {
             argv: vec!["sh".into(), "-c".into(), command],
             cols: 40,
             rows: 10,
@@ -662,7 +660,7 @@ async fn agy_background_job_explain_reports_waiting_and_cause() {
             team: None,
             role: None,
             remote: None,
-        })
+        }))
         .await
         .unwrap()
     else {

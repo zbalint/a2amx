@@ -3,7 +3,7 @@ use super::*;
 fn confine_new_session_request() -> Request {
     Request::Confine {
         confine: a2amx::confine::ConfineRequest::default(),
-        request: Box::new(Request::NewSession {
+        request: Box::new(Request::NewSession(NewSession {
             argv: vec!["true".into()],
             cols: 40,
             rows: 5,
@@ -25,7 +25,7 @@ fn confine_new_session_request() -> Request {
             team: None,
             role: None,
             remote: None,
-        }),
+        })),
     }
 }
 fn confined_reset_request() -> Request {
@@ -38,7 +38,7 @@ fn confined_reset_request() -> Request {
             }],
             ..a2amx::confine::ConfineRequest::default()
         },
-        request: Box::new(Request::NewSession {
+        request: Box::new(Request::NewSession(NewSession {
             argv: vec![
                 "sh".into(),
                 "-c".into(),
@@ -64,7 +64,7 @@ fn confined_reset_request() -> Request {
             team: None,
             role: None,
             remote: None,
-        }),
+        })),
     }
 }
 
@@ -76,7 +76,7 @@ async fn nested_confine_is_rejected_without_closing_daemon_connection() {
         confine: a2amx::confine::ConfineRequest::default(),
         request: Box::new(Request::Confine {
             confine: a2amx::confine::ConfineRequest::default(),
-            request: Box::new(Request::NewSession {
+            request: Box::new(Request::NewSession(NewSession {
                 argv: vec!["true".into()],
                 cols: 40,
                 rows: 5,
@@ -93,7 +93,7 @@ async fn nested_confine_is_rejected_without_closing_daemon_connection() {
                 team: None,
                 role: None,
                 remote: None,
-            }),
+            })),
         }),
     };
     let response = client.request(nested).await.unwrap();

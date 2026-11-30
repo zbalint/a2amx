@@ -10,7 +10,7 @@ use a2amx::daemon::Daemon;
 use a2amx::emulator::{Emulator, Size};
 use a2amx::harness::{Deliver, Harness};
 use a2amx::wire::{
-    Activity, ClientFrame, MessageInfo, Request, Response, ServerFrame, SessionSummary,
+    Activity, ClientFrame, MessageInfo, NewSession, Request, Response, ServerFrame, SessionSummary,
 };
 use tempfile::TempDir;
 
@@ -49,7 +49,7 @@ impl Case {
         let out = dir.path().join("received");
         let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/fake_claude.sh");
         let response = admin
-            .request(Request::NewSession {
+            .request(Request::NewSession(NewSession {
                 argv: vec!["sh".into(), fixture.to_string_lossy().into_owned()],
                 cols: 40,
                 rows: 10,
@@ -70,7 +70,7 @@ impl Case {
                 team: None,
                 role: None,
                 remote: None,
-            })
+            }))
             .await
             .unwrap();
         let Response::Created { session: recipient } = response else {

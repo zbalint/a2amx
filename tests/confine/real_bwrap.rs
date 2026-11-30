@@ -278,7 +278,7 @@ async fn confined_request_without_cwd_is_refused() -> anyhow::Result<()> {
     let mut client = Client::connect(&state).await.context("connect client")?;
     let request = Request::Confine {
         confine: ConfineRequest::default(),
-        request: Box::new(Request::NewSession {
+        request: Box::new(Request::NewSession(NewSession {
             argv: vec!["true".into()],
             cols: 80,
             rows: 24,
@@ -295,7 +295,7 @@ async fn confined_request_without_cwd_is_refused() -> anyhow::Result<()> {
             team: None,
             role: None,
             remote: None,
-        }),
+        })),
     };
     let response = client.request(request).await?;
     assert!(matches!(

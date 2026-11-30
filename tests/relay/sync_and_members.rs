@@ -339,7 +339,7 @@ async fn unlisted_agent_channel_is_unbound() {
     let response = admin
         .request(Request::Confine {
             confine: a2amx::confine::ConfineRequest::default(),
-            request: Box::new(Request::NewSession {
+            request: Box::new(Request::NewSession(NewSession {
                 argv: vec![
                     "sh".into(),
                     "-c".into(),
@@ -364,7 +364,7 @@ async fn unlisted_agent_channel_is_unbound() {
                 team: Some(common::team_scope("unbind-team")),
                 role: None,
                 remote: Some(RemoteMode::Both),
-            }),
+            })),
         })
         .await
         .unwrap_or_else(|error| panic!("confined session creation errored: {error:?}"));

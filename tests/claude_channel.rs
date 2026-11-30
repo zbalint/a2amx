@@ -10,7 +10,7 @@ use std::time::Duration;
 use a2amx::client::Client;
 use a2amx::daemon::Daemon;
 use a2amx::harness::{CHANNEL_ENV, Deliver, Harness, wire_claude_argv, wire_claude_channel_argv};
-use a2amx::wire::{MessageInfo, Request, Response};
+use a2amx::wire::{MessageInfo, NewSession, Request, Response};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, Lines};
@@ -49,7 +49,7 @@ impl Case {
             env.push((CHANNEL_ENV.into(), "1".into()));
         }
         let response = admin
-            .request(Request::NewSession {
+            .request(Request::NewSession(NewSession {
                 argv: vec![
                     "sh".into(),
                     "-c".into(),
@@ -70,7 +70,7 @@ impl Case {
                 team: None,
                 role: None,
                 remote: None,
-            })
+            }))
             .await
             .unwrap();
         assert!(matches!(response, Response::Created { .. }));
@@ -374,7 +374,7 @@ async fn daemon_channel_receipt_is_visible_through_list_messages() {
     let mut mcp = case.mcp().await;
     let response = case
         .admin
-        .request(Request::NewSession {
+        .request(Request::NewSession(NewSession {
             argv: vec!["true".into()],
             cols: 80,
             rows: 24,
@@ -391,7 +391,7 @@ async fn daemon_channel_receipt_is_visible_through_list_messages() {
             team: None,
             role: None,
             remote: None,
-        })
+        }))
         .await
         .unwrap();
     assert!(matches!(response, Response::Created { .. }));
@@ -501,7 +501,7 @@ async fn channel_prompt_for_another_sessions_inflight_message_allows_without_rec
     let mut case = Case::start(true).await;
     let response = case
         .admin
-        .request(Request::NewSession {
+        .request(Request::NewSession(NewSession {
             argv: vec![
                 "sh".into(),
                 "-c".into(),
@@ -522,7 +522,7 @@ async fn channel_prompt_for_another_sessions_inflight_message_allows_without_rec
             team: None,
             role: None,
             remote: None,
-        })
+        }))
         .await
         .unwrap();
     assert!(matches!(response, Response::Created { .. }));
@@ -697,12 +697,10 @@ async fn development_dialog_gets_exactly_one_enter_only_for_channel_sessions() {
         if channel {
             env.push((CHANNEL_ENV.into(), "1".into()));
         }
-        let response = admin.request(Request::NewSession {
-            argv: vec!["sh".into(), "-c".into(), "printf 'I am using this for local development\\n'; read x; echo \"$x\" > \"$OUT\"; read x; echo \"$x\" >> \"$OUT\"; sleep 30".into()],
-            cols:80, rows:24, cwd:None, env, reset:vec![], control_from:vec![], watch:vec![], name:Some("agent-review".into()), harness:Harness::Claude, deliver:Some(Deliver::Auto), heartbeat:None, team:None, role:None,
-            remote: None,
-            activity: None,
-        }).await.unwrap();
+        let response = admin.request(Request::NewSession(NewSession { argv: vec!["sh".into(), "-c".into(), "printf 'I am using this for local development\\n'; read x; echo \"$x\" > \"$OUT\"; read x; echo \"$x\" >> \"$OUT\"; sleep 30".into()],
+        cols:80, rows:24, cwd:None, env, reset:vec![], control_from:vec![], watch:vec![], name:Some("agent-review".into()), harness:Harness::Claude, deliver:Some(Deliver::Auto), heartbeat:None, team:None, role:None,
+        remote: None,
+        activity: None, })).await.unwrap();
         assert!(matches!(response, Response::Created { .. }));
         if channel {
             let text = common::eventually(|| async {

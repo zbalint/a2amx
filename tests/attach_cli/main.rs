@@ -16,7 +16,8 @@ use a2amx::client::Client;
 use a2amx::harness::{Deliver, Harness};
 use a2amx::messaging::TeamScope;
 use a2amx::wire::{
-    Activity, ClientFrame, Request, Response, ServerFrame, SessionSummary, StatusInfo, TeamMember,
+    Activity, ClientFrame, NewSession, Request, Response, ServerFrame, SessionSummary, StatusInfo,
+    TeamMember,
 };
 use common::pty::PtyHarness;
 use common::{eventually, fake_recv_frame, fake_send_frame, new_agent};

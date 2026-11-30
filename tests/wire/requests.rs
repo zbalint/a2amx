@@ -2,7 +2,7 @@ use super::*;
 
 #[test]
 fn request_json_uses_exact_tagged_shapes() {
-    let request = Request::NewSession {
+    let request = Request::NewSession(NewSession {
         argv: vec!["sh".to_owned(), "-c".to_owned(), "cat".to_owned()],
         cols: 80,
         rows: 24,
@@ -19,7 +19,7 @@ fn request_json_uses_exact_tagged_shapes() {
         team: None,
         role: None,
         remote: None,
-    };
+    });
     let json = serde_json::to_string(&request).unwrap_or_default();
     assert_eq!(
         json,
@@ -156,7 +156,7 @@ fn explain_wire_round_trips_and_omits_absent_options() {
 
 #[test]
 fn activity_watch_round_trips_on_new_session() {
-    let request = Request::NewSession {
+    let request = Request::NewSession(NewSession {
         argv: vec!["sh".into()],
         cols: 40,
         rows: 10,
@@ -176,7 +176,7 @@ fn activity_watch_round_trips_on_new_session() {
         team: None,
         role: None,
         remote: None,
-    };
+    });
     let value = serde_json::to_value(&request).unwrap();
     assert_eq!(value["activity"]["working_after"], 120);
     assert_eq!(value["activity"]["idle_after"], 30);

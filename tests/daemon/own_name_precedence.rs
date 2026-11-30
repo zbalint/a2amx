@@ -28,7 +28,7 @@ async fn invalid_own_name_precedes_a_team_settings_conflict() {
     let (dir, daemon) = common::start_daemon().await;
     let mut client = Client::connect(dir.path()).await.unwrap();
     let mut first = common::new_session_request(Some("worker"), &["cat"]);
-    if let Request::NewSession { team, .. } = &mut first {
+    if let Request::NewSession(NewSession { team, .. }) = &mut first {
         *team = Some(TeamScope {
             name: "alpha".into(),
             private: true,
@@ -42,7 +42,7 @@ async fn invalid_own_name_precedes_a_team_settings_conflict() {
     ));
 
     let mut second = common::new_session_request(Some("Bad_Name"), &["cat"]);
-    if let Request::NewSession { team, .. } = &mut second {
+    if let Request::NewSession(NewSession { team, .. }) = &mut second {
         *team = Some(TeamScope {
             name: "alpha".into(),
             private: false,
@@ -65,7 +65,7 @@ async fn invalid_own_name_precedes_reset_role_and_heartbeat_errors() {
     let mut client = Client::connect(dir.path()).await.unwrap();
 
     let mut bad_reset = common::new_session_request(Some("Bad_Name"), &["cat"]);
-    if let Request::NewSession { reset, .. } = &mut bad_reset {
+    if let Request::NewSession(NewSession { reset, .. }) = &mut bad_reset {
         *reset = vec!["clear".into()];
     }
     assert_eq!(
@@ -76,7 +76,7 @@ async fn invalid_own_name_precedes_reset_role_and_heartbeat_errors() {
     );
 
     let mut bad_role = common::new_session_request(Some("Bad_Name"), &["cat"]);
-    if let Request::NewSession { role, .. } = &mut bad_role {
+    if let Request::NewSession(NewSession { role, .. }) = &mut bad_role {
         *role = Some("".into());
     }
     assert_eq!(
@@ -87,7 +87,7 @@ async fn invalid_own_name_precedes_reset_role_and_heartbeat_errors() {
     );
 
     let mut bad_heartbeat = common::new_session_request(Some("Bad_Name"), &["cat"]);
-    if let Request::NewSession { heartbeat, .. } = &mut bad_heartbeat {
+    if let Request::NewSession(NewSession { heartbeat, .. }) = &mut bad_heartbeat {
         *heartbeat = Some(1);
     }
     assert_eq!(
@@ -105,7 +105,7 @@ async fn zero_dimensions_precede_an_invalid_own_name() {
     let (dir, daemon) = common::start_daemon().await;
     let mut client = Client::connect(dir.path()).await.unwrap();
     let mut request = common::new_session_request(Some("Bad_Name"), &["cat"]);
-    if let Request::NewSession { cols, .. } = &mut request {
+    if let Request::NewSession(NewSession { cols, .. }) = &mut request {
         *cols = 0;
     }
     assert_eq!(

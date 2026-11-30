@@ -24,7 +24,7 @@ async fn status_line_session_sized(
     rows: u16,
 ) -> String {
     let response = admin
-        .request(Request::NewSession {
+        .request(Request::NewSession(NewSession {
             argv: vec!["sh".into(), "-c".into(), script.into()],
             cols,
             rows,
@@ -41,7 +41,7 @@ async fn status_line_session_sized(
             team: None,
             role: None,
             remote: None,
-        })
+        }))
         .await
         .unwrap();
     let Response::Created { session } = response else {

@@ -12,13 +12,15 @@ use std::time::Duration;
 use a2amx::client::{Attachment, Client};
 use a2amx::emulator::{Emulator, Scroll, Size};
 use a2amx::messaging::{Limits, TeamScope};
-use a2amx::wire::{ClientFrame, Request, Response, ServerFrame, SessionSummary, encode_frame};
+use a2amx::wire::{
+    ClientFrame, NewSession, Request, Response, ServerFrame, SessionSummary, encode_frame,
+};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 
 async fn create(client: &mut Client, argv: &[&str], env: Vec<(String, String)>) -> String {
     match client
-        .request(Request::NewSession {
+        .request(Request::NewSession(NewSession {
             argv: argv.iter().map(|s| (*s).to_owned()).collect(),
             cols: 40,
             rows: 5,
@@ -35,7 +37,7 @@ async fn create(client: &mut Client, argv: &[&str], env: Vec<(String, String)>) 
             team: None,
             role: None,
             remote: None,
-        })
+        }))
         .await
         .unwrap()
     {

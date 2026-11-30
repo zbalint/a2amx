@@ -261,7 +261,7 @@ async fn away_notice_body_matches_the_fixed_operator_message() {
     let sender_id = match admin
         .request(Request::Confine {
             confine: ConfineRequest::default(),
-            request: Box::new(Request::NewSession {
+            request: Box::new(Request::NewSession(NewSession {
                 argv: vec![
                     "sh".into(),
                     "-c".into(),
@@ -282,7 +282,7 @@ async fn away_notice_body_matches_the_fixed_operator_message() {
                 remote: Some(RemoteMode::Both),
                 activity: None,
                 heartbeat: None,
-            }),
+            })),
         })
         .await
         .unwrap()

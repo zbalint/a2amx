@@ -2,13 +2,14 @@
 
 use crate::attach::{self, AttachOptions};
 use crate::cli::Command;
-use crate::client::{Client, NewSessionRequest};
+use crate::client::Client;
 use crate::confine::ConfineRequest;
 use crate::daemon::{self};
 use crate::harness::{Deliver, Harness};
 use crate::messaging::{self, TeamScope};
 use crate::names;
 use crate::terminal::{stdin_is_terminal, terminal_size_with_default, write_stderr, write_stdout};
+use crate::wire::NewSession;
 use anyhow::anyhow;
 use std::path::{Path, PathBuf};
 
@@ -450,7 +451,7 @@ pub(super) async fn create_session(
     if harness == Harness::Claude && !no_channel {
         env.push((crate::harness::CHANNEL_ENV.to_owned(), "1".to_owned()));
     }
-    let session = NewSessionRequest {
+    let session = NewSession {
         argv: command,
         cols,
         rows,

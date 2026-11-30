@@ -12,7 +12,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use a2amx::client::{BridgeLink, Client};
 use a2amx::harness::{Deliver, Harness};
 use a2amx::messaging::Limits;
-use a2amx::wire::{BridgeDown, BridgeUp, ClientFrame, QuotaWindow, Request, Response};
+use a2amx::wire::{BridgeDown, BridgeUp, ClientFrame, NewSession, QuotaWindow, Request, Response};
 use tempfile::NamedTempFile;
 
 struct DaemonChild(Option<Child>);
@@ -68,28 +68,26 @@ async fn session(
 async fn screen_session(admin: &mut Client, dir: &Path) -> (String, Client) {
     let output = NamedTempFile::new_in(dir).expect("credential capture path");
     let response = admin
-        .request(Request::NewSession {
-            argv: vec![
-                "sh".into(),
-                "-c".into(),
-                "printf '%s\\n%s\\n' \"$A2AMX_TOKEN\" \"$A2AMX_ADDR\" > \"$OUT\"; printf '\\n\\n\\n\\n\\n\\n\\n5h 11%% left\\n'; sleep 30".into(),
-            ],
-            cols: 40,
-            rows: 10,
-            cwd: None,
-            env: vec![("OUT".into(), output.path().to_string_lossy().into_owned())],
-            reset: vec![],
-            control_from: vec![],
-            watch: vec![],
-            name: Some("agent-screen".into()),
-            harness: Harness::Claude,
-            deliver: Some(Deliver::Hold),
-            team: None,
-            role: None,
-            remote: None,
-            heartbeat: None,
-            activity: None,
-        })
+        .request(Request::NewSession(NewSession { argv: vec![
+            "sh".into(),
+            "-c".into(),
+            "printf '%s\\n%s\\n' \"$A2AMX_TOKEN\" \"$A2AMX_ADDR\" > \"$OUT\"; printf '\\n\\n\\n\\n\\n\\n\\n5h 11%% left\\n'; sleep 30".into(),
+        ],
+        cols: 40,
+        rows: 10,
+        cwd: None,
+        env: vec![("OUT".into(), output.path().to_string_lossy().into_owned())],
+        reset: vec![],
+        control_from: vec![],
+        watch: vec![],
+        name: Some("agent-screen".into()),
+        harness: Harness::Claude,
+        deliver: Some(Deliver::Hold),
+        team: None,
+        role: None,
+        remote: None,
+        heartbeat: None,
+        activity: None, }))
         .await
         .expect("create screen session");
     let Response::Created { session } = response else {
@@ -219,28 +217,26 @@ async fn omp_reset_target_bridge(
     .await;
     let output = tempfile::NamedTempFile::new_in(dir).unwrap();
     let target = match admin
-        .request(Request::NewSession {
-            argv: vec![
-                "sh".into(),
-                "-c".into(),
-                "printf '%s\\n%s\\n' \"$A2AMX_TOKEN\" \"$A2AMX_ADDR\" > \"$OUT\"; printf '\\033[?2004h'; cat".into(),
-            ],
-            cols: 40,
-            rows: 10,
-            cwd: None,
-            env: vec![("OUT".into(), output.path().to_string_lossy().into_owned())],
-            reset: vec![],
-            control_from: vec!["controller".into()],
-            watch: vec![],
-            name: Some("target".into()),
-            harness: Harness::Omp,
-            deliver: Some(Deliver::Auto),
-            heartbeat: None,
-            activity: None,
-            team: None,
-            role: None,
-            remote: None,
-        })
+        .request(Request::NewSession(NewSession { argv: vec![
+            "sh".into(),
+            "-c".into(),
+            "printf '%s\\n%s\\n' \"$A2AMX_TOKEN\" \"$A2AMX_ADDR\" > \"$OUT\"; printf '\\033[?2004h'; cat".into(),
+        ],
+        cols: 40,
+        rows: 10,
+        cwd: None,
+        env: vec![("OUT".into(), output.path().to_string_lossy().into_owned())],
+        reset: vec![],
+        control_from: vec!["controller".into()],
+        watch: vec![],
+        name: Some("target".into()),
+        harness: Harness::Omp,
+        deliver: Some(Deliver::Auto),
+        heartbeat: None,
+        activity: None,
+        team: None,
+        role: None,
+        remote: None, }))
         .await
         .unwrap()
     {
@@ -445,7 +441,7 @@ async fn spawn_reset_target(
     reset: &[&str],
 ) -> String {
     match admin
-        .request(Request::NewSession {
+        .request(Request::NewSession(NewSession {
             argv: vec!["sh".into(), "-c".into(), script.into()],
             cols: 40,
             rows: 10,
@@ -462,7 +458,7 @@ async fn spawn_reset_target(
             team: None,
             role: None,
             remote: None,
-        })
+        }))
         .await
         .unwrap()
     {

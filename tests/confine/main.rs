@@ -16,7 +16,7 @@ use a2amx::grant;
 use a2amx::harness::Harness;
 use a2amx::messaging::Limits;
 use a2amx::team;
-use a2amx::wire::{ClientFrame, Request, Response};
+use a2amx::wire::{ClientFrame, NewSession, Request, Response};
 use tempfile::TempDir;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::time::{Duration, timeout};
@@ -149,7 +149,7 @@ fn confined_shell_request(
 ) -> Request {
     Request::Confine {
         confine: options,
-        request: Box::new(Request::NewSession {
+        request: Box::new(Request::NewSession(NewSession {
             argv: vec!["sh".into(), "-c".into(), script.into()],
             cols: 80,
             rows: 24,
@@ -166,7 +166,7 @@ fn confined_shell_request(
             team: None,
             role: None,
             remote: None,
-        }),
+        })),
     }
 }
 

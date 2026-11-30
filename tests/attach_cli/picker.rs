@@ -166,7 +166,7 @@ async fn picker_clips_long_cwd_to_narrow_terminal() -> anyhow::Result<()> {
 
     let mut client = Client::connect(dir.path()).await?;
     let response = client
-        .request(Request::NewSession {
+        .request(Request::NewSession(NewSession {
             argv: vec![
                 "sh".into(),
                 "-c".into(),
@@ -187,7 +187,7 @@ async fn picker_clips_long_cwd_to_narrow_terminal() -> anyhow::Result<()> {
             team: None,
             role: None,
             remote: None,
-        })
+        }))
         .await?;
     let Response::Created { session } = response else {
         anyhow::bail!("new session response was not Created");

@@ -49,7 +49,7 @@ fn duration_display_floors_at_unit_boundaries() {
 
 async fn create_claude(client: &mut Client, command: &str) -> String {
     match client
-        .request(Request::NewSession {
+        .request(Request::NewSession(NewSession {
             argv: vec!["sh".into(), "-c".into(), command.into()],
             cols: 40,
             rows: 5,
@@ -66,7 +66,7 @@ async fn create_claude(client: &mut Client, command: &str) -> String {
             team: None,
             role: None,
             remote: None,
-        })
+        }))
         .await
         .unwrap()
     {
@@ -77,7 +77,7 @@ async fn create_claude(client: &mut Client, command: &str) -> String {
 
 async fn create_claude_team(client: &mut Client, command: &str, team: TeamScope) -> String {
     match client
-        .request(Request::NewSession {
+        .request(Request::NewSession(NewSession {
             argv: vec!["sh".into(), "-c".into(), command.into()],
             cols: 40,
             rows: 5,
@@ -94,7 +94,7 @@ async fn create_claude_team(client: &mut Client, command: &str, team: TeamScope)
             team: Some(team),
             role: None,
             remote: None,
-        })
+        }))
         .await
         .unwrap()
     {
@@ -510,7 +510,7 @@ async fn opted_in_attachments_receive_initial_and_changed_status_only() {
     let (dir, daemon) = common::start_daemon().await;
     let mut admin = Client::connect(dir.path()).await.unwrap();
     let Response::Created { session: id } = admin
-        .request(Request::NewSession {
+        .request(Request::NewSession(NewSession {
             argv: vec!["sh".into(), "-c".into(), "stty raw -echo; cat".into()],
             cols: 40,
             rows: 10,
@@ -527,7 +527,7 @@ async fn opted_in_attachments_receive_initial_and_changed_status_only() {
             team: None,
             role: None,
             remote: None,
-        })
+        }))
         .await
         .unwrap()
     else {
@@ -677,7 +677,7 @@ async fn team_attachment_status_lists_sorted_members_and_exited_state() {
     .0;
     let ungrouped = create(&mut admin, &["sh", "-c", "sleep 30"], vec![]).await;
     let exited = match admin
-        .request(Request::NewSession {
+        .request(Request::NewSession(NewSession {
             argv: vec!["sh".into(), "-c".into(), "exit 0".into()],
             cols: 40,
             rows: 10,
@@ -694,7 +694,7 @@ async fn team_attachment_status_lists_sorted_members_and_exited_state() {
             team: Some(team),
             role: None,
             remote: None,
-        })
+        }))
         .await
         .unwrap()
     {

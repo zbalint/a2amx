@@ -138,7 +138,7 @@ async fn answer(runtime: &Arc<Runtime>, role: &Role, request: Request) -> anyhow
             version: crate::VERSION.to_owned(),
         },
         request @ Request::Confine { .. } => runtime.create_session(request).await?,
-        request @ Request::NewSession { .. } => runtime.create_session(request).await?,
+        request @ Request::NewSession(_) => runtime.create_session(request).await?,
         Request::Kill { session: id, now } => kill_session(runtime, &id, now).await,
         Request::Reset { session } => runtime.reset_session(role, session).await,
         Request::Screen { session: id } => screen_of(runtime, &id),

@@ -12,7 +12,7 @@ use a2amx::confine::ConfineRequest;
 use a2amx::daemon::{Daemon, DaemonConfig};
 use a2amx::harness::{Deliver, Harness};
 use a2amx::messaging::{Limits, RemoteMode, TeamScope};
-use a2amx::wire::{Request, Response};
+use a2amx::wire::{NewSession, Request, Response};
 use std::net::SocketAddr;
 use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
@@ -30,7 +30,7 @@ pub fn new_session_request_with_remote(
     argv: &[&str],
     remote: Option<RemoteMode>,
 ) -> Request {
-    Request::NewSession {
+    Request::NewSession(NewSession {
         argv: argv.iter().map(|argument| (*argument).to_owned()).collect(),
         cols: 40,
         rows: 10,
@@ -47,7 +47,7 @@ pub fn new_session_request_with_remote(
         team: None,
         role: None,
         remote,
-    }
+    })
 }
 
 pub async fn start_confined_daemon_with_limits(limits: Limits) -> Option<(TempDir, Daemon)> {
@@ -83,7 +83,7 @@ pub async fn create_confined_with_team(
     let response = admin
         .request(Request::Confine {
             confine: ConfineRequest::default(),
-            request: Box::new(Request::NewSession {
+            request: Box::new(Request::NewSession(NewSession {
                 argv: vec!["sleep".into(), "30".into()],
                 cols: 40,
                 rows: 10,
@@ -100,7 +100,7 @@ pub async fn create_confined_with_team(
                 team,
                 role: None,
                 remote,
-            }),
+            })),
         })
         .await
         .expect("create confined session");
@@ -122,7 +122,7 @@ pub async fn create_confined_with_token(
     let response = admin
         .request(Request::Confine {
             confine: ConfineRequest::default(),
-            request: Box::new(Request::NewSession {
+            request: Box::new(Request::NewSession(NewSession {
                 argv: vec![
                     "sh".into(),
                     "-c".into(),
@@ -143,7 +143,7 @@ pub async fn create_confined_with_token(
                 team,
                 role: None,
                 remote,
-            }),
+            })),
         })
         .await
         .expect("create confined token session");
@@ -424,7 +424,7 @@ pub async fn new_team_agent(
 ) -> (String, String, SocketAddr) {
     let output = tempfile::NamedTempFile::new_in(dir).expect("credential capture path");
     let response = admin
-        .request(Request::NewSession {
+        .request(Request::NewSession(NewSession {
             argv: vec![
                 "sh".into(),
                 "-c".into(),
@@ -445,7 +445,7 @@ pub async fn new_team_agent(
             remote: None,
             heartbeat: None,
             activity: None,
-        })
+        }))
         .await
         .expect("create credential session");
     let Response::Created { session } = response else {

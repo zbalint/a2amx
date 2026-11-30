@@ -143,6 +143,37 @@ pub struct QuotaWindow {
     pub resets_at: u64,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct NewSession {
+    pub argv: Vec<String>,
+    pub cols: u16,
+    pub rows: u16,
+    pub cwd: Option<String>,
+    pub env: Vec<(String, String)>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub reset: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub control_from: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub watch: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub activity: Option<ActivityWatch>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub heartbeat: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub harness: Harness,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deliver: Option<Deliver>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub team: Option<TeamScope>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub role: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remote: Option<RemoteMode>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 // shortcut: requests are short-lived and not stored in bulk; box the NewSession fields if Request is ever held in a hot collection.
@@ -155,35 +186,7 @@ pub enum Request {
         confine: ConfineRequest,
         request: Box<Request>,
     },
-    NewSession {
-        argv: Vec<String>,
-        cols: u16,
-        rows: u16,
-        cwd: Option<String>,
-        env: Vec<(String, String)>,
-        #[serde(default, skip_serializing_if = "Vec::is_empty")]
-        reset: Vec<String>,
-        #[serde(default, skip_serializing_if = "Vec::is_empty")]
-        control_from: Vec<String>,
-        #[serde(default, skip_serializing_if = "Vec::is_empty")]
-        watch: Vec<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        activity: Option<ActivityWatch>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        heartbeat: Option<u64>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        name: Option<String>,
-        #[serde(default, skip_serializing_if = "is_default")]
-        harness: Harness,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        deliver: Option<Deliver>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        team: Option<TeamScope>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        role: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        remote: Option<RemoteMode>,
-    },
+    NewSession(NewSession),
     List,
     Version,
     /// Followed by a switch of this connection to stream frames.
