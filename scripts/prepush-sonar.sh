@@ -33,6 +33,11 @@ tests=0
 # Raw coverage files of earlier runs come from older binaries and are never wanted; they made each
 # run read tens of thousands of stale files. This keeps the instrumented build.
 cargo llvm-cov clean --locked --profraw-only
+# Instrumented test binaries of older sources stay in target/llvm-cov-target and the report reads all of
+# them: their line tables, mapped onto the current source, turn comment, struct and signature lines
+# into phantom uncovered lines and fail the new-coverage condition (seen in specs 3ig, 3ii). Remove the
+# workspace artifacts (not the dependencies) so only binaries built from this source are reported.
+cargo llvm-cov clean --locked --workspace
 # A missing Node must fail the push gate, not skip the OMP extension tests.
 A2AMX_REQUIRE_NODE=1 A2AMX_JS_LCOV=js.lcov cargo llvm-cov --locked --no-fail-fast --no-report || tests=$?
 stage_done build+tests

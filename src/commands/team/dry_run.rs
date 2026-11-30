@@ -135,7 +135,7 @@ async fn dry_run_start(
     let command = wired_command(
         home,
         session.command.clone(),
-        Wiring {
+        &Wiring {
             harness,
             cwd: &resolved_cwd,
             role: session.role.as_deref(),

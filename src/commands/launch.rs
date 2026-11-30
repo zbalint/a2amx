@@ -252,7 +252,6 @@ pub(super) struct NewOptions {
 }
 
 /// What a session's harness command is wired with.
-#[derive(Clone, Copy)]
 pub(super) struct Wiring<'a> {
     pub(super) harness: Harness,
     pub(super) cwd: &'a Path,
@@ -265,7 +264,7 @@ pub(super) struct Wiring<'a> {
 pub(super) async fn wired_command(
     home: &Path,
     command: Vec<String>,
-    wiring: Wiring<'_>,
+    wiring: &Wiring<'_>,
 ) -> anyhow::Result<Vec<String>> {
     match wiring.harness {
         Harness::Claude => {
@@ -346,7 +345,7 @@ pub(super) async fn wired_command(
 /// `A2AMX_CLAUDE_CHANNEL` read by `prepare_session_identity`). `A2AMX_BIN` is
 /// a child variable passed through to the OMP child for its extension, not a
 /// daemon carrier.
-fn session_env(wiring: Wiring<'_>) -> anyhow::Result<Vec<(String, String)>> {
+fn session_env(wiring: &Wiring<'_>) -> anyhow::Result<Vec<(String, String)>> {
     let mut env: Vec<(String, String)> = std::env::vars().collect();
     env.retain(|(key, _)| key != crate::codex::ROLE_ENV);
     if wiring.harness == Harness::Omp {
@@ -456,9 +455,9 @@ pub(super) async fn create_session(
         channel: !no_channel,
         install_extension: true,
     };
-    let command = wired_command(home, command, wiring).await?;
+    let command = wired_command(home, command, &wiring).await?;
     let cwd = cwd.to_string_lossy().into_owned();
-    let env = session_env(wiring)?;
+    let env = session_env(&wiring)?;
     let session = NewSession {
         argv: command,
         cols,
