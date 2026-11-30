@@ -39,3 +39,7 @@ Predicted classifications for the tester to confirm or refute: the harness half 
 ## 4. Out of scope
 
 The daemon half; renaming carriers; changing which harness gets which variable; the validation block of `create_session`.
+
+## 5. Amendments
+
+1. (BLOCKED m_10218, verified: `a2amx new` has no `--role` flag, `commands/launch.rs:201` passes `role: None`; a role reaches `create_session` only from `team up`, `commands/team.rs:387-393`. Architect miss, the second time after spec 3ih amendment 3: the consultant's review and my claims table both missed it; a claim about a CLI path must be probed by running the command.) Pin (b) runs through `a2amx team up --detach --file <team.toml>` with one session whose `command` is the Codex stub as an executable whose basename is `codex` (so `Harness::infer` picks Codex, as `TeamSession` has no harness field), `role = 'developer'`, then `team down` and the same teardown as the OMP team-up test in `tests/omp_wiring.rs` (`omp_team_up_with_role_carries_role_line_in_system_prompt`). The developer reuses the existing fixture of `app_server_launch.rs` for the app-server stub. Pin (a) stands (`--no-authorize-peers` exists on `new`). If `team up` cannot start a Codex session in the fixture, the developer reports BLOCKED again with the failing step, not a workaround.
