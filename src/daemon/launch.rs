@@ -358,12 +358,19 @@ impl Runtime {
         }
         let notice = prep.plan.map(confine::notice);
         let started = codex::start(
-            &argv[0],
-            &self.layout,
-            &prep.id.0,
-            prep.cwd.map(Path::new),
-            env,
-            codex::server_config(&self.exe, authorize, prep.codex_role, notice.as_deref()),
+            codex::AppServerLaunch {
+                program: &argv[0],
+                layout: &self.layout,
+                session_id: &prep.id.0,
+                cwd: prep.cwd.map(Path::new),
+                env,
+                config: codex::server_config(
+                    &self.exe,
+                    authorize,
+                    prep.codex_role,
+                    notice.as_deref(),
+                ),
+            },
             prep.plan,
         )
         .await;

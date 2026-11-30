@@ -596,3 +596,85 @@ async fn confined_codex_guest_cannot_replace_socket_directory() {
     assert!(fake.connections() >= 1);
     drop(daemon);
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn confined_app_server_does_not_inherit_daemon_environment() {
+    if a2amx::confine::resolve_bwrap(None).is_err() {
+        assert!(
+            std::env::var_os("A2AMX_REQUIRE_BWRAP").is_none(),
+            "bubblewrap is required for this test"
+        );
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let state = dir.path().join("state");
+    let home = dir.path().join("home");
+    let runtime = dir.path().join("runtime");
+    std::fs::create_dir_all(&state).unwrap();
+    std::fs::create_dir_all(&home).unwrap();
+    std::fs::create_dir_all(&runtime).unwrap();
+    let _daemon = common::spawn_daemon_process_with_env(
+        &state,
+        &home,
+        &runtime,
+        &[("A2AMX_TEST_AMBIENT_MARKER", "secret-from-daemon")],
+    );
+    let mut admin = Client::connect(&state).await.unwrap();
+    let work = tempfile::tempdir().unwrap();
+    let cwd = work.path().join("workspace");
+    std::fs::create_dir_all(&cwd).unwrap();
+    let program = cwd.join("codex");
+    std::fs::write(&program, FAKE_CODEX).unwrap();
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let socket_dir = state.join("run/codex/s1/sock");
+    let request = Request::Confine {
+        confine: ConfineRequest::default(),
+        request: Box::new(Request::NewSession(NewSession {
+            argv: vec![program.to_string_lossy().into_owned()],
+            cols: 40,
+            rows: 10,
+            cwd: Some(cwd.to_string_lossy().into_owned()),
+            env: vec![
+                ("ARGS_DIR".into(), cwd.to_string_lossy().into_owned()),
+                ("PATH".into(), std::env::var("PATH").unwrap_or_default()),
+                ("FAKE_CONFINED".into(), "1".into()),
+            ],
+            reset: vec![],
+            control_from: vec![],
+            watch: vec![],
+            activity: None,
+            heartbeat: None,
+            name: Some("confined-env".into()),
+            harness: Harness::Codex,
+            deliver: None,
+            team: None,
+            role: None,
+            remote: None,
+        })),
+    };
+    let created = tokio::spawn(async move { admin.request(request).await.unwrap() });
+    common::eventually(|| async {
+        std::fs::symlink_metadata(socket_dir.join("app.sock"))
+            .ok()
+            .filter(|metadata| metadata.file_type().is_symlink())
+            .map(|_| ())
+    })
+    .await;
+    let fake = FakeCodex::bind(&socket_dir.join("fake"));
+    let response = created.await.unwrap();
+    assert!(matches!(response, Response::Created { .. }), "{response:?}");
+    assert!(fake.connections() >= 1);
+    let server_env = common::eventually(|| async { complete(&cwd.join("server.env")) }).await;
+    assert!(
+        server_env
+            .lines()
+            .all(|line| !line.starts_with("A2AMX_TEST_AMBIENT_MARKER=")),
+        "daemon marker leaked to confined app-server: {server_env}"
+    );
+    assert!(
+        server_env
+            .lines()
+            .any(|line| line.starts_with("A2AMX_SESSION=")),
+        "expected A2AMX_SESSION in confined app-server env: {server_env}"
+    );
+}

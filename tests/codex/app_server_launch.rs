@@ -339,3 +339,122 @@ async fn app_server_and_tui_start_in_the_requested_directory() {
     assert_eq!(case.recorded("server.cwd").await, vec![expected.clone()]);
     assert_eq!(case.recorded("tui.cwd").await, vec![expected]);
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_app_server_that_exits_at_startup_refuses_the_codex_session() {
+    let dir = tempfile::tempdir().unwrap();
+    let daemon = common::start_daemon_in(dir.path(), Some("host-a"), Limits::default()).await;
+    let mut admin = Client::connect(dir.path()).await.unwrap();
+    let bin = tempfile::tempdir().unwrap();
+    let program = bin.path().join("codex");
+    std::fs::write(&program, FAKE_CODEX).unwrap();
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let args_dir = dir.path().to_string_lossy().into_owned();
+    let path = std::env::var("PATH").unwrap_or_default();
+    let response = admin
+        .request(Request::NewSession(NewSession {
+            argv: vec![program.to_string_lossy().into_owned()],
+            cols: 40,
+            rows: 10,
+            cwd: None,
+            env: vec![
+                ("ARGS_DIR".into(), args_dir),
+                ("PATH".into(), path),
+                ("FAKE_EXIT".into(), "0".into()),
+            ],
+            reset: vec![],
+            control_from: vec![],
+            watch: vec![],
+            name: Some("agent-impl".into()),
+            harness: Harness::Codex,
+            deliver: None,
+            heartbeat: None,
+            activity: None,
+            team: None,
+            role: None,
+            remote: None,
+        }))
+        .await
+        .unwrap();
+    let Response::Error { message } = response else {
+        panic!("expected NewSession error, got: {response:?}");
+    };
+    assert!(
+        message.contains("exited at startup"),
+        "expected exited at startup in: {message}"
+    );
+    let (_, tail) = message
+        .split_once("last error: ")
+        .unwrap_or_else(|| panic!("expected last error tail in: {message}"));
+    assert!(
+        !tail.trim().is_empty(),
+        "expected non-empty last error tail in: {message}"
+    );
+    drop(daemon);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn unconfined_app_server_does_not_inherit_daemon_environment() {
+    let dir = tempfile::tempdir().unwrap();
+    let state = dir.path().join("state");
+    let home = dir.path().join("home");
+    let runtime = dir.path().join("runtime");
+    std::fs::create_dir_all(&state).unwrap();
+    std::fs::create_dir_all(&home).unwrap();
+    std::fs::create_dir_all(&runtime).unwrap();
+    let _daemon = common::spawn_daemon_process_with_env(
+        &state,
+        &home,
+        &runtime,
+        &[("A2AMX_TEST_AMBIENT_MARKER", "secret-from-daemon")],
+    );
+    let mut admin = Client::connect(&state).await.unwrap();
+    let bin = tempfile::tempdir().unwrap();
+    let program = bin.path().join("codex");
+    std::fs::write(&program, FAKE_CODEX).unwrap();
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let socket = bin.path().join("s.sock");
+    let _fake = FakeCodex::bind(&socket);
+    let args_dir = dir.path().to_string_lossy().into_owned();
+    let path = std::env::var("PATH").unwrap_or_default();
+    let response = admin
+        .request(Request::NewSession(NewSession {
+            argv: vec![program.to_string_lossy().into_owned()],
+            cols: 40,
+            rows: 10,
+            cwd: None,
+            env: vec![
+                ("ARGS_DIR".into(), args_dir),
+                ("PATH".into(), path),
+                ("FAKE_SOCKET".into(), socket.to_string_lossy().into_owned()),
+            ],
+            reset: vec![],
+            control_from: vec![],
+            watch: vec![],
+            name: Some("agent-impl".into()),
+            harness: Harness::Codex,
+            deliver: None,
+            heartbeat: None,
+            activity: None,
+            team: None,
+            role: None,
+            remote: None,
+        }))
+        .await
+        .unwrap();
+    assert!(matches!(response, Response::Created { .. }), "{response:?}");
+    let server_env =
+        common::eventually(|| async { complete(&dir.path().join("server.env")) }).await;
+    assert!(
+        server_env
+            .lines()
+            .all(|line| !line.starts_with("A2AMX_TEST_AMBIENT_MARKER=")),
+        "daemon marker leaked to unconfined app-server: {server_env}"
+    );
+    assert!(
+        server_env
+            .lines()
+            .any(|line| line.starts_with("A2AMX_SESSION=")),
+        "expected A2AMX_SESSION in app-server env: {server_env}"
+    );
+}

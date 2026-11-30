@@ -27,6 +27,7 @@ printf '%s\\n' \"${A2AMX_TOKEN:-unset}\" > \"$ARGS_DIR/$role.token\"
 printf '%s\\n' \"${A2AMX_ROLE:-unset}\" > \"$ARGS_DIR/$role.role\"
 printf '%s\\n' \"${A2AMX_SESSION:-unset}\" > \"$ARGS_DIR/$role.session\"
 printf '%s\\n' \"$(readlink /proc/self/ns/pid)\" > \"$ARGS_DIR/$role.pidns\"
+env > \"$ARGS_DIR/$role.env\"
 if [ \"$role\" = server ]; then
     if [ -n \"$FAKE_GUEST_MUTATION\" ]; then
         if [ -z \"$FAKE_SESSION_DIR\" ] || [ ! -d \"$FAKE_SESSION_DIR\" ]; then

@@ -350,6 +350,17 @@ pub(crate) struct Link {
 }
 
 impl Link {
+    fn started(endpoint: Endpoint, child: Child) -> Arc<Self> {
+        Arc::new(Self {
+            endpoint,
+            child: Mutex::new(Some(child)),
+            state: Mutex::new(LinkState {
+                reason: Some("app_server_down"),
+                ..LinkState::default()
+            }),
+        })
+    }
+
     fn lock(&self) -> std::sync::MutexGuard<'_, LinkState> {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
@@ -450,32 +461,32 @@ pub(crate) fn wire_argv(argv: Vec<String>, endpoint: &Endpoint) -> Vec<String> {
     crate::harness::insert_extras(argv, extras)
 }
 
-/// Starts the session's app-server and waits until it accepts connections.
-pub(crate) async fn start(
-    program: &str,
-    layout: &crate::layout::Layout,
-    session_id: &str,
-    cwd: Option<&Path>,
-    env: &[(String, String)],
-    config: Vec<String>,
-    plan: Option<&crate::confine::Plan>,
-) -> anyhow::Result<Arc<Link>> {
-    match plan {
-        Some(plan) => start_confined(program, layout, session_id, cwd, env, config, plan).await,
-        None => start_unconfined(program, layout, session_id, cwd, env, config).await,
-    }
+/// What both kinds of app-server start share.
+pub(crate) struct AppServerLaunch<'a> {
+    pub(crate) program: &'a str,
+    pub(crate) layout: &'a crate::layout::Layout,
+    pub(crate) session_id: &'a str,
+    pub(crate) cwd: Option<&'a Path>,
+    pub(crate) env: &'a [(String, String)],
+    pub(crate) config: Vec<String>,
 }
 
-async fn start_unconfined(
-    program: &str,
-    layout: &crate::layout::Layout,
-    session_id: &str,
-    cwd: Option<&Path>,
-    env: &[(String, String)],
-    config: Vec<String>,
+/// Starts the session's app-server and waits until it accepts connections.
+pub(crate) async fn start(
+    launch: AppServerLaunch<'_>,
+    plan: Option<&crate::confine::Plan>,
 ) -> anyhow::Result<Arc<Link>> {
-    let dir = layout.codex_dir();
-    let socket = dir.join(format!("{session_id}.sock"));
+    let (endpoint, mut child) = match plan {
+        Some(plan) => spawn_confined(launch, plan).await?,
+        None => spawn_unconfined(launch).await?,
+    };
+    wait_until_ready(&mut child, &endpoint).await?;
+    Ok(Link::started(endpoint, child))
+}
+
+async fn spawn_unconfined(launch: AppServerLaunch<'_>) -> anyhow::Result<(Endpoint, Child)> {
+    let dir = launch.layout.codex_dir();
+    let socket = dir.join(format!("{}.sock", launch.session_id));
     let prepare = {
         let (dir, socket) = (dir.clone(), socket.clone());
         move || -> anyhow::Result<()> {
@@ -492,81 +503,52 @@ async fn start_unconfined(
         }
     };
     tokio::task::spawn_blocking(prepare).await??;
-    let mut command = Command::new(program);
+    let mut command = Command::new(launch.program);
     command
         .arg("app-server")
         .arg("--listen")
         .arg(format!("unix://{}", socket.to_string_lossy()))
-        .args(config)
+        .args(launch.config)
         .env_clear()
-        .envs(env.iter().map(|(key, value)| (key, value)))
+        .envs(launch.env.iter().map(|(key, value)| (key, value)))
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
         .kill_on_drop(true);
     // With --remote the TUI's threads start in the app-server's directory, not its own.
-    if let Some(cwd) = cwd {
+    if let Some(cwd) = launch.cwd {
         command.current_dir(cwd);
     }
-    let mut child = command
+    let child = command
         .spawn()
-        .with_context(|| format!("starting {program} app-server"))?;
-    // The first start after a host reboot is slow (cold caches, Codex's own /tmp state).
-    let deadline = Instant::now() + Duration::from_secs(30);
-    let mut last = anyhow!("not started");
-    loop {
-        if let Some(status) = child.try_wait()? {
-            bail!("the Codex app-server exited at startup ({status})");
-        }
-        match Rpc::connect(&socket).await {
-            Ok(_) => break,
-            Err(error) => last = error,
-        }
-        if Instant::now() >= deadline {
-            bail!("the Codex app-server did not become ready: {last:#}");
-        }
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    }
-    let endpoint = Endpoint::Path(socket);
-    Ok(Arc::new(Link {
-        endpoint,
-        child: Mutex::new(Some(child)),
-        state: Mutex::new(LinkState {
-            reason: Some("app_server_down"),
-            ..LinkState::default()
-        }),
-    }))
+        .with_context(|| format!("starting {} app-server", launch.program))?;
+    Ok((Endpoint::Path(socket), child))
 }
 
-async fn start_confined(
-    program: &str,
-    layout: &crate::layout::Layout,
-    session_id: &str,
-    cwd: Option<&Path>,
-    env: &[(String, String)],
-    config: Vec<String>,
+async fn spawn_confined(
+    launch: AppServerLaunch<'_>,
     plan: &crate::confine::Plan,
-) -> anyhow::Result<Arc<Link>> {
-    let host_dir = socket_dir(layout, session_id);
+) -> anyhow::Result<(Endpoint, Child)> {
+    let host_dir = socket_dir(launch.layout, launch.session_id);
     let guest = guest_socket();
     let endpoint = Endpoint::Confined {
-        host_dir: host_dir.clone(),
+        host_dir,
         guest: format!("unix://{guest}"),
     };
-    let prepare_dir = session_dir(layout, session_id);
+    let prepare_dir = session_dir(launch.layout, launch.session_id);
     tokio::task::spawn_blocking(move || reset_socket_dir(prepare_dir)).await??;
     let mut command_argv = vec![
-        program.to_owned(),
+        launch.program.to_owned(),
         "app-server".to_owned(),
         "--listen".to_owned(),
         format!("unix://{guest}"),
     ];
-    command_argv.extend(config);
+    command_argv.extend(launch.config);
     let command_argv = plan.wrap_app_server(command_argv)?;
-    let command_env = env.to_vec();
-    let command_cwd = cwd.map(Path::to_path_buf);
+    let command_env = launch.env.to_vec();
+    let command_cwd = launch.cwd.map(Path::to_path_buf);
     let handle = tokio::runtime::Handle::current();
-    let mut child = crate::session::spawn_on_worker(move || {
+    let child = crate::session::spawn_on_worker(move || {
         let _guard = handle.enter();
         let Some(program) = command_argv.first() else {
             bail!("Codex app-server command is empty");
@@ -588,13 +570,18 @@ async fn start_confined(
             .with_context(|| format!("starting {program} app-server"))
     })
     .await?;
+    Ok((endpoint, child))
+}
+
+async fn wait_until_ready(child: &mut Child, endpoint: &Endpoint) -> anyhow::Result<()> {
+    // The first start after a host reboot is slow (cold caches, Codex's own /tmp state).
     let deadline = Instant::now() + Duration::from_secs(30);
     let mut last = anyhow!("not started");
     loop {
         if let Some(status) = child.try_wait()? {
             bail!("the Codex app-server exited at startup ({status}); last error: {last:#}");
         }
-        match Rpc::connect_endpoint(&endpoint).await {
+        match Rpc::connect_endpoint(endpoint).await {
             Ok(_) => break,
             Err(error) => last = error,
         }
@@ -603,14 +590,7 @@ async fn start_confined(
         }
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
-    Ok(Arc::new(Link {
-        endpoint,
-        child: Mutex::new(Some(child)),
-        state: Mutex::new(LinkState {
-            reason: Some("app_server_down"),
-            ..LinkState::default()
-        }),
-    }))
+    Ok(())
 }
 
 fn reset_socket_dir(session_dir: PathBuf) -> anyhow::Result<()> {
