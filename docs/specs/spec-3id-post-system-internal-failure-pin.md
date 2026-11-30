@@ -35,3 +35,16 @@ The developer shows the pin passing on current code and failing on the `Internal
 ## 4. Out of scope
 
 Production edits; the `notify_one` removal row (still `no seam`); other `post_system` callers (presence, exit, heartbeat) which ignore the result.
+
+## Review record
+
+Models: architect Claude Sonnet 5.5; consultant Claude Opus 5.5 (read-only); developer a2amx-senior-developer (agy, Gemini 4 Hydrogen Medium, no advisor); tester a2amx-tester (omp, opencode-go/deepseek-v4.1-flash, advisor attached). BLOCKED/amend cycles: 0. Design read: none (one new test; the consultant reviewed the spec).
+
+| Found | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| Earlier, in the ledger | architect | The ledger row for `post_system` said the pin needed a failure seam on `Store::insert_message`; that was wrong: a SQLite trigger on the live `messages.db` injects the failure | The row is removed; spec 3id pins it |
+| Draft review (m_10064) | consultant | A QueueFull twin test exists (`refused_activity_post_leaves_tracker_unchanged`) in `notice_pins.rs`, so the new test belongs there, not in a new file; `RUST_LOG` was cited from the wrong file; the failed-attempt marker is required (without it the pin passes on its mutant); DB path unclear; line anchors | Applied before locking |
+| Implementation | architect | `setup_activity_watcher` got a bare `info_log: bool` | `engineering`: removed; the daemon always starts with info logging (m_10101) |
+| Tester pass (m_10107) | tester | No finding; the Internal-arm mutant, the QueueFull-arm mutant, a tracker-announce-before-result mutant and a test-side probe (trigger never fires) all killed; 10 serial runs and 3 binary runs clean | none |
+
+Closed ledger row: `Runtime::post_system` Internal arm (mutant: returns true). The `notify_one` row stays (no seam). Tag: `engineering`. Whole-tree cs unchanged at 821.

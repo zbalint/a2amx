@@ -56,14 +56,14 @@ async fn wait_for_activity_notice(admin: &mut Client, watcher_id: &str) {
         }
         assert!(
             Instant::now() < deadline,
-            "activity notice never arrived after freeing a queue slot: {messages:?}"
+            "activity notice never arrived: {messages:?}"
         );
         tokio::time::sleep(Duration::from_millis(200)).await;
     }
 }
 
 async fn setup_activity_watcher(home: &Path) -> (Client, String) {
-    assert_ok(run(home, &["daemon", "start"]));
+    start_daemon_with_info_log(home);
     assert_ok(run(
         home,
         &[
@@ -169,6 +169,57 @@ async fn refused_activity_post_leaves_tracker_unchanged() {
             .unwrap(),
         Response::Ok
     ));
+    wait_for_activity_notice(&mut admin, &watcher_id).await;
+}
+
+#[tokio::test]
+async fn failed_activity_post_leaves_tracker_unchanged() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().join("state");
+    let _cleanup = Cleanup(&home);
+    let (mut admin, watcher_id) = setup_activity_watcher(&home).await;
+
+    let layout = a2amx::layout::Layout::new(home.clone());
+    let db_path = layout.messages_db();
+    {
+        let db = rusqlite::Connection::open(&db_path).unwrap();
+        let sql = format!(
+            "CREATE TRIGGER fail_system_insert BEFORE INSERT ON messages \
+             WHEN NEW.sender_session = '{}' \
+             BEGIN SELECT RAISE(ABORT, 'forced insert failure'); END;",
+            a2amx::messaging::SYSTEM_SESSION
+        );
+        db.execute_batch(&sql).unwrap();
+    }
+
+    wait_for_peer_activity(&mut admin, "p", Activity::Working).await;
+
+    let log_path = layout.daemon_log();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        let log = std::fs::read_to_string(&log_path).unwrap_or_default();
+        if log.contains("activity message acceptance failed") {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "daemon.log never recorded activity message acceptance failed:\n{log}"
+        );
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+
+    let messages = list_messages(&mut admin, &watcher_id).await;
+    assert!(
+        messages.iter().all(|m| m.subject != "activity"),
+        "expected no activity notice while insert trigger is active: {messages:?}"
+    );
+
+    {
+        let db = rusqlite::Connection::open(&db_path).unwrap();
+        db.execute_batch("DROP TRIGGER fail_system_insert;")
+            .unwrap();
+    }
+
     wait_for_activity_notice(&mut admin, &watcher_id).await;
 }
 
