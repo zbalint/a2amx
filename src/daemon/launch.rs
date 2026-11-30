@@ -341,10 +341,8 @@ impl Runtime {
         env: &mut Vec<(String, String)>,
     ) -> anyhow::Result<Result<(Vec<String>, Arc<codex::Link>), String>> {
         // shortcut: the client signals --no-authorize-peers through the
-        // request environment; a wire field on NewSession is deferred until a
-        // third value needs this or the env path causes trouble (adding one
-        // means a field on wire::NewSession plus every literal that lists all
-        // fields: commands/launch.rs and the test literals).
+        // request environment; a wire field is deferred until a third value
+        // needs this or the env path causes trouble.
         // The Codex role instruction still comes from the A2AMX_ROLE carrier
         // read in apply_session_identity_env (`prep.codex_role`), while
         // A2AMX_ROLE in the child comes from the validated role field.
