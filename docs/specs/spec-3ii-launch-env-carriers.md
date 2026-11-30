@@ -1,0 +1,41 @@
+# Spec 3ii: `create_session` builds its environment in one named function
+
+## 0. Status
+
+LOCKED after consultant review m_10213 (findings applied; no second review: no rule changed beyond the two pins and `Copy`). Context `a2amx-3ii-launch-env`. Location `/home/zbalint/workspace/a2amx`, branch `develop`. Basis: backlog batch A second half (consultant REPORT m_10166), after spec 3ih. A behaviour-preserving refactor of `src/commands/launch.rs`.
+
+Scope (may edit): `src/commands/launch.rs`, `tests/codex/app_server_launch.rs` (two new pins, section 2), and tests only for further pins that the mutation pass shows missing.
+Does not touch: `src/harness.rs`, `src/daemon/launch.rs` (the daemon half of the carriers), `src/codex.rs`, CHANGELOG, docs.
+
+## 1. Why
+
+`create_session` (`commands/launch.rs:~383-470`) validates options, wires the argv, assembles the session environment and sends the request: four jobs in one 87-line function (cs: Complex Method cc 10, Large Method). The environment block (`:~431-449`) is its own concept: the client half of the three environment carriers the daemon reads back in `daemon/launch.rs` (`A2AMX_ROLE` for Codex, `A2AMX_NO_AUTHORIZE_PEERS` for Codex, `A2AMX_CLAUDE_CHANNEL` for Claude), plus `A2AMX_BIN`, which no daemon code reads: it passes through to the OMP child, whose extension reads it. Nothing in `create_session` says so, and the daemon half names the carriers while this half does not.
+
+Target shape: `fn session_env(wiring: Wiring<'_>) -> anyhow::Result<Vec<(String, String)>>` in `commands/launch.rs`, next to `wired_command`, with a doc comment naming the three carriers and the daemon functions that read them (`apply_session_identity_env`, the channel read near `daemon/launch.rs:175`, `prepare_codex`) and saying that `A2AMX_BIN` is a child variable, not a carrier. `Wiring` gets `#[derive(Clone, Copy)]` (every field is Copy), so `wired_command` keeps taking it by value and its callers do not change; `session_env` takes it by value too; `create_session` builds a named `let wiring = Wiring {..}` and passes it to both. It takes the process environment, drops any inherited `A2AMX_ROLE` (`codex::ROLE_ENV`), and adds per harness exactly what `create_session` adds today: OMP `A2AMX_BIN` = `current_exe()`; Codex `NO_AUTHORIZE_ENV=1` when `!wiring.authorize_peers`, Codex `ROLE_ENV=<role>` when a role is set; Claude `CHANNEL_ENV=1` when `wiring.channel`.
+
+Order, unchanged from today: validation, then `wired_command` (which may install the OMP extension), then `session_env` (which can fail on `current_exe()`), then the request. The env entries keep today's order: inherited environment minus `A2AMX_ROLE`, then OMP `A2AMX_BIN`, Codex no-authorize, Codex role, Claude channel (the daemon reads the role with `.rev().find_map`, the others with `.any`, and the `retain` leaves at most one role entry, so order is not observable today, but it is kept). `session_env` ignores `wiring.cwd` and `wiring.install_extension`; that is accepted.
+
+Rejected: moving the function into `harness.rs` (it needs `Wiring`, a commands type, and `harness` should not depend on `commands`); a trait; passing the four values separately (the bool trap 3ih just removed).
+
+## 2. Pins and acceptance
+
+Existing killers (consultant read): OMP `A2AMX_BIN` push and condition by `tests/omp_wiring.rs` (the OMP launch, and `generic_sessions_get_no_a2amx_bin`); the Claude channel carrier by `tests/claude_channel.rs` (the bridge test with and without `--no-channel`); the `retain` of an inherited `A2AMX_ROLE` by `tests/codex/app_server_launch.rs::inherited_role_is_removed_by_the_cli_before_codex_launch`. No test kills the Codex role push or the Codex no-authorize push: every other Codex test sends `NewSession` straight to the daemon with the carrier already set, so it never runs the client half.
+
+Pins first, in `tests/codex/app_server_launch.rs`, run through `a2amx new --harness codex` as `inherited_role_is_removed_by_the_cli_before_codex_launch` does, shown PASSING on the current code (contract tests): (a) with `--no-authorize-peers` the Codex app server's arguments carry no `developer_instructions`; (b) with `--role developer` they carry `developer_instructions` containing the role line (assert on `developer_instructions`, not on the child's `A2AMX_ROLE`, which the daemon sets from the role field).
+
+Predicted classifications for the tester to confirm or refute: the harness half of the Claude channel condition and of the Codex role condition always true: equivalent (the daemon gates on the harness and overwrites or strips); the Codex no-authorize condition always true for a non-Codex harness: observable only as a leftover `A2AMX_NO_AUTHORIZE_PEERS` in a non-Codex child, probably a gap with no test (verification-debt row). Mutants: drop each of the four pushes and the `retain`; negate each condition; wrong `A2AMX_BIN` value.
+
+`cargo test`, `cargo clippy --all-targets -- -D warnings`, `cargo fmt --check`; whole-tree cs not above 821; `create_session` loses its Complex Method finding or the spec records why not. Design read by the consultant.
+
+## 3. Claims (to verify before locking)
+
+| Claim | Where | How |
+| --- | --- | --- |
+| The env block is `commands/launch.rs:431-449`: one `retain` (432) and four pushes (OMP `A2AMX_BIN` 434, Codex no-authorize 440, Codex role 445, Claude channel 448); only `create_session` builds it | `rg "NO_AUTHORIZE_ENV\|ROLE_ENV\|CHANNEL_ENV\|A2AMX_BIN" src` | probed (consultant) |
+| The daemon reads the three carriers in `daemon/launch.rs` | lines 94-97, 177-178, 351-352 | read |
+| `dry_run_start` builds no env | `commands/team/dry_run.rs` | read |
+| `wired_command` has exactly two callers | `rg wired_command src tests` | probed in spec 3ih |
+
+## 4. Out of scope
+
+The daemon half; renaming carriers; changing which harness gets which variable; the validation block of `create_session`.
