@@ -5,10 +5,7 @@ fn reset_audit_logs_step_one_of_one_on_gate_rejection() {
     let dir = tempfile::tempdir().unwrap();
     let home = dir.path().join("state");
     let _cleanup = Cleanup(&home);
-    let mut started = a2amx(&home, &["daemon", "start"]);
-    started.env("RUST_LOG", "info").env("NO_COLOR", "1");
-    let started = started.output().unwrap();
-    assert!(started.status.success(), "stderr: {}", stderr(&started));
+    start_daemon_with_info_log(&home);
 
     // Fixture never enables bracketed paste so the step-1 gate rejects as not_ready.
     let created = run(
@@ -37,11 +34,5 @@ fn reset_audit_logs_step_one_of_one_on_gate_rejection() {
         "stderr:\n{message}"
     );
 
-    let log = std::fs::read_to_string(home.join("log/daemon.log")).unwrap();
-    assert!(
-        log.lines().any(
-            |line| line.contains("session reset attempt") && line.contains("step=Some((1, 1))")
-        ),
-        "daemon.log:\n{log}"
-    );
+    assert_reset_attempt_logged(&home, None, "Some((1, 1))");
 }

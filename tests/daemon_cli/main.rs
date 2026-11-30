@@ -52,6 +52,29 @@ fn screen_contains_until(home: &Path, args: &[&str], expected: &str) -> Output {
     }
 }
 
+fn start_daemon_with_info_log(home: &Path) {
+    let mut started = a2amx(home, &["daemon", "start"]);
+    started.env("RUST_LOG", "info").env("NO_COLOR", "1");
+    let started = started.output().unwrap();
+    assert!(started.status.success(), "stderr: {}", stderr(&started));
+}
+
+fn assert_reset_attempt_logged(home: &Path, outcome: Option<&str>, step: &str) {
+    let log = std::fs::read_to_string(home.join("log/daemon.log")).unwrap();
+    let expected_step = format!("step={step}");
+    let expected_outcome = outcome.map(|value| format!("outcome=\"{value}\""));
+    assert!(
+        log.lines().any(|line| {
+            line.contains("session reset attempt")
+                && line.contains(&expected_step)
+                && expected_outcome
+                    .as_ref()
+                    .is_none_or(|expected| line.contains(expected))
+        }),
+        "daemon.log:\n{log}"
+    );
+}
+
 /// Ends any daemon left in the state dir, so a failing test leaves no process.
 struct Cleanup<'a>(&'a Path);
 
