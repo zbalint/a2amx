@@ -45,3 +45,24 @@ After the tester pass (m_10038). The implementation met the locked text; four th
 ## Amendment 2
 
 After the developer's BLOCKED (m_10043), verified against the code: Amendment 1 item 2 and pin 6 wrongly said `info.hold` shows `human_draft` while the reset runs. `explain_hold` (`src/daemon/views.rs:172-179`) answers `deliver_hold` first whenever `Session::deliver()` is Hold, and `deliver()` is Hold for the whole reset (`src/session.rs:275-281`), so `info.hold` cannot show the draft during a reset (it can after the reset, where the final assertion stands: the real code shows none, the mutant `human_draft`). During the reset the raw hold is visible in `info.activity_cause`, which `session_activity_cause` builds from the channel's hold reason first (`views.rs:380-381`): `Some("held: human_draft")`. Item 2's wait therefore reads `info.activity_cause == Some("held: human_draft")` after the Esc, and the pin proves it fails when the Esc send is deleted. The consultant's review of pin 6 read `explain_hold` only for the after-reset case and missed this; the architect repeated it.
+
+## Review record
+
+Models: architect Claude Sonnet 5.5; consultant Claude Opus 5.5 (read-only); developer a2amx-senior-developer (agy, Gemini 4 Hydrogen Medium, no advisor); tester a2amx-tester (omp, opencode-go/deepseek-v4.1-flash, advisor attached). BLOCKED/amend cycles: 1 BLOCKED (developer, Amendment 2) and 2 amendments.
+
+| Found | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| Draft review (m_10026) | consultant | Pin 6 passed on its mutant (the reply is the same; only `state.hold` differs); pin 1 named the wrong harness (Generic never has a stale draft); helpers private to other files; pin 4 needed an idle report and a sync point; pins 2 and 3 were reachable, not "no seam"; pin 7 needed `RUST_LOG`; acceptance named the wrong binary | All applied before locking |
+| Draft review 2 (m_10029) | consultant | `info.hold` vs `info.reset.reason` for pin 6; second bridge as required sync; where the Claude screen string lives; helper signature; wording | Applied before locking |
+| Tester pass (m_10038) | tester | Whole-tree cs 823: the spec-mandated six-argument helper raised Excess Number of Function Arguments (architect miss) | Amendment 1: four arguments |
+| Tester pass | tester | Pin 6 stayed green when the Escape send was deleted (no observation of the hold) | Amendment 1: wait for the hold first |
+| Tester pass | tester | The audit step of the wait path (`wait_until_ready` step) survived | Amendment 1: log assertion in the existing 33 s timeout test, no new 30 s test |
+| Tester pass | tester | Pin 1 failed once in ten runs under a concurrent rebuild; inherent race with the 400 ms paste gap | Recorded as residual: a load-sensitive pin, run alone when it fails; no sleep or retry added |
+| Implementation | developer | BLOCKED m_10043: `explain_hold` answers `deliver_hold` during a reset, so Amendment 1 item 2 could not be observed through `info.hold` | Amendment 2: wait on `info.activity_cause`; both the consultant and the architect had missed it |
+| Design read (m_10055) | consultant | No why-comments on pins; pin 7 asserted only `!success`; log substrings not line-scoped; magic margin numbers; names that did not say what is pinned; pin 1 paid a 10 s shutdown | All `engineering`; applied in a fix round (m_10056), confirmed by the tester (m_10069) |
+| Tester confirmation (m_10069) | tester | Candidate gap: the step of the `exited` error (audit log only) is unasserted; the pin 2 second `wait_status` is vacuous | Ledger row for the first; the second left (the asserted outcome is exact) |
+
+Closed ledger rows (removed from `docs/verification-debt.md`): the `human_draft_is_quiet` hold and restore conjuncts, the OMP `connected` and `idle` conjuncts, `reset_gate_decision` in the wait, and the audit step of the gate rejection. All seven named mutants are killed on the final tests; the tester ran every mutant on the final code, 10 serial runs per pin, the broker binary three times and the daemon_cli reset tests three times. Open: `begin_delivery refused` fallback (no seam) and the exited-branch audit step (gap, audit log only, not a delivery path).
+
+Tags: every change is `engineering` (tests that pin behavior the code already had; no `cs-driven` change). Whole-tree cs unchanged at 822. prepush-fast cs delta: see the commit.
+

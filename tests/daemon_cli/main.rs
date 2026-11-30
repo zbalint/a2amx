@@ -68,5 +68,6 @@ mod kill_and_down;
 mod notice_pins;
 mod peer_exit_watch;
 mod reset;
+mod reset_audit;
 mod screen;
 mod state_layout;

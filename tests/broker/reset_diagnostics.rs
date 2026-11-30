@@ -1,10 +1,8 @@
 use super::*;
 
 async fn claude_reset_target(admin: &mut Client, composer: &str) -> String {
-    let rules = "─".repeat(40);
-    let command = format!(
-        "stty raw -echo; printf '\\033[2J\\033[?2004h\\033[2;1H{rules}\\033[3;1H❯ {composer}\\033[4;1H{rules}\\033[3;3H\\033[?25h'; exec cat >/dev/null"
-    );
+    let screen = claude_ready_screen(composer);
+    let command = format!("stty raw -echo; {screen}; exec cat >/dev/null");
     match admin
         .request(Request::NewSession {
             argv: vec!["sh".into(), "-c".into(), command],

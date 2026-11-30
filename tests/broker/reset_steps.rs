@@ -1,38 +1,5 @@
 use super::*;
 
-async fn spawn_reset_target(
-    admin: &mut Client,
-    name: &str,
-    harness: Harness,
-    script: &str,
-) -> String {
-    match admin
-        .request(Request::NewSession {
-            argv: vec!["sh".into(), "-c".into(), script.into()],
-            cols: 40,
-            rows: 10,
-            cwd: None,
-            env: vec![],
-            reset: vec![],
-            control_from: vec!["controller".into()],
-            watch: vec![],
-            name: Some(name.into()),
-            harness,
-            deliver: Some(Deliver::Auto),
-            heartbeat: None,
-            activity: None,
-            team: None,
-            role: None,
-            remote: None,
-        })
-        .await
-        .unwrap()
-    {
-        Response::Created { session } => session,
-        response => panic!("unexpected target response: {response:?}"),
-    }
-}
-
 async fn send_one_reset(address: SocketAddr, token: &str, target: &str) -> (String, String) {
     let mut controller = Client::connect_addr(address, token).await.unwrap();
     match controller
@@ -62,9 +29,9 @@ async fn reset_unsubmitted_when_screen_becomes_not_ready_after_paste() {
     .await;
     let target = spawn_reset_target(
         &mut admin,
-        "target",
         Harness::Generic,
         "stty raw -echo; printf '\\033[?2004h'; dd bs=1 count=18 >/dev/null 2>&1; printf '\\033[?2004l'; exec cat >/dev/null",
+        &[],
     )
     .await;
     wait_claude_ready(dir.path(), &target).await;
@@ -91,9 +58,9 @@ async fn reset_failed_write_when_recipient_exits_after_paste() {
     .await;
     let target = spawn_reset_target(
         &mut admin,
-        "target",
         Harness::Generic,
         "stty raw -echo; printf '\\033[?2004h'; dd bs=1 count=18 >/dev/null 2>&1",
+        &[],
     )
     .await;
     wait_claude_ready(dir.path(), &target).await;
@@ -123,9 +90,9 @@ async fn reset_exited_when_session_exits_during_step_settle() {
     .await;
     let target = spawn_reset_target(
         &mut admin,
-        "target",
         Harness::Generic,
         "printf '\\033[?2004h'; IFS= read -r _",
+        &[],
     )
     .await;
     wait_claude_ready(dir.path(), &target).await;

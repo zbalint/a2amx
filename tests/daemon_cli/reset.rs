@@ -193,7 +193,10 @@ fn reset_times_out_when_second_step_stays_not_ready() {
     let home = dir.path().join("state");
     let _cleanup = Cleanup(&home);
     let fixture = fake_timeout_composer(dir.path());
-    assert!(run(&home, &["daemon", "start"]).status.success());
+    let mut started = a2amx(&home, &["daemon", "start"]);
+    started.env("RUST_LOG", "info").env("NO_COLOR", "1");
+    let started = started.output().unwrap();
+    assert!(started.status.success(), "stderr: {}", stderr(&started));
     let created = run(
         &home,
         &[
@@ -226,6 +229,15 @@ fn reset_times_out_when_second_step_stays_not_ready() {
         message.contains("step_timeout: step 2 of 2 did not become ready"),
         "{message}\n{}",
         session_diagnostics(&home, "worker")
+    );
+    let log = std::fs::read_to_string(home.join("log/daemon.log")).unwrap();
+    assert!(
+        log.lines().any(|line| {
+            line.contains("session reset attempt")
+                && line.contains("outcome=\"step_timeout\"")
+                && line.contains("step=Some((2, 2))")
+        }),
+        "daemon.log:\n{log}"
     );
     let screen = screen_contains_until(&home, &["screen", "worker"], "marker:/clear");
     assert!(

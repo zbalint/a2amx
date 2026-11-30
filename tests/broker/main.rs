@@ -431,12 +431,53 @@ async fn wait_claude_hold(home: &Path, target: &str) {
     .await;
 }
 
+fn claude_ready_screen(composer: &str) -> String {
+    let rules = "─".repeat(40);
+    format!(
+        "printf '\\033[2J\\033[?2004h\\033[2;1H{rules}\\033[3;1H❯ {composer}\\033[4;1H{rules}\\033[3;3H\\033[?25h'"
+    )
+}
+
+async fn spawn_reset_target(
+    admin: &mut Client,
+    harness: Harness,
+    script: &str,
+    reset: &[&str],
+) -> String {
+    match admin
+        .request(Request::NewSession {
+            argv: vec!["sh".into(), "-c".into(), script.into()],
+            cols: 40,
+            rows: 10,
+            cwd: None,
+            env: vec![],
+            reset: reset.iter().map(|step| (*step).to_owned()).collect(),
+            control_from: vec!["controller".into()],
+            watch: vec![],
+            name: Some("target".into()),
+            harness,
+            deliver: Some(Deliver::Auto),
+            heartbeat: None,
+            activity: None,
+            team: None,
+            role: None,
+            remote: None,
+        })
+        .await
+        .unwrap()
+    {
+        Response::Created { session } => session,
+        response => panic!("unexpected target response: {response:?}"),
+    }
+}
+
 mod agy;
 mod limits_and_lifecycle;
 mod quota;
 mod reset_basics;
 mod reset_diagnostics;
 mod reset_in_flight;
+mod reset_stale_draft;
 mod reset_steps;
 mod sessions_and_naming;
 mod storage_and_retention;
