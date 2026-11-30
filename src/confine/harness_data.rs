@@ -11,7 +11,7 @@ use crate::grant;
 use crate::harness::Harness;
 
 use super::{
-    ConfineRequest, PlanBuilder, add_canonical_existing, add_unique, canonical_if_exists,
+    ConfineRequest, Host, PlanBuilder, add_canonical_existing, add_unique, canonical_if_exists,
     check_write_allowed, check_write_runtime_allowed, is_within, user_path,
 };
 
@@ -396,6 +396,16 @@ pub fn ensure_data_files(harness: Harness, home: &Path) -> Result<()> {
     Ok(())
 }
 
+/// Validate harness data links before creating missing harness data directories or sidecars.
+pub fn prepare_harness_data(request: &ConfineRequest, harness: Harness, host: &Host) -> Result<()> {
+    let builder = PlanBuilder::new(host, harness)?;
+    let data = harness_data(harness, &builder.home);
+    let explicit_writes = builder.requested_write_targets(request);
+    builder.validate_harness_data_paths(&data, &explicit_writes)?;
+    ensure_data_dirs(harness, &host.home)?;
+    ensure_data_files(harness, &host.home)
+}
+
 fn sidecar_of_existing_database(path: &Path) -> bool {
     let Some(name) = path.file_name().and_then(OsStr::to_str) else {
         return false;
@@ -481,13 +491,17 @@ impl<'a> PlanBuilder<'a> {
         Ok(())
     }
 
-    pub(super) fn bind_harness_data(&mut self, request: &ConfineRequest) -> Result<()> {
-        let data = harness_data(self.harness, &self.home);
-        let explicit_writes = request
+    fn requested_write_targets(&self, request: &ConfineRequest) -> BTreeSet<PathBuf> {
+        request
             .write
             .iter()
             .filter_map(|entry| canonical_if_exists(&user_path(entry, &self.home)))
-            .collect::<BTreeSet<_>>();
+            .collect()
+    }
+
+    pub(super) fn bind_harness_data(&mut self, request: &ConfineRequest) -> Result<()> {
+        let data = harness_data(self.harness, &self.home);
+        let explicit_writes = self.requested_write_targets(request);
         self.validate_harness_data_paths(&data, &explicit_writes)?;
         self.mount_harness_data(&data)
     }

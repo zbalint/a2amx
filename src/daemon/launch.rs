@@ -135,11 +135,10 @@ impl Runtime {
             confine::ensure_empty_file(&layout)?;
             let host = Host {
                 layout: layout.clone(),
-                home: home.clone(),
+                home,
                 runtime_dir,
             };
-            confine::ensure_data_dirs(harness, &home)?;
-            confine::ensure_data_files(harness, &home)?;
+            confine::prepare_harness_data(&confine_request, harness, &host)?;
             let preflight = confine::ensure_grant_dirs(&confine_request, harness, &host, true);
             let mut plan = confine::plan_with_preflight(
                 &confine_request,

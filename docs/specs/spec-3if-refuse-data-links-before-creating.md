@@ -62,3 +62,22 @@ Mutants (tester): drop the validation call from `prepare_harness_data` (row 1 an
 ## 6. Acceptance
 
 `cargo test`, `cargo clippy --all-targets -- -D warnings`, `cargo fmt --check`; the pins of section 3, row 1 and row 4 shown failing against a scratch `prepare` that only calls the old pair, then passing; whole-tree cs not above 821; the touched files' cs not below their current score. Tester pass with the mutants above. Design read by the consultant (extracted method clearer than before; `prepare_harness_data` one responsibility).
+
+## Review record
+
+Models: architect Claude Sonnet 5.5; consultant Claude Opus 5.5 (read-only); developer a2amx-senior-developer (agy, Gemini 4 Hydrogen Medium, no advisor); tester a2amx-tester (omp, opencode-go/deepseek-v4.1-flash, advisor attached). BLOCKED/amend cycles: 0. Design read: consultant, m_(design read of this diff), verdict acceptable.
+
+| Found | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| Before the draft | architect | Draft 1 resolved a missing path through its ancestors in the validation (`canonical_through_missing`) and called a separate `check_data_paths` before the creation | Wrong design (see next rows); rewritten |
+| Draft review (m_10112) | consultant | Draft 1 would refuse every fresh launch (`check_write_allowed` canonicalizes and fails on a missing path); the resolver was not needed because every data path hangs off a validated source; row 1 and 2 did not test change 1; the ordering pin needed a real `bwrap`; a harm the draft did not name (sidecars created next to a `*.db` found in the link target) | Spec rewritten: validate with the existing function first, one entry point |
+| Second review (m_10114) | consultant | `PlanBuilder::new` is private to `builder.rs` (E0624 from a sibling module); a mutant row named the wrong pin; the real database is under `state/`, not the layout root; the matching `docs/verification-debt.md` row was not in the spec | `builder.rs` added to scope, row fixed, wording fixed, row deleted at acceptance |
+| Assignment | architect | The ASSIGN told the developer to put the tests in a new file `tests/confine/harness_prepare.rs` while the locked spec named `harnesses.rs` (a 1,392-line file) | Deviation recorded; accepted (smaller files are the project's goal); the spec text was not amended |
+| Tester pass (m_10124) | tester | Gap: mutant M6 (validation over directories only) survives, because no test drives `prepare_harness_data` with a data-file link (`~/.claude.json`); a refusal path may not stay open | Developer added `prepare_refuses_a_claude_home_file_link_to_outside_home_and_creates_nothing`; the tester confirmed M6 and M1 killed (m_10133) |
+| Tester pass | tester | Observation: the validation now runs before `check_request_limits`/`grant::validate`, so a request invalid in both places reports the data-link error first | Accepted: no side effect before any refusal; no test for the combined case |
+| Tester pass | tester | Observation: `host.home` vs the canonical home differ only when `HOME` is itself a link, and then only for `~/.claude.json` | Accepted: the code uses the canonical home like `bind_harness_data` |
+| Design read | consultant | The extracted method `explicit_writes` had the name of a builder field with a different meaning; a vague test name; `claude_json_canon_parent` misnamed | `engineering`: renamed to `requested_write_targets`, `prepare_creates_missing_data_dirs_and_db_sidecars`, `claude_json_in_home` |
+| Design read | consultant | Claimed `fixture._root` has no other readers and proposed renaming it | Declined: about 40 existing test sites read it; the rename would touch many files for a name. The consultant's claim was false (the architect checked) |
+| Design read | consultant | `ensure_data_dirs` and `ensure_data_files` stay `pub` only for tests, so a future caller can skip the validation | Follow-up, not done: make them private and move the Agy test onto `prepare_harness_data` |
+
+Tags: all changes `engineering`; none `cs-driven`. Whole-tree cs unchanged at 821. Closed ledger row: the data-directory-before-plan residual (spec 3hg section 4).

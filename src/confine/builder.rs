@@ -161,7 +161,7 @@ fn check_request_limits(request: &ConfineRequest) -> Result<()> {
 }
 
 impl<'a> PlanBuilder<'a> {
-    fn new(host: &'a Host, harness: Harness) -> Result<Self> {
+    pub(super) fn new(host: &'a Host, harness: Harness) -> Result<Self> {
         Ok(Self {
             host,
             harness,

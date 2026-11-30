@@ -220,6 +220,7 @@ mod grant_writes_and_create;
 mod grants_links_and_env;
 mod grants_runtime;
 mod harness_config;
+mod harness_prepare;
 mod harnesses;
 mod hide_unhide_messages;
 mod limits_and_hides;

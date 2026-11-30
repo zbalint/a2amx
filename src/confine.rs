@@ -30,7 +30,7 @@ pub use bwrap::{
 };
 pub use git::git_common_dir;
 pub use grant_dirs::ensure_grant_dirs;
-pub use harness_data::{ensure_data_dirs, ensure_data_files};
+pub use harness_data::{ensure_data_dirs, ensure_data_files, prepare_harness_data};
 pub use hides::default_hide_names;
 pub use launch::{dry_run_lines, launch_argv, notice};
 
