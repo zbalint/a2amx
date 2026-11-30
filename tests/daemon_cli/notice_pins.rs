@@ -240,6 +240,10 @@ async fn setup_heartbeat_peers(home: &Path) {
     ));
 }
 
+fn squash(text: &str) -> String {
+    text.split_whitespace().collect()
+}
+
 #[tokio::test]
 async fn heartbeat_body_includes_per_peer_fields_in_watch_order() {
     let dir = tempfile::tempdir().unwrap();
@@ -279,10 +283,16 @@ async fn heartbeat_body_includes_per_peer_fields_in_watch_order() {
     let dev_pos = text.find("- dev (dev@").expect(&text);
     let peer2_pos = text.find("- peer2 (peer2@").expect(&text);
     assert!(peer2_pos < dev_pos, "{text}");
-    let dev_section = text[dev_pos..].replace(['\r', '\n'], "");
-    assert!(dev_section.contains("busy for"), "{dev_section}");
-    assert!(dev_section.contains(", held: "), "{dev_section}");
-    assert!(dev_section.contains(", last message "), "{dev_section}");
-    assert!(!dev_section.contains("last message none"), "{dev_section}");
-    assert!(dev_section.contains(", 1 queued"), "{dev_section}");
+    let dev_section = squash(&text[dev_pos..]);
+    assert!(dev_section.contains(&squash("busy for")), "{dev_section}");
+    assert!(dev_section.contains(&squash(", held: ")), "{dev_section}");
+    assert!(
+        dev_section.contains(&squash(", last message ")),
+        "{dev_section}"
+    );
+    assert!(
+        !dev_section.contains(&squash("last message none")),
+        "{dev_section}"
+    );
+    assert!(dev_section.contains(&squash(", 1 queued")), "{dev_section}");
 }

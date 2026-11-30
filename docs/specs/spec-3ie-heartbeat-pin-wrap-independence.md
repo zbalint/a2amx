@@ -27,3 +27,17 @@ One local helper `fn squash(text: &str) -> String { text.split_whitespace().coll
 ## 4. Out of scope
 
 Other tests that join screen rows with `\r\n` removal (the consultant found none: `tests/presence/away_notice.rs:25` removes only `\r` from an envelope; the developer greps once more and lists any in the report); the CI workflow.
+
+## Review record
+
+Models: architect Claude Sonnet 5.5; consultant Claude Opus 5.5 (read-only); developer a2amx-senior-developer (agy, Gemini 4 Hydrogen Medium, no advisor); tester a2amx-tester (omp, opencode-go/deepseek-v4.1-flash, advisor attached). BLOCKED/amend cycles: 0. Design read: none (a one-test fix, not a refactor; the consultant reviewed the spec).
+
+| Found | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| After the push of 3ib | owner | Five consecutive `ci` runs were red since spec 3hx (`0c5c638`); the architect had checked only prepush-fast and Sonar | This spec; the architect now checks `gh run list` after every push (memory and process rule) |
+| Draft review (m_10078) | consultant | The spec said `new` fixes the geometry at 40 columns (it is 80x24 here); the "or equivalently" choice in section 2 invited a QUESTION; a wrong citation (`daemon.rs:19`) | Applied before locking |
+| Draft | architect | Miss: the draft cited the wrong width and left the comparison form open | Fixed in the locked text |
+| Tester pass (m_10094) | tester | Gap: `dev_section` runs to the end of the screen, so a second heartbeat could trip the negative (not observed in 13 runs) | Accepted, the optional tightening of section 2 was not applied: the heartbeat interval is 2 s and the screen poll 20 ms; the pin stays as is |
+| Tester pass | tester | A whitespace-only corruption of the heartbeat body ("busyfor") now passes | Accepted by the chosen form (the pin is about content, not spacing) |
+
+The failing run reproduced locally with `--host-name runnervm3lb7s` on the original test (3/3 red), the fixed test passes with and without it (3/3 each), and five mutants (held, last message, queued count, peer order, label) are killed. Tags: `engineering`. Whole-tree cs unchanged at 821.
