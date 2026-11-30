@@ -1,6 +1,6 @@
 //! Team up dry-run reporting and command-line redaction.
 
-use super::super::launch::{resolved_confine_request, wired_command};
+use super::super::launch::{Wiring, resolved_confine_request, wired_command};
 use super::TeamOrigin;
 use crate::harness::Harness;
 use crate::messaging::TeamScope;
@@ -135,12 +135,14 @@ async fn dry_run_start(
     let command = wired_command(
         home,
         session.command.clone(),
-        harness,
-        &resolved_cwd,
-        session.role.as_deref(),
-        false,
-        false,
-        false,
+        Wiring {
+            harness,
+            cwd: &resolved_cwd,
+            role: session.role.as_deref(),
+            authorize_peers: true,
+            channel: true,
+            install_extension: false,
+        },
     )
     .await?;
     let mut output = format!(

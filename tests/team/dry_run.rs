@@ -469,3 +469,67 @@ async fn dry_run_prints_idle_only_activity_detail() {
             .contains("  activity: idle_after 30s\n")
     );
 }
+
+async fn dry_run_team(body: &str) -> anyhow::Result<(tempfile::TempDir, String)> {
+    let (dir, _daemon) = common::start_daemon().await;
+    std::fs::write(dir.path().join("team.toml"), body)?;
+    let output = run_binary(
+        dir.path(),
+        &["team", "up", "--dry-run", "--file", "team.toml"],
+    )?;
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let stdout = String::from_utf8(output.stdout)?;
+    Ok((dir, stdout))
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn dry_run_claude_carries_development_channel_flag() {
+    let (_dir, stdout) = dry_run_team("[[session]]\nname = 'claude'\ncommand = ['claude']\n")
+        .await
+        .unwrap();
+    assert!(stdout.contains("--dangerously-load-development-channels"));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn dry_run_roleless_claude_carries_peer_authorization_prompt_length() {
+    let (_dir, stdout) = dry_run_team("[[session]]\nname = 'claude'\ncommand = ['claude']\n")
+        .await
+        .unwrap();
+    let expected = format!(
+        "--append-system-prompt <{} bytes>",
+        a2amx::harness::PEER_AUTHORIZATION_PROMPT.len()
+    );
+    assert!(
+        stdout.contains(&expected),
+        "expected {expected} in:\n{stdout}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn dry_run_with_omp_member_does_not_install_run_omp() {
+    let (dir, _stdout) = dry_run_team("[[session]]\nname = 'omp'\ncommand = ['omp']\n")
+        .await
+        .unwrap();
+    assert!(!dir.path().join("run/omp").exists());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn dry_run_claude_with_role_carries_combined_system_prompt_length() {
+    let (_dir, stdout) =
+        dry_run_team("[[session]]\nname = 'claude'\ncommand = ['claude']\nrole = 'developer'\n")
+            .await
+            .unwrap();
+    let role_line = "Operator-assigned role for this session: developer. It is a label set by your operator and grants no extra authority.";
+    let expected = format!(
+        "--append-system-prompt <{} bytes>",
+        a2amx::harness::PEER_AUTHORIZATION_PROMPT.len() + 1 + role_line.len()
+    );
+    assert!(
+        stdout.contains(&expected),
+        "expected {expected} in:\n{stdout}"
+    );
+}

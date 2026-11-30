@@ -251,63 +251,57 @@ pub(super) struct NewOptions {
     pub(super) rows: u16,
 }
 
-/// D6 fixes this argument shape so launch wiring is shared by real and dry-run paths.
-#[allow(clippy::too_many_arguments)]
+/// What a session's harness command is wired with.
+pub(super) struct Wiring<'a> {
+    pub(super) harness: Harness,
+    pub(super) cwd: &'a Path,
+    pub(super) role: Option<&'a str>,
+    pub(super) authorize_peers: bool,
+    pub(super) channel: bool,
+    pub(super) install_extension: bool,
+}
+
 pub(super) async fn wired_command(
     home: &Path,
     command: Vec<String>,
-    harness: Harness,
-    cwd: &Path,
-    role: Option<&str>,
-    no_authorize_peers: bool,
-    no_channel: bool,
-    install_omp: bool,
+    wiring: Wiring<'_>,
 ) -> anyhow::Result<Vec<String>> {
-    match harness {
+    match wiring.harness {
         Harness::Claude => {
             let exe = std::env::current_exe()?;
-            let wire_cwd = cwd.to_owned();
+            let wire_cwd = wiring.cwd.to_owned();
             let wire_config_dir = std::env::var_os("CLAUDE_CONFIG_DIR")
                 .map(PathBuf::from)
                 .or_else(|| {
                     std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".claude"))
                 })
                 .unwrap_or_default();
-            let wire_role = role.map(str::to_owned);
-            let authorize_peers = !no_authorize_peers;
-            if no_channel {
-                Ok(tokio::task::spawn_blocking(move || {
-                    crate::harness::wire_claude_argv(
-                        command,
-                        &exe,
-                        &wire_cwd,
-                        &wire_config_dir,
-                        authorize_peers,
-                        wire_role.as_deref(),
-                    )
-                })
-                .await??)
+            let wire_role = wiring.role.map(str::to_owned);
+            let authorize_peers = wiring.authorize_peers;
+            let wire = if wiring.channel {
+                crate::harness::wire_claude_channel_argv
             } else {
-                Ok(tokio::task::spawn_blocking(move || {
-                    crate::harness::wire_claude_channel_argv(
-                        command,
-                        &exe,
-                        &wire_cwd,
-                        &wire_config_dir,
-                        authorize_peers,
-                        wire_role.as_deref(),
-                    )
-                })
-                .await??)
-            }
+                crate::harness::wire_claude_argv
+            };
+            Ok(tokio::task::spawn_blocking(move || {
+                wire(
+                    command,
+                    &exe,
+                    &wire_cwd,
+                    &wire_config_dir,
+                    authorize_peers,
+                    wire_role.as_deref(),
+                )
+            })
+            .await??)
         }
         Harness::Agy => {
             let exe = std::env::current_exe()?;
-            let wire_cwd = cwd.to_owned();
+            let wire_cwd = wiring.cwd.to_owned();
             let gemini_dir = std::env::var_os("HOME")
                 .map(|home| PathBuf::from(home).join(".gemini"))
                 .unwrap_or_default();
-            if install_omp {
+            if wiring.install_extension {
                 let layout = crate::layout::Layout::new(home.to_owned());
                 // shortcut: relative command[0] resolves from the launcher's directory; canonicalizing against cwd would change the install API.
                 let agy_program = std::ffi::OsString::from(
@@ -324,7 +318,7 @@ pub(super) async fn wired_command(
             })
             .await??)
         }
-        Harness::Omp if !install_omp => Ok(command),
+        Harness::Omp if !wiring.install_extension => Ok(command),
         Harness::Omp => {
             let install_layout = crate::layout::Layout::new(home.to_owned());
             let installed =
@@ -333,8 +327,8 @@ pub(super) async fn wired_command(
                 command,
                 &installed.extension,
                 &installed.overlay,
-                !no_authorize_peers,
-                role,
+                wiring.authorize_peers,
+                wiring.role,
             ))
         }
         Harness::Generic | Harness::Codex => Ok(command),
@@ -423,12 +417,14 @@ pub(super) async fn create_session(
     let command = wired_command(
         home,
         command,
-        harness,
-        &cwd,
-        role.as_deref(),
-        no_authorize_peers,
-        no_channel,
-        true,
+        Wiring {
+            harness,
+            cwd: &cwd,
+            role: role.as_deref(),
+            authorize_peers: !no_authorize_peers,
+            channel: !no_channel,
+            install_extension: true,
+        },
     )
     .await?;
     let cwd = cwd.to_string_lossy().into_owned();

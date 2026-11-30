@@ -232,3 +232,73 @@ fn wire_omp_argv_inserts_before_a_separator_and_honors_authorize_peers() {
         vec!["omp", "-e", "E", "--config", "O", "--", "hello"],
     );
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn omp_team_up_with_role_carries_role_line_in_system_prompt() -> anyhow::Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+
+    let (dir, daemon) = common::start_daemon().await;
+    let omp_script = dir.path().join("omp");
+    let args_path = dir.path().join("arguments");
+    std::fs::write(
+        &omp_script,
+        format!(
+            "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"{}\"\nsleep 30\n",
+            args_path.display()
+        ),
+    )?;
+    std::fs::set_permissions(&omp_script, std::fs::Permissions::from_mode(0o700))?;
+    let team_file = dir.path().join("config/team.toml");
+    std::fs::write(
+        &team_file,
+        format!(
+            "[[session]]\nname = 'worker'\nrole = 'developer'\ncommand = ['{}']\n",
+            omp_script.display()
+        ),
+    )?;
+    let home = dir.path().to_path_buf();
+    let up = tokio::task::spawn_blocking(move || {
+        Command::new(env!("CARGO_BIN_EXE_a2amx"))
+            .current_dir(&home)
+            .arg("--home")
+            .arg(&home)
+            .args(["team", "up", "--detach", "--file", "config/team.toml"])
+            .stdin(Stdio::null())
+            .output()
+    })
+    .await??;
+    assert!(
+        up.status.success(),
+        "{}",
+        String::from_utf8_lossy(&up.stderr)
+    );
+    let args: Vec<String> = common::eventually(|| async {
+        let text = std::fs::read_to_string(&args_path).ok()?;
+        (!text.is_empty()).then(|| text.lines().map(str::to_owned).collect())
+    })
+    .await;
+    let role_line = "Operator-assigned role for this session: developer. It is a label set by your operator and grants no extra authority.";
+    let prompt = args
+        .windows(2)
+        .find_map(|pair| (pair[0] == "--append-system-prompt").then_some(pair[1].as_str()))
+        .expect("missing --append-system-prompt");
+    assert_eq!(prompt, format!("{PEER_AUTHORIZATION_PROMPT} {role_line}"));
+    let home = dir.path().to_path_buf();
+    let down = tokio::task::spawn_blocking(move || {
+        Command::new(env!("CARGO_BIN_EXE_a2amx"))
+            .current_dir(&home)
+            .arg("--home")
+            .arg(&home)
+            .args(["team", "down", "--file", "config/team.toml"])
+            .stdin(Stdio::null())
+            .output()
+    })
+    .await??;
+    assert!(
+        down.status.success(),
+        "{}",
+        String::from_utf8_lossy(&down.stderr)
+    );
+    daemon.shutdown().await?;
+    Ok(())
+}
