@@ -249,7 +249,7 @@ async fn failed_spawns_and_zero_sizes_leave_no_sessions() {
         Client::connect(dir.path())
             .await
             .unwrap()
-            .attach(&id, false, 0, 5)
+            .attach(&id, false, Size { cols: 0, rows: 5 }, AttachMode::Plain)
             .await
             .is_err()
     );
@@ -257,7 +257,12 @@ async fn failed_spawns_and_zero_sizes_leave_no_sessions() {
         Client::connect(dir.path())
             .await
             .unwrap()
-            .attach("unknown", false, 40, 5)
+            .attach(
+                "unknown",
+                false,
+                Size { cols: 40, rows: 5 },
+                AttachMode::Plain,
+            )
             .await
             .is_err()
     );
@@ -736,7 +741,7 @@ async fn cwd_environment_and_argument_boundaries_reach_the_child() {
     let mut attachment = Client::connect(dir.path())
         .await
         .unwrap()
-        .attach(&id, false, 100, 5)
+        .attach(&id, false, Size { cols: 100, rows: 5 }, AttachMode::Plain)
         .await
         .unwrap();
     let mut emu = Emulator::new(Size { cols: 100, rows: 5 });

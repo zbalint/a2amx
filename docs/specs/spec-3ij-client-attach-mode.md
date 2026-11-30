@@ -42,3 +42,17 @@ Existing killers (consultant read): swapping Status and Viewer, or Status sendin
 ## 4. Out of scope
 
 `attach::run`'s argument list; `wire::Request::Attach`; the daemon half; any other `(cols, rows)` pair; `force` as a bool.
+
+## Review record
+
+Models: architect Claude Sonnet 5.5; consultant Claude Opus 5.5; developer (senior) Gemini 4 Hydrogen Medium for planning, working and advisor; tester opencode-go/deepseek-v4.1-flash (advisor not exposed). BLOCKED/amend cycles: 0.
+
+| Found at | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| tester pass | tester (deepseek) | claimed the spec miscounted callers (`src/attach/state.rs:89`); withdrawn in an addendum: that line calls the unchanged `open_attachment` helper, not `Client::attach` | no change; it explains why the Viewer branch is reachable from picker switches (mutant M9 killed there) |
+| tester pass | tester | spec pin (2) (plain attach gets no Status frame) was not added as a new test | accepted: existing killer `tests/daemon/status_reporting.rs` legacy plain-attach block (watches 2.5 s, asserts no Status frame); tester mutant M2 killed |
+| design read | consultant (Opus 5.5) | developer's report named `attach_streams.rs:125-128` as pin (2) coverage; it is vacuous for that mutant (the snapshot Data frame precedes the first Status frame in `daemon/attach.rs`) | record corrected here; the killer is the status_reporting block above |
+| design read | consultant | Excess Arguments = 5 on `attach` (counts `self`) | accepted, tagged `engineering`: session, force and size are distinct domain inputs; grouping them would be cs-driven (spec rejected it) |
+| design read | consultant | nit: `AttachMode::Viewer` doc does not say it also sets `status: true`; the viewer pin passes `force=true` for both attaches | left; optional follow-up |
+
+Change tags: one `attach(session, force, size, mode)` with `AttachMode`, removal of `attach_status`, `attach_viewer`, `attach_with_status` and the `#[allow]`, the mechanical call-site rewrite (89 calls, paired 1:1 by the tester), the two new pins: engineering. No cs-driven change. Tester: 11/11 mutants killed, 5/5 reruns of both new pins green. Whole-tree cs 819 -> 815. Follow-up candidate: `attach::run(home, attach_options, session, force, cols, rows)` still has loose cols/rows.

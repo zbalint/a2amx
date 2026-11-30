@@ -89,13 +89,23 @@ async fn away_notice_is_sent_only_to_the_transitioning_session() {
     let mut first = Client::connect(dir.path())
         .await
         .unwrap()
-        .attach(&session_a, false, 40, 10)
+        .attach(
+            &session_a,
+            false,
+            Size { cols: 40, rows: 10 },
+            AttachMode::Plain,
+        )
         .await
         .unwrap();
     let second = Client::connect(dir.path())
         .await
         .unwrap()
-        .attach(&session_b, false, 40, 10)
+        .attach(
+            &session_b,
+            false,
+            Size { cols: 40, rows: 10 },
+            AttachMode::Plain,
+        )
         .await
         .unwrap();
     tokio::time::sleep(Duration::from_millis(1_200)).await;
@@ -180,7 +190,12 @@ async fn away_notice_is_fixed_and_sent_once_to_remote_sessions_only() {
     let local_attachment = Client::connect(dir.path())
         .await
         .unwrap()
-        .attach(&non_remote, false, 40, 10)
+        .attach(
+            &non_remote,
+            false,
+            Size { cols: 40, rows: 10 },
+            AttachMode::Plain,
+        )
         .await
         .unwrap();
     tokio::time::sleep(Duration::from_millis(1_200)).await;
@@ -188,7 +203,12 @@ async fn away_notice_is_fixed_and_sent_once_to_remote_sessions_only() {
     let attachment = Client::connect(dir.path())
         .await
         .unwrap()
-        .attach(&sender_id, false, 40, 10)
+        .attach(
+            &sender_id,
+            false,
+            Size { cols: 40, rows: 10 },
+            AttachMode::Plain,
+        )
         .await
         .unwrap();
     drop(attachment);
@@ -221,7 +241,12 @@ async fn away_notice_is_fixed_and_sent_once_to_remote_sessions_only() {
     let attachment = Client::connect(dir.path())
         .await
         .unwrap()
-        .attach(&sender_id, false, 40, 10)
+        .attach(
+            &sender_id,
+            false,
+            Size { cols: 40, rows: 10 },
+            AttachMode::Plain,
+        )
         .await
         .unwrap();
     tokio::time::sleep(Duration::from_millis(500)).await;
@@ -316,7 +341,15 @@ async fn away_notice_body_matches_the_fixed_operator_message() {
     let attachment = Client::connect(dir.path())
         .await
         .unwrap()
-        .attach(&sender_id, false, 120, 10)
+        .attach(
+            &sender_id,
+            false,
+            Size {
+                cols: 120,
+                rows: 10,
+            },
+            AttachMode::Plain,
+        )
         .await
         .unwrap();
     tokio::time::sleep(Duration::from_millis(1_200)).await;
@@ -331,7 +364,15 @@ async fn away_notice_body_matches_the_fixed_operator_message() {
     let viewer = Client::connect(dir.path())
         .await
         .unwrap()
-        .attach_viewer(&sender_id, false, 120, 10, 0)
+        .attach(
+            &sender_id,
+            false,
+            Size {
+                cols: 120,
+                rows: 10,
+            },
+            AttachMode::Viewer { top_rows: 0 },
+        )
         .await
         .unwrap();
     let mut body = None;
@@ -362,7 +403,15 @@ async fn away_notice_body_matches_the_fixed_operator_message() {
     let returned = Client::connect(dir.path())
         .await
         .unwrap()
-        .attach(&sender_id, true, 120, 10)
+        .attach(
+            &sender_id,
+            true,
+            Size {
+                cols: 120,
+                rows: 10,
+            },
+            AttachMode::Plain,
+        )
         .await
         .unwrap();
     tokio::time::sleep(Duration::from_millis(3_500)).await;

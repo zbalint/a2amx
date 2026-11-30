@@ -23,7 +23,7 @@ async fn attach_viewer_sends_no_resize_frame() -> anyhow::Result<()> {
         let Request::Attach { viewer, .. } = serde_json::from_slice(&attach)? else {
             anyhow::bail!("expected attach request");
         };
-        anyhow::ensure!(viewer, "attach_viewer did not set viewer mode");
+        anyhow::ensure!(viewer, "viewer attach did not set viewer mode");
         fake_send_frame(&mut stream, &serde_json::to_vec(&Response::Attached)?).await?;
         let next =
             tokio::time::timeout(Duration::from_millis(250), fake_recv_frame(&mut stream)).await;
@@ -32,12 +32,17 @@ async fn attach_viewer_sends_no_resize_frame() -> anyhow::Result<()> {
 
     let attachment = Client::connect_addr(address, "fake-token")
         .await?
-        .attach_viewer("s1", false, 80, 24, 0)
+        .attach(
+            "s1",
+            false,
+            Size { cols: 80, rows: 24 },
+            AttachMode::Viewer { top_rows: 0 },
+        )
         .await?;
     let resize_or_other_frame = server.await??;
     assert!(
         !resize_or_other_frame,
-        "attach_viewer wrote an unexpected frame after Attach"
+        "viewer attach wrote an unexpected frame after Attach"
     );
     drop(attachment);
     Ok(())

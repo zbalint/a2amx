@@ -173,7 +173,12 @@ async fn reset_stale_agy_draft_hold_clears_after_margin() {
     let mut attachment = Client::connect(dir.path())
         .await
         .unwrap()
-        .attach(&target, false, 40, 10)
+        .attach(
+            &target,
+            false,
+            Size { cols: 40, rows: 10 },
+            AttachMode::Plain,
+        )
         .await
         .unwrap();
     attachment
@@ -206,7 +211,12 @@ async fn stale_agy_hold_releases_before_delivery_without_manual_release() {
     let mut attachment = Client::connect(dir.path())
         .await
         .unwrap()
-        .attach(&target, false, 40, 10)
+        .attach(
+            &target,
+            false,
+            Size { cols: 40, rows: 10 },
+            AttachMode::Plain,
+        )
         .await
         .unwrap();
     attachment
@@ -250,7 +260,12 @@ async fn stale_agy_hold_keeps_nonempty_composer_held_for_delivery() {
     let mut attachment = Client::connect(dir.path())
         .await
         .unwrap()
-        .attach(&target, false, 40, 10)
+        .attach(
+            &target,
+            false,
+            Size { cols: 40, rows: 10 },
+            AttachMode::Plain,
+        )
         .await
         .unwrap();
     attachment
@@ -297,7 +312,12 @@ async fn reset_nonempty_agy_composer_stays_held_after_margin() {
     let mut attachment = Client::connect(dir.path())
         .await
         .unwrap()
-        .attach(&target, false, 40, 10)
+        .attach(
+            &target,
+            false,
+            Size { cols: 40, rows: 10 },
+            AttachMode::Plain,
+        )
         .await
         .unwrap();
     attachment

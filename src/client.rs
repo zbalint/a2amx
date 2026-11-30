@@ -9,6 +9,7 @@ use anyhow::{Context, bail};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 
+use crate::emulator::Size;
 use crate::wire::{
     BridgeDown, BridgeUp, ClientFrame, FrameDecoder, Request, Response, ServerFrame,
 };
@@ -37,6 +38,17 @@ fn validate_payload(payload: &[u8]) -> anyhow::Result<()> {
         bail!("frame exceeds maximum length");
     }
     Ok(())
+}
+
+/// Attach mode requested by a client.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AttachMode {
+    /// Raw attach with no status line.
+    Plain,
+    /// Interactive attach reserving `top_rows` rows for the status line.
+    Status { top_rows: u16 },
+    /// Read-only attach (`wire` `viewer`).
+    Viewer { top_rows: u16 },
 }
 
 pub struct Client {
@@ -141,57 +153,23 @@ impl Client {
     }
 
     pub async fn attach(
-        self,
-        session: &str,
-        force: bool,
-        cols: u16,
-        rows: u16,
-    ) -> anyhow::Result<Attachment> {
-        self.attach_with_status(session, force, cols, rows, false, false, 0)
-            .await
-    }
-
-    pub async fn attach_status(
-        self,
-        session: &str,
-        force: bool,
-        cols: u16,
-        rows: u16,
-        top_rows: u16,
-    ) -> anyhow::Result<Attachment> {
-        self.attach_with_status(session, force, cols, rows, false, true, top_rows)
-            .await
-    }
-
-    pub async fn attach_viewer(
-        self,
-        session: &str,
-        force: bool,
-        cols: u16,
-        rows: u16,
-        top_rows: u16,
-    ) -> anyhow::Result<Attachment> {
-        self.attach_with_status(session, force, cols, rows, true, true, top_rows)
-            .await
-    }
-
-    #[allow(clippy::too_many_arguments)] // Locked attach API keeps status and viewer parameters explicit.
-    async fn attach_with_status(
         mut self,
         session: &str,
         force: bool,
-        cols: u16,
-        rows: u16,
-        viewer: bool,
-        status: bool,
-        top_rows: u16,
+        size: Size,
+        mode: AttachMode,
     ) -> anyhow::Result<Attachment> {
+        let (status, top_rows, viewer) = match mode {
+            AttachMode::Plain => (false, 0, false),
+            AttachMode::Status { top_rows } => (true, top_rows, false),
+            AttachMode::Viewer { top_rows } => (true, top_rows, true),
+        };
         match self
             .request(Request::Attach {
                 session: session.to_owned(),
                 force,
-                cols,
-                rows,
+                cols: size.cols,
+                rows: size.rows,
                 status,
                 top_rows,
                 viewer,

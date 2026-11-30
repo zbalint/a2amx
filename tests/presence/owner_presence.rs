@@ -31,7 +31,12 @@ async fn interactive_presence_refuses_human_send_then_allows_it_after_grace() {
     let attachment = Client::connect(dir.path())
         .await
         .unwrap()
-        .attach(&sender_id, false, 80, 24)
+        .attach(
+            &sender_id,
+            false,
+            Size { cols: 80, rows: 24 },
+            AttachMode::Plain,
+        )
         .await
         .unwrap();
     assert_eq!(owner_state(&mut sender).await.as_deref(), Some("present"));
@@ -67,7 +72,12 @@ async fn interactive_presence_refuses_human_send_then_allows_it_after_grace() {
     let attachment = Client::connect(dir.path())
         .await
         .unwrap()
-        .attach(&sender_id, false, 80, 24)
+        .attach(
+            &sender_id,
+            false,
+            Size { cols: 80, rows: 24 },
+            AttachMode::Plain,
+        )
         .await
         .unwrap();
     let outbound = gateway.request(Request::HumanOutboundNext).await.unwrap();
@@ -135,7 +145,12 @@ async fn attached_owner_presence_is_scoped_to_the_sending_session() {
     let attachment = Client::connect(dir.path())
         .await
         .unwrap()
-        .attach(&session_a, false, 80, 24)
+        .attach(
+            &session_a,
+            false,
+            Size { cols: 80, rows: 24 },
+            AttachMode::Plain,
+        )
         .await
         .unwrap();
     assert_eq!(owner_state(&mut sender_a).await.as_deref(), Some("present"));
@@ -213,7 +228,12 @@ async fn grace_presence_is_scoped_and_reports_its_cause() {
     let mut attachment = Client::connect(dir.path())
         .await
         .unwrap()
-        .attach(&session_a, false, 80, 24)
+        .attach(
+            &session_a,
+            false,
+            Size { cols: 80, rows: 24 },
+            AttachMode::Plain,
+        )
         .await
         .unwrap();
     attachment
@@ -278,7 +298,12 @@ async fn viewer_only_remote_session_can_message_owner() {
     let attachment = Client::connect(dir.path())
         .await
         .unwrap()
-        .attach_viewer(&session, false, 80, 24, 0)
+        .attach(
+            &session,
+            false,
+            Size { cols: 80, rows: 24 },
+            AttachMode::Viewer { top_rows: 0 },
+        )
         .await
         .unwrap();
     assert!(matches!(
@@ -326,13 +351,23 @@ async fn force_takeover_replaces_presence_without_double_counting() {
     let first = Client::connect(dir.path())
         .await
         .unwrap()
-        .attach(&sender_id, false, 40, 10)
+        .attach(
+            &sender_id,
+            false,
+            Size { cols: 40, rows: 10 },
+            AttachMode::Plain,
+        )
         .await
         .unwrap();
     let second = Client::connect(dir.path())
         .await
         .unwrap()
-        .attach(&sender_id, true, 40, 10)
+        .attach(
+            &sender_id,
+            true,
+            Size { cols: 40, rows: 10 },
+            AttachMode::Plain,
+        )
         .await
         .unwrap();
     assert_eq!(owner_state(&mut sender).await.as_deref(), Some("present"));
@@ -397,7 +432,7 @@ async fn exited_session_attach_does_not_make_owner_present() {
     let mut attachment = Client::connect(dir.path())
         .await
         .unwrap()
-        .attach(&id, false, 40, 10)
+        .attach(&id, false, Size { cols: 40, rows: 10 }, AttachMode::Plain)
         .await
         .unwrap();
     assert_eq!(owner_state(&mut sender).await.as_deref(), Some("away"));
@@ -448,7 +483,12 @@ async fn exited_attach_does_not_drop_another_interactive_count() {
     let survivor = Client::connect(dir.path())
         .await
         .unwrap()
-        .attach(&sender_id, false, 40, 10)
+        .attach(
+            &sender_id,
+            false,
+            Size { cols: 40, rows: 10 },
+            AttachMode::Plain,
+        )
         .await
         .unwrap();
     assert_eq!(owner_state(&mut sender).await.as_deref(), Some("present"));
@@ -479,7 +519,12 @@ async fn exited_attach_does_not_drop_another_interactive_count() {
     let mut exited = Client::connect(dir.path())
         .await
         .unwrap()
-        .attach(&exited_id, false, 40, 10)
+        .attach(
+            &exited_id,
+            false,
+            Size { cols: 40, rows: 10 },
+            AttachMode::Plain,
+        )
         .await
         .unwrap();
     let received_exit = tokio::time::timeout(Duration::from_secs(2), async {

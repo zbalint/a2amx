@@ -9,7 +9,8 @@ use std::path::Path;
 use std::process::{Child, Command};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use a2amx::client::{BridgeLink, Client};
+use a2amx::client::{AttachMode, BridgeLink, Client};
+use a2amx::emulator::Size;
 use a2amx::harness::{Deliver, Harness};
 use a2amx::messaging::Limits;
 use a2amx::wire::{BridgeDown, BridgeUp, ClientFrame, NewSession, QuotaWindow, Request, Response};

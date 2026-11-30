@@ -312,7 +312,7 @@ async fn attach_taken_over_during_wait_returns_error_and_new_attach_receives_dat
     let mut first = Client::connect(dir.path())
         .await
         .unwrap()
-        .attach(&id, false, 40, 5)
+        .attach(&id, false, Size { cols: 40, rows: 5 }, AttachMode::Plain)
         .await
         .unwrap();
     let mut screen = Emulator::new(Size { cols: 40, rows: 5 });
@@ -325,7 +325,8 @@ async fn attach_taken_over_during_wait_returns_error_and_new_attach_receives_dat
     );
 
     let client_a = Client::connect(dir.path()).await.unwrap();
-    let mut attach_a = Box::pin(client_a.attach(&id, true, 60, 8));
+    let mut attach_a =
+        Box::pin(client_a.attach(&id, true, Size { cols: 60, rows: 8 }, AttachMode::Plain));
     assert!(
         tokio::time::timeout(Duration::from_millis(200), attach_a.as_mut())
             .await
@@ -333,7 +334,8 @@ async fn attach_taken_over_during_wait_returns_error_and_new_attach_receives_dat
     );
 
     let client_b = Client::connect(dir.path()).await.unwrap();
-    let mut attach_b = Box::pin(client_b.attach(&id, true, 60, 8));
+    let mut attach_b =
+        Box::pin(client_b.attach(&id, true, Size { cols: 60, rows: 8 }, AttachMode::Plain));
     assert!(
         tokio::time::timeout(Duration::from_millis(200), attach_b.as_mut())
             .await
@@ -373,7 +375,12 @@ async fn exited_session_attach_status_sends_data_then_exit_without_status() {
     let mut attached = Client::connect(dir.path())
         .await
         .unwrap()
-        .attach_status(&id, false, 40, 5, 0)
+        .attach(
+            &id,
+            false,
+            Size { cols: 40, rows: 5 },
+            AttachMode::Status { top_rows: 0 },
+        )
         .await
         .unwrap();
     let mut emu = Emulator::new(Size { cols: 40, rows: 5 });

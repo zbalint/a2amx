@@ -1,5 +1,6 @@
 use super::*;
-use a2amx::client::Client;
+use a2amx::client::{AttachMode, Client};
+use a2amx::emulator::Size;
 use a2amx::harness::{Deliver, Harness};
 use a2amx::wire::{Activity, ClientFrame, MessageInfo, Request, Response};
 
@@ -262,7 +263,12 @@ async fn setup_heartbeat_peers(home: &Path) {
     let mut dev_attachment = Client::connect(home)
         .await
         .unwrap()
-        .attach(&dev_id, false, 80, 24)
+        .attach(
+            &dev_id,
+            false,
+            Size { cols: 80, rows: 24 },
+            AttachMode::Plain,
+        )
         .await
         .unwrap();
     dev_attachment

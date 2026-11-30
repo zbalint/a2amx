@@ -2,7 +2,8 @@
 
 mod common;
 
-use a2amx::client::Client;
+use a2amx::client::{AttachMode, Client};
+use a2amx::emulator::Size;
 use a2amx::harness::{Deliver, Harness};
 use a2amx::wire::{BridgeDown, BridgeUp, ClientFrame, NewSession, Request, Response};
 use std::os::unix::fs::PermissionsExt;
@@ -505,7 +506,12 @@ async fn stale_omp_draft_preview_does_not_clear_the_hold() {
     let mut attachment = Client::connect(dir.path())
         .await
         .unwrap()
-        .attach(&target, false, 40, 10)
+        .attach(
+            &target,
+            false,
+            Size { cols: 40, rows: 10 },
+            AttachMode::Plain,
+        )
         .await
         .unwrap();
     attachment
@@ -562,7 +568,12 @@ async fn claude_native_explain_reports_hold_and_stale_reset_gate() {
     let mut attachment = Client::connect(dir.path())
         .await
         .unwrap()
-        .attach(&target, false, 40, 10)
+        .attach(
+            &target,
+            false,
+            Size { cols: 40, rows: 10 },
+            AttachMode::Plain,
+        )
         .await
         .unwrap();
     attachment
@@ -610,7 +621,12 @@ async fn claude_native_explain_keeps_nonempty_composer_held() {
     let mut attachment = Client::connect(dir.path())
         .await
         .unwrap()
-        .attach(&target, false, 40, 10)
+        .attach(
+            &target,
+            false,
+            Size { cols: 40, rows: 10 },
+            AttachMode::Plain,
+        )
         .await
         .unwrap();
     attachment
@@ -744,7 +760,7 @@ async fn pty_channel_hold_and_deliver_hold_priority_in_explain() {
         let mut attach = Client::connect(dir.path())
             .await
             .unwrap()
-            .attach(id, false, 40, 10)
+            .attach(id, false, Size { cols: 40, rows: 10 }, AttachMode::Plain)
             .await
             .unwrap();
         attach

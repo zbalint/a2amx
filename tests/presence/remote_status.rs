@@ -60,7 +60,12 @@ async fn attach_status_reports_remote_lease_and_gateway_lifecycle() {
     let mut attachment = Client::connect(dir.path())
         .await
         .unwrap()
-        .attach_status(&session, false, 40, 10, 0)
+        .attach(
+            &session,
+            false,
+            Size { cols: 40, rows: 10 },
+            AttachMode::Status { top_rows: 0 },
+        )
         .await
         .unwrap();
     assert_eq!(
@@ -76,7 +81,12 @@ async fn attach_status_reports_remote_lease_and_gateway_lifecycle() {
     let mut attachment = Client::connect(dir.path())
         .await
         .unwrap()
-        .attach_status(&session, false, 40, 10, 0)
+        .attach(
+            &session,
+            false,
+            Size { cols: 40, rows: 10 },
+            AttachMode::Status { top_rows: 0 },
+        )
         .await
         .unwrap();
     assert_eq!(
@@ -147,7 +157,12 @@ async fn attach_status_reports_expiry_and_nonmember_and_nonremote_states() {
     let mut attachment = Client::connect(dir.path())
         .await
         .unwrap()
-        .attach_status(&session, false, 40, 10, 0)
+        .attach(
+            &session,
+            false,
+            Size { cols: 40, rows: 10 },
+            AttachMode::Status { top_rows: 0 },
+        )
         .await
         .unwrap();
     let _ = remote_status_until(&mut attachment, |remote| {
@@ -174,7 +189,12 @@ async fn attach_status_reports_expiry_and_nonmember_and_nonremote_states() {
     let mut late_attachment = Client::connect(dir.path())
         .await
         .unwrap()
-        .attach_status(&late, false, 40, 10, 0)
+        .attach(
+            &late,
+            false,
+            Size { cols: 40, rows: 10 },
+            AttachMode::Status { top_rows: 0 },
+        )
         .await
         .unwrap();
     let late_status = status_once(&mut late_attachment).await;
@@ -194,7 +214,12 @@ async fn attach_status_reports_expiry_and_nonmember_and_nonremote_states() {
     let mut local_attachment = Client::connect(dir.path())
         .await
         .unwrap()
-        .attach_status(&local, false, 40, 10, 0)
+        .attach(
+            &local,
+            false,
+            Size { cols: 40, rows: 10 },
+            AttachMode::Status { top_rows: 0 },
+        )
         .await
         .unwrap();
     assert!(status_once(&mut local_attachment).await.remote.is_none());
@@ -224,7 +249,12 @@ async fn remote_ineligible_refusal_precedes_owner_presence() {
     let attachment = Client::connect(dir.path())
         .await
         .unwrap()
-        .attach(&sender_id, false, 80, 24)
+        .attach(
+            &sender_id,
+            false,
+            Size { cols: 80, rows: 24 },
+            AttachMode::Plain,
+        )
         .await
         .unwrap();
     assert_eq!(

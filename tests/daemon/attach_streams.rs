@@ -122,7 +122,7 @@ async fn input_resize_takeover_detach_and_disconnect_preserve_session() {
     let mut first = Client::connect(dir.path())
         .await
         .unwrap()
-        .attach(&id, false, 40, 5)
+        .attach(&id, false, Size { cols: 40, rows: 5 }, AttachMode::Plain)
         .await
         .unwrap();
     assert!(matches!(next(&mut first).await, ServerFrame::Data(_)));
@@ -135,7 +135,7 @@ async fn input_resize_takeover_detach_and_disconnect_preserve_session() {
     let error = Client::connect(dir.path())
         .await
         .unwrap()
-        .attach(&id, false, 40, 5)
+        .attach(&id, false, Size { cols: 40, rows: 5 }, AttachMode::Plain)
         .await
         .err()
         .unwrap()
@@ -147,7 +147,7 @@ async fn input_resize_takeover_detach_and_disconnect_preserve_session() {
     let mut second = Client::connect(dir.path())
         .await
         .unwrap()
-        .attach(&id, true, 60, 8)
+        .attach(&id, true, Size { cols: 60, rows: 8 }, AttachMode::Plain)
         .await
         .unwrap();
     let reason = tokio::time::timeout(Duration::from_secs(10), async {
@@ -185,7 +185,7 @@ async fn input_resize_takeover_detach_and_disconnect_preserve_session() {
     let third = Client::connect(dir.path())
         .await
         .unwrap()
-        .attach(&id, false, 40, 5)
+        .attach(&id, false, Size { cols: 40, rows: 5 }, AttachMode::Plain)
         .await
         .unwrap();
     drop(third);
@@ -206,7 +206,7 @@ async fn detached_queries_environment_and_final_output_are_preserved() {
     let mut attachment = Client::connect(dir.path())
         .await
         .unwrap()
-        .attach(&id, false, 40, 5)
+        .attach(&id, false, Size { cols: 40, rows: 5 }, AttachMode::Plain)
         .await
         .unwrap();
     let mut emu = Emulator::new(Size { cols: 40, rows: 5 });
@@ -246,7 +246,7 @@ async fn live_exit_sends_last_screen_before_status_and_retains_it() {
     let mut attachment = Client::connect(dir.path())
         .await
         .unwrap()
-        .attach(&id, false, 40, 5)
+        .attach(&id, false, Size { cols: 40, rows: 5 }, AttachMode::Plain)
         .await
         .unwrap();
     let mut emu = Emulator::new(Size { cols: 40, rows: 5 });
@@ -272,7 +272,7 @@ async fn live_exit_sends_last_screen_before_status_and_retains_it() {
     let mut late = Client::connect(dir.path())
         .await
         .unwrap()
-        .attach(&id, false, 40, 5)
+        .attach(&id, false, Size { cols: 40, rows: 5 }, AttachMode::Plain)
         .await
         .unwrap();
     match next(&mut late).await {
@@ -294,7 +294,7 @@ async fn detached_output_snapshot_and_scroll_history_are_model_renders() {
     let mut first = Client::connect(dir.path())
         .await
         .unwrap()
-        .attach(&id, false, 40, 5)
+        .attach(&id, false, Size { cols: 40, rows: 5 }, AttachMode::Plain)
         .await
         .unwrap();
     let mut emu = Emulator::new(Size { cols: 40, rows: 5 });
@@ -304,7 +304,7 @@ async fn detached_output_snapshot_and_scroll_history_are_model_renders() {
     let mut attached = Client::connect(dir.path())
         .await
         .unwrap()
-        .attach(&id, false, 40, 5)
+        .attach(&id, false, Size { cols: 40, rows: 5 }, AttachMode::Plain)
         .await
         .unwrap();
     match next(&mut attached).await {
@@ -362,7 +362,7 @@ async fn output_drains_when_the_attached_client_never_reads() {
     let mut stalled = Client::connect(dir.path())
         .await
         .unwrap()
-        .attach(&id, false, 40, 5)
+        .attach(&id, false, Size { cols: 40, rows: 5 }, AttachMode::Plain)
         .await
         .unwrap();
     stalled
@@ -387,7 +387,7 @@ async fn input_backpressure_preserves_bytes_and_keeps_control_requests_responsiv
     let mut attached = Client::connect(dir.path())
         .await
         .unwrap()
-        .attach(&id, false, 40, 5)
+        .attach(&id, false, Size { cols: 40, rows: 5 }, AttachMode::Plain)
         .await
         .unwrap();
     let mut emulator = Emulator::new(Size { cols: 40, rows: 5 });
@@ -432,14 +432,14 @@ async fn repeated_force_takeovers_close_each_previous_controller_before_registra
     let mut first = Client::connect(dir.path())
         .await
         .unwrap()
-        .attach(&id, false, 40, 5)
+        .attach(&id, false, Size { cols: 40, rows: 5 }, AttachMode::Plain)
         .await
         .unwrap();
     next(&mut first).await;
     let mut second = Client::connect(dir.path())
         .await
         .unwrap()
-        .attach(&id, true, 60, 8)
+        .attach(&id, true, Size { cols: 60, rows: 8 }, AttachMode::Plain)
         .await
         .unwrap();
     assert_eq!(
@@ -457,7 +457,7 @@ async fn repeated_force_takeovers_close_each_previous_controller_before_registra
     let mut third = Client::connect(dir.path())
         .await
         .unwrap()
-        .attach(&id, true, 30, 6)
+        .attach(&id, true, Size { cols: 30, rows: 6 }, AttachMode::Plain)
         .await
         .unwrap();
     assert_eq!(
@@ -520,7 +520,15 @@ async fn large_final_snapshot_is_split_at_the_data_limit_and_precedes_exit() {
     let mut attached = Client::connect(dir.path())
         .await
         .unwrap()
-        .attach(&id, false, 512, 256)
+        .attach(
+            &id,
+            false,
+            Size {
+                cols: 512,
+                rows: 256,
+            },
+            AttachMode::Plain,
+        )
         .await
         .unwrap();
     let mut emulator = Emulator::new(Size {
@@ -565,7 +573,7 @@ async fn takeover_waits_for_received_input_to_enqueue_under_backpressure() {
     let mut first = Client::connect(dir.path())
         .await
         .unwrap()
-        .attach(&id, false, 40, 5)
+        .attach(&id, false, Size { cols: 40, rows: 5 }, AttachMode::Plain)
         .await
         .unwrap();
     let mut screen = Emulator::new(Size { cols: 40, rows: 5 });
@@ -578,7 +586,8 @@ async fn takeover_waits_for_received_input_to_enqueue_under_backpressure() {
         "input should be backpressured while the child does not read"
     );
     let force_client = Client::connect(dir.path()).await.unwrap();
-    let mut forced = Box::pin(force_client.attach(&id, true, 60, 8));
+    let mut forced =
+        Box::pin(force_client.attach(&id, true, Size { cols: 60, rows: 8 }, AttachMode::Plain));
     assert!(
         tokio::time::timeout(Duration::from_millis(200), forced.as_mut())
             .await
@@ -616,7 +625,7 @@ async fn scrolled_exited_session_withholds_exit_until_client_frame_and_ignores_r
     let mut attached = Client::connect(dir.path())
         .await
         .unwrap()
-        .attach(&id, false, 40, 5)
+        .attach(&id, false, Size { cols: 40, rows: 5 }, AttachMode::Plain)
         .await
         .unwrap();
     let mut emu = Emulator::new(Size { cols: 40, rows: 5 });
@@ -646,5 +655,48 @@ async fn scrolled_exited_session_withholds_exit_until_client_frame_and_ignores_r
     assert_eq!(next(&mut attached).await, ServerFrame::Exit(5));
     let session = &list(&mut client).await[0];
     assert_eq!((session.cols, session.rows), (40, 5));
+    daemon.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn client_attach_negotiates_top_rows_for_status_and_viewer() {
+    let (dir, daemon) = common::start_daemon().await;
+    let mut client = Client::connect(dir.path()).await.unwrap();
+    let id = create(&mut client, &["cat"], vec![]).await;
+
+    let mut status = Client::connect(dir.path())
+        .await
+        .unwrap()
+        .attach(
+            &id,
+            true,
+            Size { cols: 40, rows: 5 },
+            AttachMode::Status { top_rows: 1 },
+        )
+        .await
+        .unwrap();
+    assert_eq!(status.top_rows(), 1);
+    let ServerFrame::Data(bytes) = next(&mut status).await else {
+        panic!("expected data frame for status attach");
+    };
+    assert!(bytes.starts_with(b"\x1b[2;1H\x1b[J"));
+
+    let mut viewer = Client::connect(dir.path())
+        .await
+        .unwrap()
+        .attach(
+            &id,
+            true,
+            Size { cols: 40, rows: 5 },
+            AttachMode::Viewer { top_rows: 1 },
+        )
+        .await
+        .unwrap();
+    assert_eq!(viewer.top_rows(), 1);
+    let ServerFrame::Data(bytes) = next(&mut viewer).await else {
+        panic!("expected data frame for viewer attach");
+    };
+    assert!(bytes.starts_with(b"\x1b[2;1H\x1b[J"));
+
     daemon.shutdown().await.unwrap();
 }

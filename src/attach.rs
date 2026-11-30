@@ -9,7 +9,8 @@ mod state;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use crate::client::{Attachment, Client};
+use crate::client::{AttachMode, Attachment, Client};
+use crate::emulator::Size;
 use crate::lookup::session_in_team;
 use crate::terminal::{Output, OutputHandle, TerminalGuard, write_stderr};
 use crate::wire::ClientFrame;
@@ -97,27 +98,26 @@ async fn open_attachment(
 ) -> anyhow::Result<Opened> {
     let in_team = session_in_team(home, session).await?;
     let requested_top = viewport.desired_top(in_team);
-    let mut attachment = if viewer {
-        client
-            .attach_viewer(
-                session,
-                force,
-                viewport.cols,
-                viewport.pty_rows(requested_top),
-                requested_top,
-            )
-            .await?
+    let mode = if viewer {
+        AttachMode::Viewer {
+            top_rows: requested_top,
+        }
     } else {
-        client
-            .attach_status(
-                session,
-                force,
-                viewport.cols,
-                viewport.pty_rows(requested_top),
-                requested_top,
-            )
-            .await?
+        AttachMode::Status {
+            top_rows: requested_top,
+        }
     };
+    let mut attachment = client
+        .attach(
+            session,
+            force,
+            Size {
+                cols: viewport.cols,
+                rows: viewport.pty_rows(requested_top),
+            },
+            mode,
+        )
+        .await?;
     let top_rows = attachment.top_rows();
     // shortcut: top_rows is fixed at attach, switch and toggle; resize keeps the negotiated origin until another attach.
     if requested_top > 0 && top_rows == 0 {

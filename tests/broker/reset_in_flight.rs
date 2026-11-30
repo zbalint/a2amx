@@ -29,7 +29,12 @@ async fn reset_real_omp_draft_hold_survives_margin_then_clears() {
     let mut attachment = Client::connect(dir.path())
         .await
         .unwrap()
-        .attach(&target, false, 40, 10)
+        .attach(
+            &target,
+            false,
+            Size { cols: 40, rows: 10 },
+            AttachMode::Plain,
+        )
         .await
         .unwrap();
     attachment

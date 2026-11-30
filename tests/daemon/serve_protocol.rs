@@ -431,7 +431,7 @@ async fn failed_attach_leaves_the_control_connection_usable() {
     let _attached = Client::connect(dir.path())
         .await
         .unwrap()
-        .attach(&id, false, 40, 5)
+        .attach(&id, false, Size { cols: 40, rows: 5 }, AttachMode::Plain)
         .await
         .unwrap();
     assert!(matches!(

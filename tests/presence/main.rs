@@ -3,9 +3,9 @@
 #[path = "../common/mod.rs"]
 mod common;
 
-use a2amx::client::Client;
+use a2amx::client::{AttachMode, Client};
 use a2amx::confine::ConfineRequest;
-use a2amx::emulator::Scroll;
+use a2amx::emulator::{Scroll, Size};
 use a2amx::harness::{Deliver, Harness};
 use a2amx::messaging::{self, Limits, RemoteMode, code};
 use a2amx::wire::{

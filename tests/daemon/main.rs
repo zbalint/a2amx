@@ -9,7 +9,7 @@ use std::os::unix::fs::{PermissionsExt, symlink};
 use a2amx::daemon::{Daemon, DaemonConfig};
 use std::time::Duration;
 
-use a2amx::client::{Attachment, Client};
+use a2amx::client::{AttachMode, Attachment, Client};
 use a2amx::emulator::{Emulator, Scroll, Size};
 use a2amx::messaging::{Limits, TeamScope};
 use a2amx::wire::{

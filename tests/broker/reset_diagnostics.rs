@@ -355,7 +355,12 @@ async fn reset_diagnostic_hold_names_human_draft() {
     let mut attachment = Client::connect(dir.path())
         .await
         .unwrap()
-        .attach(&target, false, 40, 10)
+        .attach(
+            &target,
+            false,
+            Size { cols: 40, rows: 10 },
+            AttachMode::Plain,
+        )
         .await
         .unwrap();
     attachment
@@ -402,7 +407,12 @@ async fn reset_stale_omp_draft_hold_clears_after_margin() {
     let mut attachment = Client::connect(dir.path())
         .await
         .unwrap()
-        .attach(&target, false, 40, 10)
+        .attach(
+            &target,
+            false,
+            Size { cols: 40, rows: 10 },
+            AttachMode::Plain,
+        )
         .await
         .unwrap();
     attachment
@@ -444,7 +454,12 @@ async fn reset_stale_claude_draft_hold_clears_after_margin() {
     let mut attachment = Client::connect(dir.path())
         .await
         .unwrap()
-        .attach(&target, false, 40, 10)
+        .attach(
+            &target,
+            false,
+            Size { cols: 40, rows: 10 },
+            AttachMode::Plain,
+        )
         .await
         .unwrap();
     attachment
@@ -469,7 +484,12 @@ async fn reset_nonempty_claude_composer_stays_held_after_margin() {
     let mut attachment = Client::connect(dir.path())
         .await
         .unwrap()
-        .attach(&target, false, 40, 10)
+        .attach(
+            &target,
+            false,
+            Size { cols: 40, rows: 10 },
+            AttachMode::Plain,
+        )
         .await
         .unwrap();
     attachment

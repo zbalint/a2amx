@@ -162,7 +162,12 @@ async fn attach_status_reports_starting_latch_and_generic_never_starting() {
     let mut attachment = Client::connect(dir.path())
         .await
         .unwrap()
-        .attach_status(&claude, false, 40, 5, 0)
+        .attach(
+            &claude,
+            false,
+            Size { cols: 40, rows: 5 },
+            AttachMode::Status { top_rows: 0 },
+        )
         .await
         .unwrap();
     assert!(matches!(next(&mut attachment).await, ServerFrame::Data(_)));
@@ -187,7 +192,12 @@ async fn attach_status_reports_starting_latch_and_generic_never_starting() {
     let mut held_attachment = Client::connect(dir.path())
         .await
         .unwrap()
-        .attach_status(&claude, true, 40, 5, 0)
+        .attach(
+            &claude,
+            true,
+            Size { cols: 40, rows: 5 },
+            AttachMode::Status { top_rows: 0 },
+        )
         .await
         .unwrap();
     assert!(matches!(
@@ -210,7 +220,12 @@ async fn attach_status_reports_starting_latch_and_generic_never_starting() {
     let mut generic_attachment = Client::connect(dir.path())
         .await
         .unwrap()
-        .attach_status(&generic, false, 40, 5, 0)
+        .attach(
+            &generic,
+            false,
+            Size { cols: 40, rows: 5 },
+            AttachMode::Status { top_rows: 0 },
+        )
         .await
         .unwrap();
     assert!(matches!(
@@ -251,7 +266,12 @@ async fn agy_never_reports_starting_before_ready() {
     let mut attachment = Client::connect(dir.path())
         .await
         .unwrap()
-        .attach_status(&agy, false, 40, 5, 0)
+        .attach(
+            &agy,
+            false,
+            Size { cols: 40, rows: 5 },
+            AttachMode::Status { top_rows: 0 },
+        )
         .await
         .unwrap();
     assert!(matches!(next(&mut attachment).await, ServerFrame::Data(_)));
@@ -298,7 +318,12 @@ async fn exited_never_ready_team_member_is_not_starting() {
     let mut attachment = Client::connect(dir.path())
         .await
         .unwrap()
-        .attach_status(&live, false, 40, 5, 0)
+        .attach(
+            &live,
+            false,
+            Size { cols: 40, rows: 5 },
+            AttachMode::Status { top_rows: 0 },
+        )
         .await
         .unwrap();
     assert!(matches!(next(&mut attachment).await, ServerFrame::Data(_)));
@@ -348,7 +373,12 @@ async fn claude_needs_input_label_reaches_list_and_attach_status() {
     let mut attachment = Client::connect(dir.path())
         .await
         .unwrap()
-        .attach_status(&id, false, 40, 5, 0)
+        .attach(
+            &id,
+            false,
+            Size { cols: 40, rows: 5 },
+            AttachMode::Status { top_rows: 0 },
+        )
         .await
         .unwrap();
     assert!(matches!(next(&mut attachment).await, ServerFrame::Data(_)));
@@ -542,7 +572,12 @@ async fn opted_in_attachments_receive_initial_and_changed_status_only() {
     let mut attachment = Client::connect(dir.path())
         .await
         .unwrap()
-        .attach_status(&id, false, 40, 10, 0)
+        .attach(
+            &id,
+            false,
+            Size { cols: 40, rows: 10 },
+            AttachMode::Status { top_rows: 0 },
+        )
         .await
         .unwrap();
     assert!(matches!(next(&mut attachment).await, ServerFrame::Data(_)));
@@ -608,7 +643,12 @@ async fn opted_in_attachments_receive_initial_and_changed_status_only() {
     let mut legacy = Client::connect(dir.path())
         .await
         .unwrap()
-        .attach(&other, false, 40, 10)
+        .attach(
+            &other,
+            false,
+            Size { cols: 40, rows: 10 },
+            AttachMode::Plain,
+        )
         .await
         .unwrap();
     tokio::time::timeout(Duration::from_millis(2500), async {
@@ -712,7 +752,12 @@ async fn team_attachment_status_lists_sorted_members_and_exited_state() {
     let mut attachment = Client::connect(dir.path())
         .await
         .unwrap()
-        .attach_status(&first, false, 40, 8, 0)
+        .attach(
+            &first,
+            false,
+            Size { cols: 40, rows: 8 },
+            AttachMode::Status { top_rows: 0 },
+        )
         .await
         .unwrap();
     assert!(matches!(next(&mut attachment).await, ServerFrame::Data(_)));
@@ -752,7 +797,12 @@ async fn team_attachment_status_lists_sorted_members_and_exited_state() {
     let mut plain = Client::connect(dir.path())
         .await
         .unwrap()
-        .attach_status(&ungrouped, false, 40, 8, 0)
+        .attach(
+            &ungrouped,
+            false,
+            Size { cols: 40, rows: 8 },
+            AttachMode::Status { top_rows: 0 },
+        )
         .await
         .unwrap();
     assert!(matches!(next(&mut plain).await, ServerFrame::Data(_)));
@@ -760,5 +810,28 @@ async fn team_attachment_status_lists_sorted_members_and_exited_state() {
         panic!("initial ungrouped status frame");
     };
     assert!(info.members.is_empty());
+    daemon.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn viewer_attach_receives_initial_status_frame() {
+    let (dir, daemon) = common::start_daemon().await;
+    let mut admin = Client::connect(dir.path()).await.unwrap();
+    let id = create(&mut admin, &["cat"], vec![]).await;
+    let mut viewer = Client::connect(dir.path())
+        .await
+        .unwrap()
+        .attach(
+            &id,
+            false,
+            Size { cols: 40, rows: 5 },
+            AttachMode::Viewer { top_rows: 0 },
+        )
+        .await
+        .unwrap();
+    assert!(matches!(next(&mut viewer).await, ServerFrame::Data(_)));
+    let ServerFrame::Status(_) = next(&mut viewer).await else {
+        panic!("expected initial status frame for viewer attach");
+    };
     daemon.shutdown().await.unwrap();
 }

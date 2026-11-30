@@ -109,7 +109,12 @@ async fn start_omp_esc_hold(
     let mut attachment = Client::connect(dir)
         .await
         .unwrap()
-        .attach(&target, false, 40, 10)
+        .attach(
+            &target,
+            false,
+            Size { cols: 40, rows: 10 },
+            AttachMode::Plain,
+        )
         .await
         .unwrap();
     attachment
@@ -365,7 +370,12 @@ async fn reset_stale_draft_clears_during_final_step_wait() {
     let mut attachment = Client::connect(dir.path())
         .await
         .unwrap()
-        .attach(&target, false, 40, 10)
+        .attach(
+            &target,
+            false,
+            Size { cols: 40, rows: 10 },
+            AttachMode::Plain,
+        )
         .await
         .unwrap();
 

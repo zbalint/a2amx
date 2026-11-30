@@ -449,7 +449,12 @@ async fn run_ctrl_c_case(
     let mut attachment = Client::connect(state)
         .await
         .context("connect attach client")?
-        .attach(&session_id, false, 80, 24)
+        .attach(
+            &session_id,
+            false,
+            Size { cols: 80, rows: 24 },
+            AttachMode::Plain,
+        )
         .await
         .context("attach confined session")?;
     attachment

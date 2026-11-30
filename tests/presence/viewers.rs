@@ -28,7 +28,12 @@ async fn viewer_attach_keeps_input_read_only_while_sizing_session() {
     let mut viewer = Client::connect(dir.path())
         .await
         .unwrap()
-        .attach_viewer(&id, false, 80, 20, 0)
+        .attach(
+            &id,
+            false,
+            Size { cols: 80, rows: 20 },
+            AttachMode::Viewer { top_rows: 0 },
+        )
         .await
         .unwrap();
     let sessions = match admin.request(Request::List).await.unwrap() {
@@ -142,7 +147,12 @@ async fn viewer_attach_is_marked_in_session_and_agent_lists() {
     let mut viewer = Client::connect(dir.path())
         .await
         .unwrap()
-        .attach_viewer(&id, false, 80, 20, 0)
+        .attach(
+            &id,
+            false,
+            Size { cols: 80, rows: 20 },
+            AttachMode::Viewer { top_rows: 0 },
+        )
         .await
         .unwrap();
     receive_data(&mut viewer).await;
@@ -221,7 +231,7 @@ async fn release_clears_interactive_hold_but_viewer_release_is_ignored() {
     let mut interactive = Client::connect(dir.path())
         .await
         .unwrap()
-        .attach(&id, false, 40, 10)
+        .attach(&id, false, Size { cols: 40, rows: 10 }, AttachMode::Plain)
         .await
         .unwrap();
     interactive
@@ -263,7 +273,12 @@ async fn release_clears_interactive_hold_but_viewer_release_is_ignored() {
     let mut viewer = Client::connect(dir.path())
         .await
         .unwrap()
-        .attach_viewer(&id, true, 40, 10, 0)
+        .attach(
+            &id,
+            true,
+            Size { cols: 40, rows: 10 },
+            AttachMode::Viewer { top_rows: 0 },
+        )
         .await
         .unwrap();
     viewer.send(ClientFrame::Release).await.unwrap();
@@ -303,7 +318,12 @@ async fn unchanged_mode_frame_does_not_double_count_presence() {
     let mut attachment = Client::connect(dir.path())
         .await
         .unwrap()
-        .attach(&session, false, 80, 24)
+        .attach(
+            &session,
+            false,
+            Size { cols: 80, rows: 24 },
+            AttachMode::Plain,
+        )
         .await
         .unwrap();
     receive_data(&mut attachment).await;
