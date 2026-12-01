@@ -4,7 +4,7 @@
 
 LOCKED after consultant review m_10303 (all findings applied; no second review: the rule that changed, the shape of `list`, was probed by the consultant). Context `a2amx-3il-store-message-select`. Location: main checkout `/home/zbalint/workspace/a2amx`, branch `develop`. Basis: backlog classification batch E (consultant REPORT m_10166). A behaviour-preserving refactor of `src/store.rs`.
 
-Scope (may edit): `src/store.rs` (`next_pending`, `get`, `list`, `message_from_row` neighbours, one new constant and one new helper), `docs/verification-debt.md`, and one test file only if a pin is added (section 2).
+Scope (may edit): `src/store.rs` (`next_pending`, `get`, `list`, `message_from_row` neighbours, one new constant and one new helper), `docs/verification-debt.md`, and by Amendment 1 one new test in `tests/refs_and_list.rs` (or the daemon test file where `ListMessages` with a state is already tested).
 Does not touch: `message_from_row` itself, the schema, `Store`'s async wrappers (their duplication is a recorded false-positive candidate, not this spec), `finish_attempt`/`reject_attempt` argument shapes (batch D), every other file, CHANGELOG, docs.
 
 ## 1. Why
@@ -40,3 +40,7 @@ Mutants (tester, scratch): swap two names in `MESSAGE_COLUMNS`; drop the `EXISTS
 ## 4. Out of scope
 
 `message_from_row`, the async wrappers, attempt-outcome handling (batch D), the schema, any change of what `list` returns.
+
+## 5. Amendments
+
+1. (Tester pass m_10313: mutant M4b survived.) Replacing the state filter of the no-session tail by an always-true term passes the whole suite: no test lists with `session: None` and `state: Some(..)`. That is the production path of `a2amx messages --state undeliverable` and of the team-up "messages lost in a restart" note, a message-listing path, so a gap there needs the owner's approval to stay open; it is closed instead. New pin, a contract test shown PASSING on the current code, in `tests/refs_and_list.rs` (or next to an existing `ListMessages` state test if the developer finds one): a daemon holding messages in at least two different states (for example one `pending`/`submitted` and one `undeliverable`, produced the way the neighbouring tests produce them) answers `ListMessages { session: None, state: Some("<state>") }` with only the rows of that state, and `state: None` with all of them. Named for what it pins, e.g. `list_without_a_session_filters_by_state`. Mutants for the tester's confirmation: the no-session tail with the state term always true (M4b), and with it always false. Recorded as equivalent: `LIMIT 1` dropped in `next_pending` (the caller reads one row). Noted: `next_pending` ORDER BY ASC to DESC is killed by `delivery::tests::recheck_fails_human_head_and_delivers_the_next_agent_message` (the integration test `two_messages_submit_in_acceptance_order` passed 3 of 3 under that mutant, so the lib test is the real pin).
