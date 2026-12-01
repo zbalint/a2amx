@@ -1,6 +1,7 @@
 //! Ordered delivery of committed messages into one session's composer.
 
 use std::future::Future;
+use std::ops::ControlFlow;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -403,60 +404,9 @@ pub(crate) async fn run<C: Channel>(channel: C, store: Store, boot: String, rech
         tokio::pin!(messages, output);
         messages.as_mut().enable();
         output.as_mut().enable();
-        let result: anyhow::Result<bool> = async {
-            if channel.exited() {
-                store
-                    .fail_open(&boot, Some(channel.session_id()), "recipient_exited")
-                    .await?;
-                return Ok(false);
-            }
-            channel.prepare().await;
-            if channel.deliver() == Deliver::Hold {
-                return Ok(true);
-            }
-            let Some(head) = store.next_pending(&boot, channel.session_id()).await? else {
-                return Ok(true);
-            };
-            // A failed completion write leaves an unresolved delivering head; never
-            // inject a later envelope over that uncertain side effect.
-            if store
-                .has_earlier_open(&boot, channel.session_id(), head.seq)
-                .await?
-            {
-                return Ok(true);
-            }
-            if head.sender_session == crate::messaging::HUMAN_SESSION
-                && let Some(detail) = recheck(&head)
-            {
-                if let Some(attempt) = store.begin_attempt(head.seq).await? {
-                    store
-                        .finish_attempt(head.seq, attempt, AttemptOutcome::Failed(detail.into()))
-                        .await?;
-                    channel.message_notify().notify_one();
-                }
-                return Ok(true);
-            }
-            let Some(ticket) = channel.begin().await else {
-                return Ok(true);
-            };
-            let Some(attempt) = store.begin_attempt(head.seq).await? else {
-                return Ok(true);
-            };
-            let id = format!("m_{}", head.seq);
-            let envelope = head.envelope();
-            let outcome = match ticket.submit(&id, &envelope).await {
-                DeliveryOutcome::Submitted => AttemptOutcome::Submitted,
-                DeliveryOutcome::Unsubmitted(reason) => AttemptOutcome::Unsubmitted(reason),
-                DeliveryOutcome::Failed(reason) => AttemptOutcome::Failed(reason),
-            };
-            store.finish_attempt(head.seq, attempt, outcome).await?;
-            channel.message_notify().notify_one();
-            Ok(true)
-        }
-        .await;
-        match result {
-            Ok(false) => return,
-            Ok(true) => {}
+        match deliver_next(&channel, &store, &boot, &recheck).await {
+            Ok(ControlFlow::Break(())) => return,
+            Ok(ControlFlow::Continue(())) => {}
             Err(error) => tracing::error!(%error, "message delivery storage failed"),
         }
         tokio::select! {
@@ -465,6 +415,83 @@ pub(crate) async fn run<C: Channel>(channel: C, store: Store, boot: String, rech
             _ = interval.tick() => {},
         }
     }
+}
+
+async fn deliver_next<C: Channel>(
+    channel: &C,
+    store: &Store,
+    boot: &str,
+    recheck: &RecheckFn,
+) -> anyhow::Result<ControlFlow<()>> {
+    if channel.exited() {
+        store
+            .fail_open(boot, Some(channel.session_id()), "recipient_exited")
+            .await?;
+        return Ok(ControlFlow::Break(()));
+    }
+    let Some(head) = next_deliverable(channel, store, boot).await? else {
+        return Ok(ControlFlow::Continue(()));
+    };
+    deliver_head(channel, store, head, recheck).await?;
+    Ok(ControlFlow::Continue(()))
+}
+
+async fn next_deliverable<C: Channel>(
+    channel: &C,
+    store: &Store,
+    boot: &str,
+) -> anyhow::Result<Option<Message>> {
+    channel.prepare().await;
+    if channel.deliver() == Deliver::Hold {
+        return Ok(None);
+    }
+    let Some(head) = store.next_pending(boot, channel.session_id()).await? else {
+        return Ok(None);
+    };
+    // A failed completion write leaves an unresolved delivering head; never
+    // inject a later envelope over that uncertain side effect.
+    if store
+        .has_earlier_open(boot, channel.session_id(), head.seq)
+        .await?
+    {
+        return Ok(None);
+    }
+    Ok(Some(head))
+}
+
+async fn deliver_head<C: Channel>(
+    channel: &C,
+    store: &Store,
+    head: Message,
+    recheck: &RecheckFn,
+) -> anyhow::Result<()> {
+    if head.sender_session == crate::messaging::HUMAN_SESSION
+        && let Some(detail) = recheck(&head)
+    {
+        if let Some(attempt) = store.begin_attempt(head.seq).await? {
+            store
+                .finish_attempt(head.seq, attempt, AttemptOutcome::Failed(detail.into()))
+                .await?;
+            channel.message_notify().notify_one();
+        }
+        return Ok(());
+    }
+    let Some(ticket) = channel.begin().await else {
+        return Ok(());
+    };
+    let Some(attempt) = store.begin_attempt(head.seq).await? else {
+        return Ok(());
+    };
+    let id = format!("m_{}", head.seq);
+    let envelope = head.envelope();
+    let outcome = match ticket.submit(&id, &envelope).await {
+        DeliveryOutcome::Submitted => AttemptOutcome::Submitted,
+        DeliveryOutcome::Unsubmitted(reason) => AttemptOutcome::Unsubmitted(reason),
+        DeliveryOutcome::Failed(reason) => AttemptOutcome::Failed(reason),
+    };
+    store.finish_attempt(head.seq, attempt, outcome).await?;
+    channel.message_notify().notify_one();
+    Ok(())
 }
 
 #[cfg(test)]
@@ -786,8 +813,107 @@ mod tests {
         );
         wait_state(&store, agent_seq, "submitted").await?;
         assert_eq!(rechecks.load(Ordering::SeqCst), 1);
+        assert_eq!(state.begin_calls.load(Ordering::SeqCst), 1);
         task.abort();
         let _ = task.await;
+        store.close().await?;
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn a_later_message_waits_while_an_earlier_one_is_still_delivering() -> anyhow::Result<()>
+    {
+        let (_dir, store, state, first_seq) = fixture().await?;
+        let second_seq = store
+            .insert_message(NewMessage {
+                boot: "boot-a".into(),
+                sender_session: "s2".into(),
+                sender_address: "agent-plan@host-a".into(),
+                recipient_session: "s1".into(),
+                recipient_address: "agent-review@host-a".into(),
+                subject: "follow-up".into(),
+                body: "Must wait while earlier message is delivering.".into(),
+            })
+            .await
+            .map_err(|error| anyhow::anyhow!("insert second message: {error:?}"))?;
+        assert!(store.begin_attempt(first_seq).await?.is_some());
+        state.ready.store(true, Ordering::SeqCst);
+        let task = tokio::spawn(run(
+            FakeChannel(state.clone()),
+            store.clone(),
+            "boot-a".into(),
+            Arc::new(|_| None),
+        ));
+        eventually(|| async { (state.prepare_calls.load(Ordering::SeqCst) >= 2).then_some(()) })
+            .await?;
+        let second = store
+            .get(second_seq)
+            .await?
+            .context("second message present")?;
+        assert_eq!(second.state.as_str(), "pending");
+        assert_eq!(state.begin_calls.load(Ordering::SeqCst), 0);
+        assert!(
+            state
+                .envelopes
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .is_empty()
+        );
+        task.abort();
+        let _ = task.await;
+        store.close().await?;
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn a_storage_failure_does_not_stop_the_delivery_loop() -> anyhow::Result<()> {
+        let (_dir, store, state, _seq) = fixture().await?;
+        store.close().await?;
+        let task = tokio::spawn(run(
+            FakeChannel(state.clone()),
+            store,
+            "boot-a".into(),
+            Arc::new(|_| None),
+        ));
+        eventually(|| async { (state.prepare_calls.load(Ordering::SeqCst) >= 3).then_some(()) })
+            .await?;
+        assert!(!task.is_finished());
+        task.abort();
+        let _ = task.await;
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn an_exited_channel_fails_only_its_own_sessions_open_messages() -> anyhow::Result<()> {
+        let (_dir, store, state, s1_seq) = fixture().await?;
+        let s3_seq = store
+            .insert_message(NewMessage {
+                boot: "boot-a".into(),
+                sender_session: "s2".into(),
+                sender_address: "agent-plan@host-a".into(),
+                recipient_session: "s3".into(),
+                recipient_address: "agent-other@host-a".into(),
+                subject: "other session".into(),
+                body: "Must remain pending when s1 exits.".into(),
+            })
+            .await
+            .map_err(|error| anyhow::anyhow!("insert other-session message: {error:?}"))?;
+        state.exited.store(true, Ordering::SeqCst);
+        let task = tokio::spawn(run(
+            FakeChannel(state),
+            store.clone(),
+            "boot-a".into(),
+            Arc::new(|_| None),
+        ));
+        let s1 = wait_state(&store, s1_seq, "undeliverable").await?;
+        assert_eq!(s1.detail.as_deref(), Some("recipient_exited"));
+        eventually(|| async { task.is_finished().then_some(()) }).await?;
+        tokio::time::timeout(Duration::from_secs(5), task).await??;
+        let s3 = store
+            .get(s3_seq)
+            .await?
+            .context("other-session message present")?;
+        assert_eq!(s3.state.as_str(), "pending");
         store.close().await?;
         Ok(())
     }
