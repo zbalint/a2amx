@@ -1,0 +1,46 @@
+# Spec 3in: a typed attempt outcome for `finish_attempt`
+
+## 0. Status
+
+LOCKED after consultant review m_10378 (all findings applied; the rule that changed, owned payloads, was probed against `Store::run`'s `'static` bound; no second review). Context `a2amx-3in-attempt-outcome`. Location: main checkout `/home/zbalint/workspace/a2amx`, branch `develop`. Basis: backlog batch D, first half (the attempt outcome; `delivery::run` and `codex::run` complexity are separate specs). A behaviour-preserving refactor.
+
+Scope (may edit): `src/store.rs` (`finish_attempt` wrapper and free function, one new enum), `src/delivery.rs` (the two `finish_attempt` callers in `run`), `src/daemon/admission.rs` (`fail_human_bound`, the gateway-ack caller), `docs/verification-debt.md` if a row is needed.
+Does not touch: `reject_attempt`, `record_receipt`, `begin_attempt`, `fail_open`, `session::DeliveryOutcome`, the schema and the stored column texts, `delivery::run`'s structure (its Complex Method and Bumpy Road findings stay for the next spec), `codex::run`, CHANGELOG, docs.
+
+## 1. Why
+
+`Store::finish_attempt(seq, attempt, outcome: &str, detail: Option<&str>)` (`src/store.rs:251`) and the free function behind it (`:559`, five arguments with the connection, an Excess Arguments finding) take the outcome as one of three magic strings and a detail that is meaningful for two of them. The free function turns the string back into a `MessageState` with a `match` whose fallback is a runtime `bail!("invalid attempt outcome {other}")`: a typo at a caller compiles and fails in production. The four callers each spell the strings: `delivery::run` twice (`src/delivery.rs:433` `"failed"`; `:449-454` a `match` on `DeliveryOutcome` producing a `(&str, Option<&str>)` tuple), `admission::fail_human_bound` (`:256`, `"failed"`) and the gateway ack (`:335-339`, `if sent { "submitted" } else { "failed" }` plus a detail picked separately). The detail only applies to `unsubmitted` and `failed`; `submitted` ignores it (`:567`: `("submitted", None)`) although the attempt row still stores whatever detail the caller passed (`:578`, `params![outcome, detail, ...]`).
+
+Target shape:
+- In `src/store.rs`, next to `RejectOutcome`: `pub(crate) enum AttemptOutcome { Submitted, Unsubmitted(String), Failed(String) }` with a doc line (how one delivery attempt ended, with the detail the two failing variants carry). The payloads are owned: `Store::run` takes an `FnOnce + Send + 'static` closure (`src/store.rs:185-188`), so a borrowed payload could not be moved into the blocking closure without rebuilding the enum there.
+- `Store::finish_attempt(&self, seq, attempt, outcome: AttemptOutcome)` moves the outcome into the closure and the free `finish_attempt(connection, seq, attempt, outcome: &AttemptOutcome)` has four parameters. The string `match` and its `bail!` arm disappear; one `match` on the enum yields the three facts the function needs: `let (column, state, detail) = match outcome { Submitted => ("submitted", MessageState::Submitted, None), Unsubmitted(detail) => ("unsubmitted", MessageState::Unsubmitted, Some(detail.as_str())), Failed(detail) => ("failed", MessageState::Undeliverable, Some(detail.as_str())) };`. The attempt row stores `column` and `detail`, the message row `state.as_str()` and `detail`, exactly as today for every caller. No `column()`/`detail()` helper methods (each would have one caller).
+- `delivery::run` maps `DeliveryOutcome` with one `match` into `AttemptOutcome` by value (`Submitted`, `Unsubmitted(reason)`, `Failed(reason)`: the reason `String` moves in, no clone); the recheck path passes `AttemptOutcome::Failed(detail.into())` (`RecheckFn` returns `Option<&'static str>`, `src/delivery.rs:17`). `fail_human_bound` (`detail: &'static str`) passes `Failed(detail.into())`; the gateway ack passes `Submitted` or `Failed("the gateway could not send it".into())`. The allocations equal what the wrapper's `to_owned` makes today.
+
+One observable difference, stated so it is not found as a regression: today a `submitted` attempt could be stored with a non-NULL detail if a caller passed one; no caller does (the delivery mapping and the gateway ack pass `None`), and the enum makes it impossible. The stored texts, the SQL and every message state are unchanged.
+
+Rejected: a borrowed `AttemptOutcome<'a>` (does not fit the `'static` closure); `column()`/`detail()` methods (single-caller helpers, one mapping spread over three places); reusing `session::DeliveryOutcome` as the store's parameter (it owns `String`s, and the store would depend on the session module; the daemon's ack has no `DeliveryOutcome`); `From<&DeliveryOutcome> for AttemptOutcome` in the store (the same dependency, reversed); keeping the strings and adding constants (the invalid-outcome arm stays reachable); a `Failed { detail }` struct variant (a tuple variant reads the same at four call sites).
+
+## 2. Pins and acceptance
+
+Existing killers (consultant, read): delivery Submitted `src/delivery.rs` tests (`wait_state ... "submitted"`) and `tests/delivery.rs:808`; Unsubmitted `tests/delivery.rs:342-343`, `tests/broker/agy.rs:398-399`; Failed `tests/codex/delivery.rs:130-131`; recheck `src/delivery.rs:785-787`; `fail_human_bound` `tests/human_inbound/outbound.rs:395-398`; gateway ack sent `tests/human_inbound/outbound.rs:111`, not sent `:160-161`, `tests/gateway.rs:809-812`. No test reads `attempts.detail` and none names the `unknown attempt`/`unknown message sequence` bails (pre-existing, unchanged: the tester classifies, probably no seam). Original wording follows: the attempt rows and message states after each outcome are read by `tests/broker/` (delivery, retention, receipts) and `tests/human_inbound/` (the gateway ack: `sent` true and false); the recheck failure of a human-bound message by `delivery::tests::recheck_fails_human_head_and_delivers_the_next_agent_message`. The developer names, per outcome (`submitted`, `unsubmitted`, `failed`) and per caller (delivery, recheck, `fail_human_bound`, gateway ack), the test that kills a swapped state or a dropped detail; a missing one is reported, and the tester classifies it (a gap on a delivery path needs the owner's approval to stay open, so it is closed with a pin). `finish_attempt` for an unknown attempt or sequence keeps its two `bail!` texts (`unknown attempt`, `unknown message sequence`); no test is known: the developer probes (`rg "unknown attempt|unknown message sequence" tests src`) and the tester classifies.
+
+Mutants (tester, scratch): `Unsubmitted` maps to `MessageState::Undeliverable`; `Failed` maps to `Unsubmitted`; the column text of `Failed` and `Unsubmitted` swapped (killed by `tests/delivery.rs:940`, `receipt_of_unsubmitted_envelope_clears_hold`, through `record_receipt`'s `IN` set); the column texts of `Submitted` and `Unsubmitted` swapped (probably equivalent through the receipt set: both are in it; the tester classifies, and checks whether a view exposes `attempts.outcome`); the detail dropped for `Failed`; the gateway ack passes `Failed` when `sent`; the recheck path passes `Unsubmitted`; the delivery mapping swaps `Unsubmitted` and `Failed`. Each must fail a named test or be classified.
+
+`cargo test`, `cargo clippy --all-targets -- -D warnings`, `cargo fmt --check`; `rg '"failed"|"submitted"|"unsubmitted"' src/delivery.rs src/daemon/admission.rs` prints only lines inside `src/delivery.rs`'s `mod tests` (after line 473; five lines today, at 629, 657, 696, 728, 790) and nothing in `admission.rs`; `rg "invalid attempt outcome" src` prints nothing; whole-tree cs not above 808; `CS_DISABLE_VERSION_CHECK=1 cs check src/store.rs` lists no Excess Number of Function Arguments at `finish_attempt` (both today's findings, the wrapper at `:251` and the free function at `:559`, go) and the finding count of the file does not rise; design read by the consultant.
+
+## 3. Claims (to verify before locking)
+
+| Claim | Where | How |
+| --- | --- | --- |
+| `finish_attempt` has four callers, all in `src` | `src/delivery.rs:433,454`; `src/daemon/admission.rs:256,339` | probed (`rg "finish_attempt" src tests`: no test caller) |
+| The three outcome texts and the state mapping | `src/store.rs:559-571` | read |
+| `Submitted` callers pass no detail | `src/delivery.rs:449`; `src/daemon/admission.rs:335-337` | read |
+| `DeliveryOutcome` lives in `src/session.rs:142` and has the same three variants | `src/session.rs:142` | read (variant payloads to confirm) |
+| No test names the `invalid attempt outcome` text | `rg "invalid attempt outcome" tests` | probed (no hit) |
+| `Store::run` needs a `'static` closure | `src/store.rs:185-188` | read (consultant) |
+| The stored outcome texts are read back in SQL (`record_receipt`, recovery) | `src/store.rs:610, 645, 479-480` | read (consultant) |
+| `RejectOutcome` is the existing precedent for a store-side outcome enum | `src/store.rs:81` | read |
+
+## 4. Out of scope
+
+`delivery::run` (Complex Method cc 13, Bumpy Road, Large Method: its own spec), `codex::run` (cc 15), the async-wrapper duplication in `store.rs`, `delivery.rs` test duplication (lines ~620-704), the `Low Cohesion` findings of `delivery.rs` and `codex.rs`, any change of stored texts or the schema.
