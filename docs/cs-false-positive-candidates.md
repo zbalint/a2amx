@@ -1,0 +1,44 @@
+# CodeScene and Sonar false-positive candidates (awaiting owner decision)
+
+Status: DRAFT reconstruction, 2026-11-30; rows 1 to 5b re-checked 2026-12-01. Nothing here is dismissed. Per the owner rule, a finding is
+dismissed only by an owner-approved entry in `.codescene/code-health-rules.json` (CodeScene) or an owner-approved
+Sonar status change. Until then every finding below still counts in the whole-tree total (815 at 6581000).
+
+Sources searched: `## Review record` sections and triage tables in `docs/specs/`, the SALTMDB backlog
+classification of 2026-11-30 (consultant read, not re-verified finding by finding by the architect), and the
+`cs delta` advisories of the pre-push runs. Before the 2026-11-30 session compaction there was no central list, so
+earlier candidates that were only discussed in chat or in compacted context may be missing. Completeness is not
+claimed. Each row says how well it is verified.
+
+## CodeScene
+
+| # | File and finding | Why it may be a false positive | Recorded in | Verified |
+| --- | --- | --- | --- | --- |
+| 1 | `src/store.rs` async wrappers: Code Duplication at lines 279, 300, 318, 338 | the wrappers differ in the call they forward; a macro would read worse | backlog classification | architect read code and `cs check`, 2026-12-01: holds |
+| 2 | `src/store.rs` `open_system_message` / `has_earlier_open` duplication (lines 804, 839) | two distinct `EXISTS` queries (sender `daemon` and subject vs `seq <`) | backlog classification | architect read code, 2026-12-01: holds |
+| 3 | `src/team/validate.rs` repeated `session X:` prefixes (lines 190, 224) | the message text is pinned by tests (`tests/team/reset_and_validation.rs`, `tests/daemon/session_creation.rs`, `tests/team/parse_sessions.rs`) | backlog classification | architect read code and tests, 2026-12-01: holds. The same file also has a real Complex Method (cc = 9, line 34), not a candidate |
+| 4 | Large Assertion Blocks in `tests/attach_model`, `tests/status`, `tests/emulator_render` | literal expectations, one assertion per screen cell is the test | backlog classification | architect `cs check`, 2026-12-01: holds only for the Large Assertion Blocks. The same files also report Large Method (up to 212 lines in `attach_model.rs:1340`, 90 and 101 in `emulator_render.rs`, 76 in `status.rs`), Low Cohesion and Duplicated Assertion Blocks; those are not covered by this row |
+| 5 | File-level findings on `src/client.rs`, `src/delivery.rs`, `src/codex.rs` | cohesive files; splitting would be cs-driven | backlog classification | architect `cs check`, 2026-12-01: `client.rs` Excess Arguments (spec 3ij) and the two Low Cohesion rows hold. `delivery.rs:398` (cc = 13) and `codex.rs:707` (cc = 15) are real Complex Method findings on the backlog (`delivery::run`, `codex::run`), not false positives |
+| 5b | `src/grant.rs`: `GRANTS` table (Overall Code Complexity, String Heavy Function Arguments) | table-shaped | backlog classification | architect `cs check`, 2026-12-01: the classification is wrong for most of the file. `denial_help` (line 511) is Large Method 128 lines, cc = 19, 5 arguments, and `parse_accepted` (line 649) is cc = 12. Both are real findings. Only the table-shaped complexity may be a candidate |
+| 6 | Low Cohesion on `tests/broker/reset_diagnostics.rs` (11 functions) | a set of independent behaviour tests for one feature; a split would move code to satisfy the gate | spec 3ib Review record | accepted by architect, owner not yet asked |
+| 7 | Low Cohesion on `tests/team/dry_run.rs` | same: tests of one command; the honest fix is a later spec that moves the old tests onto the helper | spec 3ih Review record | architect and consultant agree, owner not yet asked |
+| 8 | Large Method on `tests/presence/remote_status.rs::attach_status_reports_remote_lease_and_gateway_lifecycle` (80 to 90 lines, threshold 70) and `tests/broker/reset_in_flight.rs::reset_real_omp_draft_hold_survives_margin_then_clears` (72 lines) | the 3ij rewrite made the attach calls multi-line (rustfmt); the tests are linear scenarios | `cs delta` advisory, spec 3ij push | not a false positive yet: could be fixed by a helper; decision pending |
+
+Not false positives (real design choices, listed so they are not mistaken for FPs): `render_envelope` Excess
+Arguments and `messaging.rs` Low Cohesion (spec 3go, a separate spec if the owner agrees); `Client::attach`
+Excess Arguments = 5 counts `self` (spec 3ij, accepted as honest: distinct domain inputs).
+
+## Sonar
+
+| # | Finding | Why | Recorded in | Status |
+| --- | --- | --- | --- | --- |
+| 9 | `typescript:S4158` at `extension/omp.ts:472` (`TOOLS` always empty) | `TOOLS` is a placeholder filled at render time | spec 3al section 8 | proposed, owner pending |
+| 10 | `typescript:S8786` at `extension/omp.ts:403` | bounded 2048-byte input | spec 3al section 8 | proposed, owner pending |
+| 11 | `rust:S2629` at `src/store.rs:167` | `error` is an `anyhow::Error` inside an `Err` arm; `with_context` exists only on `Result` and `Option` | spec 3al section 8 | proposed, owner pending |
+| 12 | `javascript:S7747`, `javascript:S9382` in `tests/omp_extension/harness.mjs` | splice-while-iterating loop, two bounded retry loops | spec 3al section 8 | already marked false positive on the owner's instruction (2026-10-16) |
+
+## What the owner decides
+
+For each CodeScene row: approve a rules-file entry (rule weight or threshold, per path glob such as `tests/**`),
+or reject it and the finding is fixed. Rows 1 to 5b were re-checked by the architect on 2026-12-01 (see the Verified column); rows 1 to 3 hold,
+rows 4, 5 and 5b were narrowed because the same files carry real findings the classification had lumped in.
