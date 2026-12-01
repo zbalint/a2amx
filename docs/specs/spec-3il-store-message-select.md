@@ -1,0 +1,42 @@
+# Spec 3il: one message column list and one `list` query in `store.rs`
+
+## 0. Status
+
+LOCKED after consultant review m_10303 (all findings applied; no second review: the rule that changed, the shape of `list`, was probed by the consultant). Context `a2amx-3il-store-message-select`. Location: main checkout `/home/zbalint/workspace/a2amx`, branch `develop`. Basis: backlog classification batch E (consultant REPORT m_10166). A behaviour-preserving refactor of `src/store.rs`.
+
+Scope (may edit): `src/store.rs` (`next_pending`, `get`, `list`, `message_from_row` neighbours, one new constant and one new helper), `docs/verification-debt.md`, and one test file only if a pin is added (section 2).
+Does not touch: `message_from_row` itself, the schema, `Store`'s async wrappers (their duplication is a recorded false-positive candidate, not this spec), `finish_attempt`/`reject_attempt` argument shapes (batch D), every other file, CHANGELOG, docs.
+
+## 1. Why
+
+The 13-column message projection (`seq, boot, sender_session, sender_address, recipient_session, recipient_address, subject, body, state, detail`, the `EXISTS` receipt subquery, `accepted_at, updated_at`) is spelled out four times: `next_pending` (`src/store.rs:~529`), `get` (`~755`) and twice in `list` (`~776`, `~793`), once per branch of `if let Some(session) = session`. `message_from_row` (`:914`) reads the columns by position, so a column added or reordered in one copy and not the others reads the wrong field with no compile error. The two `list` branches differ only in the `WHERE` clause and the bound parameters.
+
+Target shape:
+- `const MESSAGE_COLUMNS: &str = "seq, boot, ..., accepted_at, updated_at";` next to `message_from_row`, with a doc line saying `message_from_row` reads these by position, in this order.
+- `fn select_messages(tail: &'static str) -> String { format!("SELECT {MESSAGE_COLUMNS} FROM messages {tail}") }` (the tail is always a literal in this file; nothing the caller supplied reaches it, and a doc line says so). `next_pending`, `get` and `list` use it.
+- `list` keeps its two cases but as one statement and one row loop: `let tail = match session { Some(_) => "WHERE boot = ?1 AND recipient_session = ?2 AND (?3 IS NULL OR state = ?3) ORDER BY seq ASC", None => "WHERE (?3 IS NULL OR state = ?3) ORDER BY seq ASC" };` then `select_messages(tail)` and `query(params![boot, session, state])` in both cases (an unused `?1`/`?2` is fine: the bind count is the highest index, to be shown green). A single `WHERE (?2 IS NULL OR (boot = ?1 AND ...))` is rejected: the consultant's `EXPLAIN QUERY PLAN` shows it turns today's `SEARCH ... USING COVERING INDEX messages_recipient (boot=? AND recipient_session=?)` into a `SCAN`. Behaviour is exactly today's: with a session, rows of this boot to that recipient; **without a session, every row of every boot**. That is intended (the team-up note "messages lost in a daemon restart; see a2amx messages --state undeliverable" depends on it) and pinned by `tests/broker/limits_and_lifecycle.rs::graceful_restart_marks_exited_and_continues_ids` and `tests/broker/storage_and_retention.rs::migrates_v1_database_and_preserves_submitted_evidence`.
+
+Rejected: a macro for the async wrappers (worse to read; false-positive candidate); a view or prepared statement shared across calls (a schema or lifetime change for no gain); changing `message_from_row` to read by column name (a behaviour-neutral but larger rewrite, own spec if wanted).
+
+## 2. Pins and acceptance
+
+Existing killers (read by the consultant): the read paths run through every daemon test that lists or gets messages (`tests/refs_and_list.rs`, `tests/teams/team_visibility.rs`, `tests/relay/outbound_and_reconnect.rs`, `tests/gateway.rs`); a wrong column order fails the first test that prints a subject or state. The all-boots behaviour and the `boot` filter are killed by the two tests named in section 1; `store.rs` has no unit-test module, so no new pin is needed for them. The developer names the test that kills "list with a session ignores `recipient_session`" (graceful_restart alone may not: its new boot holds only one message); if none exists, the tester classifies it and a gap row goes into `docs/verification-debt.md`. Capture a `CS_DISABLE_VERSION_CHECK=1 cs check src/store.rs` baseline before editing.
+
+Mutants (tester, scratch): swap two names in `MESSAGE_COLUMNS`; drop the `EXISTS` receipt column; `list` adds `boot = ?1` to the no-session case; `list` drops the `state` filter; `list` with a session ignores `recipient_session`; `list` with a session drops `boot`; `get` or `next_pending` selects with a wrong tail. Each must fail a named test or be classified.
+
+`cargo test`, `cargo clippy --all-targets -- -D warnings`, `cargo fmt --check`; `rg "SELECT seq, boot" src` finds nothing; `rg -c "EXISTS \(SELECT 1 FROM attempts" src/store.rs` prints 1 (the `INSERT` at `:509` also lists `recipient_address, subject`, so that pattern is not used); whole-tree cs not above 812 and `src/store.rs` Code Duplication findings not above today's (the async-wrapper ones stay); design read by the consultant.
+
+## 3. Claims (to verify before locking)
+
+| Claim | Where | How |
+| --- | --- | --- |
+| The projection is spelled out four times | `rg -n "SELECT seq, boot" src` -> `store.rs:529, 755, 776, 793` | probed |
+| `list` has one production caller and passes `session: Option<&str>` from the wire | `src/daemon/views.rs:273` | read |
+| Without a session the `WHERE` has no `boot` term | `src/store.rs:~793-801` | read |
+| `message_from_row` reads by position, indices 0-12 in that order | `src/store.rs:914-933` | read (consultant) |
+| The all-boots behaviour is pinned | `tests/broker/limits_and_lifecycle.rs:598-683`, `tests/broker/storage_and_retention.rs:170` | read (consultant) |
+| The merged OR-guard WHERE loses the index; per-branch tails keep it | `EXPLAIN QUERY PLAN` on `messages_recipient` (`store.rs:438`) | probed (consultant) |
+
+## 4. Out of scope
+
+`message_from_row`, the async wrappers, attempt-outcome handling (batch D), the schema, any change of what `list` returns.
