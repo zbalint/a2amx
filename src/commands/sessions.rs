@@ -2,13 +2,14 @@
 
 use crate::attach::{self, AttachOptions};
 use crate::client::Client;
-use crate::lookup::{resolve_reference, resolve_session};
+use crate::lookup::{find, resolve_session};
 use crate::messaging;
 use crate::table::{
     format_explain, format_messages_table, format_session_table, session_confinement_mode,
 };
 use crate::terminal::confirm;
 use crate::terminal::{stdin_is_terminal, terminal_size_with_default, write_stderr, write_stdout};
+use crate::wire::SessionSummary;
 use anyhow::{anyhow, bail};
 use std::path::{Path, PathBuf};
 
@@ -21,11 +22,7 @@ pub(super) async fn run_list(
     let mut client = Client::connect(&home).await?;
     let mut sessions = client.sessions().await?;
     let viewer_info = viewer.map(|name| {
-        let session = sessions
-            .iter()
-            .find(|session| session.name.as_deref() == Some(name.as_str()))
-            .or_else(|| sessions.iter().find(|session| session.id == name))
-            .ok_or_else(|| anyhow!("unknown session {name}"))?;
+        let session = find(&sessions, &name).ok_or_else(|| anyhow!("unknown session {name}"))?;
         Ok::<_, anyhow::Error>((
             session.id.clone(),
             session.name.clone(),
@@ -76,45 +73,46 @@ pub(super) async fn run_confine_show(
     }
     let selected = match reference.as_deref() {
         Some(reference) => {
-            let session = sessions
-                .iter()
-                .find(|session| {
-                    session.id == reference || session.name.as_deref() == Some(reference)
-                })
-                .ok_or_else(|| anyhow!("unknown session {reference}"))?;
+            let session =
+                find(&sessions, reference).ok_or_else(|| anyhow!("unknown session {reference}"))?;
             vec![session]
         }
         None => sessions.iter().collect(),
     };
     let mut output = String::new();
     for session in selected {
-        let name = session.name.as_deref().unwrap_or("-");
-        let mode = session_confinement_mode(session);
-        output.push_str(&format!(
-            "{name} {} {} confine {mode}\n",
-            session.id,
-            session.harness.as_str()
-        ));
-        let Some(info) = &session.confine else {
-            continue;
-        };
-        output.push_str("GRANT  SOURCE\n");
-        for grant in &info.grants {
-            let source = info
-                .reasons
-                .iter()
-                .find(|reason| reason.grant == *grant)
-                .map_or_else(
-                    || "set".to_owned(),
-                    |reason| format!("auto: {}", reason.reason),
-                );
-            output.push_str(&format!("{grant}  {source}\n"));
-        }
-        if !info.write.is_empty() {
-            output.push_str(&format!("write: {}\n", info.write.join(", ")));
-        }
+        output.push_str(&confine_block(session));
     }
     write_stdout(output.into_bytes()).await
+}
+
+fn confine_block(session: &SessionSummary) -> String {
+    let name = session.name.as_deref().unwrap_or("-");
+    let mode = session_confinement_mode(session);
+    let mut block = format!(
+        "{name} {} {} confine {mode}\n",
+        session.id,
+        session.harness.as_str()
+    );
+    let Some(info) = &session.confine else {
+        return block;
+    };
+    block.push_str("GRANT  SOURCE\n");
+    for grant in &info.grants {
+        let source = info
+            .reasons
+            .iter()
+            .find(|reason| reason.grant == *grant)
+            .map_or_else(
+                || "set".to_owned(),
+                |reason| format!("auto: {}", reason.reason),
+            );
+        block.push_str(&format!("{grant}  {source}\n"));
+    }
+    if !info.write.is_empty() {
+        block.push_str(&format!("write: {}\n", info.write.join(", ")));
+    }
+    block
 }
 
 pub(super) async fn run_kill(
@@ -127,48 +125,61 @@ pub(super) async fn run_kill(
     let mut client = Client::connect(&home).await?;
     let sessions = client.sessions().await?;
     if exited {
-        let mut found = false;
-        let mut failed = false;
-        for summary in sessions
-            .iter()
-            .filter(|summary| summary.exit_code.is_some())
-        {
-            found = true;
-            let label = summary.name.as_deref().unwrap_or(&summary.id);
-            match client.kill(summary.id.clone(), false).await {
-                Ok(()) => write_stdout(format!("removed {label}\n").into_bytes()).await?,
-                Err(error) => {
-                    write_stderr(format!("{label}: {error}\n").into_bytes()).await?;
-                    failed = true;
-                }
-            }
-        }
-        if !found {
-            return write_stdout(b"no exited sessions\n".to_vec()).await;
-        }
-        if failed {
-            return Err(anyhow!("one or more exited sessions could not be removed"));
-        }
-        return Ok(());
+        return kill_exited(&mut client, &sessions).await;
     }
 
     let reference = reference.ok_or_else(|| anyhow!("kill requires a session or --exited"))?;
-    let session = resolve_reference(&sessions, &reference);
-    let running = sessions
+    kill_one(&mut client, &sessions, &reference, yes, now).await
+}
+
+async fn kill_exited(client: &mut Client, sessions: &[SessionSummary]) -> anyhow::Result<()> {
+    let mut found = false;
+    let mut failed = false;
+    for summary in sessions
         .iter()
-        .any(|summary| summary.id == session && summary.exit_code.is_none());
+        .filter(|summary| summary.exit_code.is_some())
+    {
+        found = true;
+        let label = summary.name.as_deref().unwrap_or(&summary.id);
+        match client.kill(summary.id.clone(), false).await {
+            Ok(()) => write_stdout(format!("removed {label}\n").into_bytes()).await?,
+            Err(error) => {
+                write_stderr(format!("{label}: {error}\n").into_bytes()).await?;
+                failed = true;
+            }
+        }
+    }
+    if !found {
+        return write_stdout(b"no exited sessions\n".to_vec()).await;
+    }
+    if failed {
+        return Err(anyhow!("one or more exited sessions could not be removed"));
+    }
+    Ok(())
+}
+
+async fn kill_one(
+    client: &mut Client,
+    sessions: &[SessionSummary],
+    reference: &str,
+    yes: bool,
+    now: bool,
+) -> anyhow::Result<()> {
+    let target = find(sessions, reference);
+    let id = target.map_or_else(|| reference.to_owned(), |session| session.id.clone());
+    let running = target.is_some_and(|session| session.exit_code.is_none());
     if running && !yes {
-        let prompt = format!("Killing {session} ends a running session. Continue? [y/N] ");
+        let prompt = format!("Killing {id} ends a running session. Continue? [y/N] ");
         if !confirm(
             &prompt,
-            &format!("refusing to kill: session {session} is running; pass --yes to end it"),
+            &format!("refusing to kill: session {id} is running; pass --yes to end it"),
         )
         .await?
         {
             return write_stdout(b"not killed\n".to_vec()).await;
         }
     }
-    client.kill(session, now).await
+    client.kill(id, now).await
 }
 
 pub(super) async fn run_reset(home: PathBuf, reference: String) -> anyhow::Result<()> {

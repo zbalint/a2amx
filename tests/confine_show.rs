@@ -103,39 +103,41 @@ async fn show_reports_off_mode_by_name_and_id() {
     );
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn show_reports_manual_grants_and_writes() {
+async fn show_confined_worker_with_writes(write_names: &[&str]) -> Option<(String, Vec<String>)> {
     let (state, _daemon) = common::start_daemon().await;
     if !link_real_bwrap(state.path()) {
         eprintln!("skipping confined show test: bubblewrap unavailable");
-        return;
+        return None;
     }
     let cwd = tempfile::tempdir().expect("cwd");
     let user_home = tempfile::tempdir().expect("home");
     let runtime = tempfile::tempdir().expect("runtime");
-    let writable = cwd.path().join("write");
-    std::fs::create_dir(&writable).expect("writable directory");
-    let writable = writable.to_string_lossy().into_owned();
+    let mut write_paths = Vec::with_capacity(write_names.len());
+    for name in write_names {
+        let dir = cwd.path().join(name);
+        std::fs::create_dir(&dir).expect("writable directory");
+        write_paths.push(dir.to_string_lossy().into_owned());
+    }
+    let mut args = vec![
+        "new",
+        "--detach",
+        "--name",
+        "worker",
+        "--confine",
+        "--confine-grant",
+        "cargo",
+    ];
+    for path in &write_paths {
+        args.push("--confine-write");
+        args.push(path);
+    }
+    args.extend(["--", "sh", "-c", "sleep 30"]);
     let created = run_binary(
         state.path(),
         cwd.path(),
         user_home.path(),
         runtime.path(),
-        &[
-            "new",
-            "--detach",
-            "--name",
-            "worker",
-            "--confine",
-            "--confine-grant",
-            "cargo",
-            "--confine-write",
-            &writable,
-            "--",
-            "sh",
-            "-c",
-            "sleep 30",
-        ],
+        &args,
     );
     assert!(
         created.status.success(),
@@ -155,12 +157,33 @@ async fn show_reports_manual_grants_and_writes() {
         String::from_utf8_lossy(&shown.stderr)
     );
     let output = String::from_utf8(shown.stdout).expect("utf8 output");
+    Some((output, write_paths))
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn show_reports_manual_grants_and_writes() {
+    let Some((output, writes)) = show_confined_worker_with_writes(&["write"]).await else {
+        return;
+    };
+    let writable = &writes[0];
     assert!(
         output.contains("worker s1 generic confine manual"),
         "{output}"
     );
     assert!(output.contains("GRANT  SOURCE\ncargo  set\n"), "{output}");
     assert!(output.contains(&format!("write: {writable}\n")), "{output}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn show_reports_multiple_writes_separated_by_comma_space() {
+    let Some((output, writes)) = show_confined_worker_with_writes(&["write-a", "write-b"]).await
+    else {
+        return;
+    };
+    assert!(
+        output.contains(&format!("write: {}, {}\n", writes[0], writes[1])),
+        "{output}"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

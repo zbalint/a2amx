@@ -490,11 +490,9 @@ command = ["sh", "-c", "sleep 30"]
     Ok(())
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn list_as_applies_mutual_agent_allow() -> anyhow::Result<()> {
-    let (dir, _daemon) = common::start_daemon().await;
+fn start_mutually_allowed_teams(dir: &std::path::Path) -> anyhow::Result<()> {
     std::fs::write(
-        dir.path().join("a.toml"),
+        dir.join("a.toml"),
         r#"team = "a"
 [[session]]
 name = "architect"
@@ -506,7 +504,7 @@ command = ["sh", "-c", "sleep 30"]
 "#,
     )?;
     std::fs::write(
-        dir.path().join("b.toml"),
+        dir.join("b.toml"),
         r#"team = "b"
 [[session]]
 name = "architect"
@@ -518,19 +516,52 @@ command = ["sh", "-c", "sleep 30"]
 "#,
     )?;
     for file in ["a.toml", "b.toml"] {
-        let started = run_binary(dir.path(), &["team", "up", "--detach", "--file", file])?;
+        let started = run_binary(dir, &["team", "up", "--detach", "--file", file])?;
         assert!(
             started.status.success(),
             "{}",
             String::from_utf8_lossy(&started.stderr)
         );
     }
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn list_as_applies_mutual_agent_allow() -> anyhow::Result<()> {
+    let (dir, _daemon) = common::start_daemon().await;
+    start_mutually_allowed_teams(dir.path())?;
     let listing =
         String::from_utf8(run_binary(dir.path(), &["list", "--as", "a-architect"])?.stdout)?;
     assert!(listing.contains("a-architect"));
     assert!(listing.contains("a-developer"));
     assert!(listing.contains("b-architect"));
     assert!(!listing.contains("b-developer"));
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn list_as_accepts_session_id_like_its_name() -> anyhow::Result<()> {
+    let (dir, _daemon) = common::start_daemon().await;
+    start_mutually_allowed_teams(dir.path())?;
+    let by_name = run_binary(dir.path(), &["list", "--as", "a-architect"])?;
+    assert!(
+        by_name.status.success(),
+        "{}",
+        String::from_utf8_lossy(&by_name.stderr)
+    );
+    let by_id = run_binary(dir.path(), &["list", "--as", "s1"])?;
+    assert!(
+        by_id.status.success(),
+        "{}",
+        String::from_utf8_lossy(&by_id.stderr)
+    );
+    let by_name_out = String::from_utf8(by_name.stdout)?;
+    let by_id_out = String::from_utf8(by_id.stdout)?;
+    assert_eq!(by_id_out, by_name_out);
+    assert!(by_id_out.contains("a-architect"));
+    assert!(by_id_out.contains("a-developer"));
+    assert!(by_id_out.contains("b-architect"));
+    assert!(!by_id_out.contains("b-developer"));
     Ok(())
 }
 
