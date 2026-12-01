@@ -533,3 +533,73 @@ command = ["sh", "-c", "sleep 30"]
     assert!(!listing.contains("b-developer"));
     Ok(())
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn list_without_a_session_filters_by_state() -> anyhow::Result<()> {
+    let (dir, _daemon) = common::start_daemon().await;
+    let mut admin = Client::connect(dir.path()).await?;
+    let (_, token, addr) = common::new_agent(
+        &mut admin,
+        dir.path(),
+        Some("agent-send"),
+        Harness::Generic,
+        Deliver::Hold,
+    )
+    .await;
+    common::new_agent(
+        &mut admin,
+        dir.path(),
+        Some("agent-plan"),
+        Harness::Generic,
+        Deliver::Hold,
+    )
+    .await;
+    let mut sender = Client::connect_addr(addr, &token).await?;
+    let Response::Accepted { id: first_id, .. } = sender
+        .request(Request::SendMessage {
+            to: "agent-plan@host-a".into(),
+            subject: "First subject".into(),
+            message: "First body.".into(),
+        })
+        .await?
+    else {
+        anyhow::bail!("expected accepted response for first message");
+    };
+    assert!(matches!(
+        sender
+            .request(Request::SendMessage {
+                to: "agent-plan@host-a".into(),
+                subject: "Second subject".into(),
+                message: "Second body.".into(),
+            })
+            .await?,
+        Response::Accepted { .. }
+    ));
+    assert_eq!(
+        admin
+            .request(Request::CancelMessage { id: first_id })
+            .await?,
+        Response::Ok
+    );
+
+    let pending = subjects_for(&mut admin, Some("pending")).await?;
+    let cancelled = subjects_for(&mut admin, Some("cancelled")).await?;
+    let all = subjects_for(&mut admin, None).await?;
+    assert_eq!(pending, vec!["Second subject"]);
+    assert_eq!(cancelled, vec!["First subject"]);
+    assert_eq!(all, vec!["First subject", "Second subject"]);
+    Ok(())
+}
+
+async fn subjects_for(admin: &mut Client, state: Option<&str>) -> anyhow::Result<Vec<String>> {
+    let Response::Messages { messages } = admin
+        .request(Request::ListMessages {
+            session: None,
+            state: state.map(str::to_owned),
+        })
+        .await?
+    else {
+        anyhow::bail!("expected messages response");
+    };
+    Ok(messages.into_iter().map(|m| m.subject).collect())
+}

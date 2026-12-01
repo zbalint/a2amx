@@ -525,16 +525,10 @@ fn insert_message(connection: &mut Connection, limits: &Limits, new: NewMessage)
 }
 
 fn next_pending(connection: &mut Connection, boot: &str, session: &str) -> Result<Option<Message>> {
-    let mut statement = connection.prepare(
-        "SELECT seq, boot, sender_session, sender_address, recipient_session,
-                recipient_address, subject, body, state, detail,
-                EXISTS (SELECT 1 FROM attempts WHERE attempts.message_seq = messages.seq
-                                         AND attempts.receipt_at IS NOT NULL),
-                accepted_at, updated_at
-           FROM messages
-          WHERE boot = ?1 AND recipient_session = ?2 AND state = 'pending'
-          ORDER BY seq ASC LIMIT 1",
-    )?;
+    let sql = select_messages(
+        "WHERE boot = ?1 AND recipient_session = ?2 AND state = 'pending' ORDER BY seq ASC LIMIT 1",
+    );
+    let mut statement = connection.prepare(&sql)?;
     let mut rows = statement.query(params![boot, session])?;
     rows.next()?.map(message_from_row).transpose()
 }
@@ -751,14 +745,8 @@ fn cancel(connection: &mut Connection, seq: i64) -> Result<CancelResult> {
 }
 
 fn get(connection: &mut Connection, seq: i64) -> Result<Option<Message>> {
-    let mut statement = connection.prepare(
-        "SELECT seq, boot, sender_session, sender_address, recipient_session,
-                recipient_address, subject, body, state, detail,
-                EXISTS (SELECT 1 FROM attempts WHERE attempts.message_seq = messages.seq
-                                         AND attempts.receipt_at IS NOT NULL),
-                accepted_at, updated_at
-           FROM messages WHERE seq = ?1",
-    )?;
+    let sql = select_messages("WHERE seq = ?1");
+    let mut statement = connection.prepare(&sql)?;
     let mut rows = statement.query(params![seq])?;
     rows.next()?.map(message_from_row).transpose()
 }
@@ -770,39 +758,20 @@ fn list(
     state: Option<MessageState>,
 ) -> Result<Vec<Message>> {
     let state = state.map(MessageState::as_str);
+    // Both tails bind the same three parameters; the None tail keeps `?3` because rusqlite
+    // checks the bind count against the highest index.
+    let tail = match session {
+        Some(_) => {
+            "WHERE boot = ?1 AND recipient_session = ?2 AND (?3 IS NULL OR state = ?3) ORDER BY seq ASC"
+        }
+        None => "WHERE (?3 IS NULL OR state = ?3) ORDER BY seq ASC",
+    };
+    let sql = select_messages(tail);
+    let mut statement = connection.prepare(&sql)?;
+    let mut rows = statement.query(params![boot, session, state])?;
     let mut messages = Vec::new();
-    if let Some(session) = session {
-        let mut statement = connection.prepare(
-            "SELECT seq, boot, sender_session, sender_address, recipient_session,
-                    recipient_address, subject, body, state, detail,
-                    EXISTS (SELECT 1 FROM attempts WHERE attempts.message_seq = messages.seq
-                                             AND attempts.receipt_at IS NOT NULL),
-                    accepted_at, updated_at
-               FROM messages
-              WHERE boot = ?1
-                AND recipient_session = ?2
-                AND (?3 IS NULL OR state = ?3)
-              ORDER BY seq ASC",
-        )?;
-        let mut rows = statement.query(params![boot, session, state])?;
-        while let Some(row) = rows.next()? {
-            messages.push(message_from_row(row)?);
-        }
-    } else {
-        let mut statement = connection.prepare(
-            "SELECT seq, boot, sender_session, sender_address, recipient_session,
-                    recipient_address, subject, body, state, detail,
-                    EXISTS (SELECT 1 FROM attempts WHERE attempts.message_seq = messages.seq
-                                             AND attempts.receipt_at IS NOT NULL),
-                    accepted_at, updated_at
-               FROM messages
-              WHERE (?1 IS NULL OR state = ?1)
-              ORDER BY seq ASC",
-        )?;
-        let mut rows = statement.query(params![state])?;
-        while let Some(row) = rows.next()? {
-            messages.push(message_from_row(row)?);
-        }
+    while let Some(row) = rows.next()? {
+        messages.push(message_from_row(row)?);
     }
     Ok(messages)
 }
@@ -909,6 +878,18 @@ fn purge_transaction(transaction: &Transaction<'_>, limits: &Limits, timestamp: 
         params![cutoff],
     )?;
     Ok(())
+}
+
+// `message_from_row` reads these columns by position, in this order.
+const MESSAGE_COLUMNS: &str = "seq, boot, sender_session, sender_address, recipient_session, \
+    recipient_address, subject, body, state, detail, \
+    EXISTS (SELECT 1 FROM attempts WHERE attempts.message_seq = messages.seq AND attempts.receipt_at IS NOT NULL), \
+    accepted_at, updated_at";
+
+// The tail is spliced into the SQL text, so it takes only literals; values go through bound
+// parameters.
+fn select_messages(tail: &'static str) -> String {
+    format!("SELECT {MESSAGE_COLUMNS} FROM messages {tail}")
 }
 
 fn message_from_row(row: &Row<'_>) -> Result<Message> {
