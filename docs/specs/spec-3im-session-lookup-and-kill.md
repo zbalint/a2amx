@@ -4,7 +4,7 @@
 
 LOCKED after consultant review m_10332 (all findings applied; no second review: no rule changed). Context `a2amx-3im-session-lookup`. Location: main checkout `/home/zbalint/workspace/a2amx`, branch `develop`. Basis: backlog classification batch F (consultant REPORT m_10166). A behaviour-preserving refactor of `src/lookup.rs` and `src/commands/sessions.rs`.
 
-Scope (may edit): `src/lookup.rs`, `src/commands/sessions.rs`, `tests/lookup.rs` (new pins for `find` only).
+Scope (may edit): `src/lookup.rs`, `src/commands/sessions.rs`, `tests/lookup.rs` (new pins for `find`), and by Amendment 1 `tests/refs_and_list.rs`, `tests/confine_show.rs` (one new test each) and `docs/verification-debt.md`.
 Does not touch: `src/cli.rs`, `src/commands.rs` (the `run_kill` argument list stays, section 1), `src/attach.rs`, `src/team.rs` (its own `resolve_reference` is a different function, over a team file), any existing assertion, CHANGELOG (no user-visible change), docs.
 
 ## 1. Why
@@ -44,3 +44,7 @@ Mutants (tester, scratch): `find` checks id before name (killed by the new pin b
 ## 4. Out of scope
 
 `src/team.rs`'s `resolve_reference`; any change to the CLI, the `kill` output or error texts, `attach::run`'s arguments, the daemon's own lookups (`daemon/registry.rs`).
+
+## 5. Amendments
+
+1. (Tester pass m_10343: E1, E11 survived, K2 no seam.) Architect dispositions. E1: `run_list --as <id>` (the viewer lookup falling back to the id) is a session-lookup path no test exercises; closed: a new test in `tests/refs_and_list.rs`, beside `list_as_applies_mutual_agent_allow`, runs `list --as s<N>` (the id of a session) and expects the same output as `--as <name>` of that session (literal expectations); shown PASSING on the current code, and failing for a viewer lookup by name only (scratch mutation, reported). E11: the `write: a, b` separator of `confine show` has only single-write fixtures; closed if one new test in `tests/confine_show.rs` can show a session with two writes cheaply (the developer looks at how the neighbouring tests create `write:` entries); if not cheap, a gap row in `docs/verification-debt.md` instead. K2 (the final `one or more exited sessions could not be removed` error of `kill_exited`): no failure-injection seam exists (the real daemon removes an exited session successfully and `kill_exited` is private): row in `docs/verification-debt.md`, class no seam, closing needs a daemon test hook that makes `kill` fail. Scope grows by the files named in section 0. Mutants for the tester's confirmation: viewer lookup by name only (E1), the write separator changed (E11).
