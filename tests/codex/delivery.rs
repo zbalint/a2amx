@@ -144,3 +144,56 @@ async fn a_dead_app_server_makes_the_message_wait() {
     let info = case.wait_reason(&id, "app_server_down").await;
     assert_eq!(info.state, "pending");
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_dead_app_server_is_reported_while_an_approval_holds_delivery() {
+    let case = Case::start_with(|fake| {
+        fake.set_threads(&[("thread-1", waiting_on_approval())]);
+    })
+    .await;
+    let id = case.send().await;
+    let held = case.wait_reason(&id, "waiting_on_approval").await;
+    assert_eq!(held.state, "pending");
+    case.fake.stop();
+    let info = case.wait_reason(&id, "app_server_down").await;
+    assert_eq!(info.state, "pending");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_second_message_is_not_started_across_polls_while_the_first_is_unconfirmed() {
+    let case = Case::start_with(|fake| fake.set_threads(&[("thread-1", idle())])).await;
+    let first = case.send().await;
+    case.wait_state(&first, "submitted").await;
+    let second = case.send().await;
+    case.wait_reason(&second, "in_flight").await;
+    tokio::time::sleep(std::time::Duration::from_millis(2_500)).await;
+    assert_eq!(case.fake.turn_starts().len(), 1);
+    assert_eq!(case.status(&second).await.state, "pending");
+    case.fake.enter("thread-1", "m_1", ENVELOPE_TEXT);
+    case.wait_state(&second, "submitted").await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_open_approval_outranks_in_flight_as_the_hold_reason() {
+    let case = Case::start_with(|fake| fake.set_threads(&[("thread-1", idle())])).await;
+    let first = case.send().await;
+    case.wait_state(&first, "submitted").await;
+    case.fake.set_status("thread-1", waiting_on_approval());
+    let second = case.send().await;
+    let info = case.wait_reason(&second, "waiting_on_approval").await;
+    assert_eq!(info.state, "pending");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn idle_polls_keep_one_app_server_connection() {
+    let case = Case::start_with(|fake| {
+        fake.set_threads(&[("thread-1", idle())]);
+        fake.auto_enter(true);
+    })
+    .await;
+    let id = case.send().await;
+    case.wait_state(&id, "submitted").await;
+    let before = case.fake.connections();
+    tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+    assert_eq!(case.fake.connections(), before);
+}

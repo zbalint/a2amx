@@ -702,73 +702,102 @@ async fn find_message(
     Ok(found)
 }
 
+/// Context of one session's poll task, built once by `run`.
+struct Poller {
+    session: Arc<Session>,
+    link: Arc<Link>,
+    store: Store,
+    boot: String,
+}
+
+impl Poller {
+    /// Runs one poll pass against the app-server and publishes the resulting link state.
+    async fn poll(&self, rpc: &mut Option<Rpc>) -> anyhow::Result<()> {
+        let connection = match rpc {
+            Some(connection) => connection,
+            None => rpc.insert(Rpc::connect_endpoint(self.link.endpoint()).await?),
+        };
+        let observed = observe(connection).await?;
+        let settled = self.settle(connection, &observed).await?;
+        self.publish(observed, settled);
+        Ok(())
+    }
+
+    /// Resolves the awaited receipt; returns `true` when the wait is over (item found or
+    /// give-up elapsed with no hold reason). Kept separate from `publish` because this
+    /// awaits RPC and store calls while `publish` holds the link mutex.
+    async fn settle(&self, rpc: &mut Rpc, observed: &Observed) -> anyhow::Result<bool> {
+        // Release the link lock before awaiting find_message so the spawned future stays Send.
+        let awaiting = {
+            let state = self.link.lock();
+            state
+                .awaiting
+                .as_ref()
+                .map(|a| (a.id.clone(), a.envelope.clone(), a.since))
+        };
+        let (Some((id, envelope, since)), Some(thread)) = (&awaiting, &observed.thread) else {
+            return Ok(false);
+        };
+        match find_message(rpc, thread, id).await? {
+            Some(text) => {
+                if text == *envelope {
+                    crate::daemon::record_receipt(&self.store, &self.boot, &self.session, id)
+                        .await?;
+                }
+                Ok(true)
+            }
+            None => Ok(since.elapsed() >= RECEIPT_GIVE_UP && observed.reason.is_none()),
+        }
+    }
+
+    /// Commits the observed state to the link and wakes delivery if anything changed or settled.
+    fn publish(&self, observed: Observed, settled: bool) {
+        let mut state = self.link.lock();
+        if settled {
+            state.awaiting = None;
+        }
+        let reason = observed
+            .reason
+            .or_else(|| state.awaiting.is_some().then_some("in_flight"));
+        let changed = state.reason != reason || state.thread != observed.thread;
+        state.reason = reason;
+        state.thread = observed.thread;
+        if changed || settled {
+            self.session.message_notify().notify_one();
+        }
+    }
+
+    /// Marks the app-server down and wakes the delivery loop when the reason changes
+    /// (unlike `Link::down`, which only sets it).
+    fn mark_down(&self) {
+        let changed = self.link.lock().reason.replace("app_server_down") != Some("app_server_down");
+        if changed {
+            self.session.message_notify().notify_one();
+        }
+    }
+}
+
 /// Keeps the link's state current and turns thread items into receipts, until the
 /// session exits.
 pub(crate) async fn run(session: Arc<Session>, link: Arc<Link>, store: Store, boot: String) {
+    let poller = Poller {
+        session,
+        link,
+        store,
+        boot,
+    };
     let mut rpc: Option<Rpc> = None;
     let mut interval = tokio::time::interval(POLL);
     loop {
         interval.tick().await;
-        if session.exit_code().is_some() {
-            link.kill();
+        if poller.session.exit_code().is_some() {
+            poller.link.kill();
             return;
         }
-        let step = async {
-            if rpc.is_none() {
-                rpc = Some(Rpc::connect_endpoint(link.endpoint()).await?);
-            }
-            let Some(connection) = rpc.as_mut() else {
-                return Ok(());
-            };
-            let observed = observe(connection).await?;
-            let awaiting = {
-                let state = link.lock();
-                state
-                    .awaiting
-                    .as_ref()
-                    .map(|a| (a.id.clone(), a.envelope.clone(), a.since))
-            };
-            let mut satisfied = false;
-            if let (Some((id, envelope, since)), Some(thread)) = (&awaiting, &observed.thread) {
-                match find_message(connection, thread, id).await? {
-                    Some(text) => {
-                        if text == *envelope {
-                            crate::daemon::record_receipt(&store, &boot, &session, id).await?;
-                        }
-                        satisfied = true;
-                    }
-                    None => {
-                        satisfied = since.elapsed() >= RECEIPT_GIVE_UP && observed.reason.is_none();
-                    }
-                }
-            }
-            let mut state = link.lock();
-            if satisfied {
-                state.awaiting = None;
-            }
-            let reason = observed
-                .reason
-                .or_else(|| state.awaiting.is_some().then_some("in_flight"));
-            let changed = state.reason != reason || state.thread != observed.thread;
-            state.reason = reason;
-            state.thread = observed.thread;
-            if changed || satisfied {
-                session.message_notify().notify_one();
-            }
-            Ok::<(), anyhow::Error>(())
-        }
-        .await;
-        match step {
-            Ok(()) => {}
-            Err(error) => {
-                tracing::debug!(%error, "Codex app-server poll failed");
-                rpc = None;
-                let changed =
-                    link.lock().reason.replace("app_server_down") != Some("app_server_down");
-                if changed {
-                    session.message_notify().notify_one();
-                }
-            }
+        if let Err(error) = poller.poll(&mut rpc).await {
+            tracing::debug!(%error, "Codex app-server poll failed");
+            rpc = None;
+            poller.mark_down();
         }
     }
 }
