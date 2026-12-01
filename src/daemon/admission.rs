@@ -7,7 +7,7 @@ use crate::delivery::{AnyChannel, Channel};
 use crate::harness::Deliver;
 use crate::messaging::{self, code};
 use crate::session::Session;
-use crate::store::{CancelResult, InsertError, Message, NewMessage};
+use crate::store::{AttemptOutcome, CancelResult, InsertError, Message, NewMessage};
 use crate::wire::{HumanOutboundMessage, Response};
 
 pub(super) struct Outgoing {
@@ -253,7 +253,7 @@ impl Runtime {
     async fn fail_human_bound(&self, seq: i64, detail: &'static str) -> anyhow::Result<()> {
         if let Some(attempt) = self.store.begin_attempt(seq).await? {
             self.store
-                .finish_attempt(seq, attempt, "failed", Some(detail))
+                .finish_attempt(seq, attempt, AttemptOutcome::Failed(detail.into()))
                 .await?;
         }
         Ok(())
@@ -332,13 +332,12 @@ impl Runtime {
                 message: "unknown message".into(),
             };
         };
-        let outcome = if sent { "submitted" } else { "failed" };
-        let detail = (!sent).then_some("the gateway could not send it");
-        match self
-            .store
-            .finish_attempt(seq, attempt, outcome, detail)
-            .await
-        {
+        let outcome = if sent {
+            AttemptOutcome::Submitted
+        } else {
+            AttemptOutcome::Failed("the gateway could not send it".into())
+        };
+        match self.store.finish_attempt(seq, attempt, outcome).await {
             Ok(()) => Response::Ok,
             Err(error) => {
                 self.human_attempts

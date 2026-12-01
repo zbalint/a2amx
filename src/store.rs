@@ -84,6 +84,14 @@ pub(crate) enum RejectOutcome {
     Undeliverable,
 }
 
+/// How one delivery attempt ended, with the detail the two failing variants carry.
+#[derive(Debug)]
+pub(crate) enum AttemptOutcome {
+    Submitted,
+    Unsubmitted(String),
+    Failed(String),
+}
+
 #[derive(Clone)]
 pub(crate) struct Store {
     inner: Arc<Inner>,
@@ -252,15 +260,10 @@ impl Store {
         &self,
         seq: i64,
         attempt: i64,
-        outcome: &str,
-        detail: Option<&str>,
+        outcome: AttemptOutcome,
     ) -> Result<()> {
-        let outcome = outcome.to_owned();
-        let detail = detail.map(str::to_owned);
-        self.run(move |connection, _| {
-            finish_attempt(connection, seq, attempt, &outcome, detail.as_deref())
-        })
-        .await
+        self.run(move |connection, _| finish_attempt(connection, seq, attempt, &outcome))
+            .await
     }
 
     pub(crate) async fn record_receipt(&self, seq: i64) -> Result<bool> {
@@ -560,14 +563,18 @@ fn finish_attempt(
     connection: &mut Connection,
     seq: i64,
     attempt: i64,
-    outcome: &str,
-    detail: Option<&str>,
+    outcome: &AttemptOutcome,
 ) -> Result<()> {
-    let (state, message_detail) = match outcome {
-        "submitted" => (MessageState::Submitted, None),
-        "unsubmitted" => (MessageState::Unsubmitted, detail),
-        "failed" => (MessageState::Undeliverable, detail),
-        other => bail!("invalid attempt outcome {other}"),
+    let (stored, state, detail) = match outcome {
+        AttemptOutcome::Submitted => ("submitted", MessageState::Submitted, None),
+        AttemptOutcome::Unsubmitted(detail) => (
+            "unsubmitted",
+            MessageState::Unsubmitted,
+            Some(detail.as_str()),
+        ),
+        AttemptOutcome::Failed(detail) => {
+            ("failed", MessageState::Undeliverable, Some(detail.as_str()))
+        }
     };
     let transaction = connection.transaction()?;
     let timestamp = now() as i64;
@@ -575,7 +582,7 @@ fn finish_attempt(
         "UPDATE attempts
             SET outcome = ?1, detail = ?2, finished_at = ?3
           WHERE id = ?4 AND message_seq = ?5 AND outcome = 'started'",
-        params![outcome, detail, timestamp, attempt, seq],
+        params![stored, detail, timestamp, attempt, seq],
     )?;
     if changed == 0 {
         let exists: Option<i64> = transaction
@@ -593,7 +600,7 @@ fn finish_attempt(
     }
     let changed = transaction.execute(
         "UPDATE messages SET state = ?1, detail = ?2, updated_at = ?3 WHERE seq = ?4",
-        params![state.as_str(), message_detail, timestamp, seq],
+        params![state.as_str(), detail, timestamp, seq],
     )?;
     if changed == 0 {
         bail!("unknown message sequence {seq}");

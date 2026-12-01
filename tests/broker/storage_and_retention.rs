@@ -336,3 +336,64 @@ async fn retention_includes_the_exact_nonzero_expiry_boundary() {
     .unwrap();
     assert!(status.success());
 }
+
+#[tokio::test]
+async fn attempt_rows_keep_the_outcome_and_detail_of_each_ending() {
+    let (dir, daemon) = common::start_daemon().await;
+    let mut admin = Client::connect(dir.path()).await.unwrap();
+    let (_, _, mut sender) = session(
+        &mut admin,
+        dir.path(),
+        Some("sender"),
+        Harness::Generic,
+        Deliver::Hold,
+    )
+    .await;
+    let ready = claude_ready_screen("");
+    let modal_script = format!(
+        "stty raw -echo; {ready}; head -c 1 >/dev/null; printf '\\033[2J\\033[?25l\\033[2;1HMCP\\033[3;1H> 1. Yes, allow tool call'; exec cat >/dev/null"
+    );
+    let exit_script = format!("stty raw -echo; {ready}; head -c 1 >/dev/null");
+
+    for (id, expected, script) in [
+        ("m_1", "unsubmitted", modal_script),
+        ("m_2", "undeliverable", exit_script),
+    ] {
+        let target = spawn_reset_target(&mut admin, Harness::Claude, &script, &[]).await;
+        wait_claude_ready(dir.path(), &target).await;
+        accepted(
+            send(&mut sender, "target@host-a", "subject", "body").await,
+            id,
+            None,
+        );
+        wait_status(&mut sender, id, |m| m.state == expected).await;
+        let _ = admin
+            .request(Request::Kill {
+                session: target,
+                now: true,
+            })
+            .await;
+    }
+    daemon.shutdown().await.unwrap();
+
+    let database = rusqlite::Connection::open(dir.path().join("state/messages.db")).unwrap();
+    let mut statement = database
+        .prepare("SELECT message_seq, outcome, detail FROM attempts ORDER BY id")
+        .unwrap();
+    let rows: Vec<(i64, String, Option<String>)> = statement
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect();
+    assert_eq!(
+        rows,
+        vec![
+            (1, "unsubmitted".into(), Some("screen_not_ready".into())),
+            (
+                2,
+                "failed".into(),
+                Some("recipient exited during delivery".into()),
+            ),
+        ]
+    );
+}

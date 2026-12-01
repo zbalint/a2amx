@@ -12,7 +12,7 @@ use crate::codex::{CallError, Link, Rpc};
 use crate::harness::{Deliver, Harness};
 use crate::messaging::{COOLDOWN, PASTE_GAP, paste_bytes};
 use crate::session::{Delivery, DeliveryOutcome, Hold, Session};
-use crate::store::{Message, Store};
+use crate::store::{AttemptOutcome, Message, Store};
 
 pub(crate) type RecheckFn = Arc<dyn Fn(&Message) -> Option<&'static str> + Send + Sync>;
 
@@ -430,7 +430,7 @@ pub(crate) async fn run<C: Channel>(channel: C, store: Store, boot: String, rech
             {
                 if let Some(attempt) = store.begin_attempt(head.seq).await? {
                     store
-                        .finish_attempt(head.seq, attempt, "failed", Some(detail))
+                        .finish_attempt(head.seq, attempt, AttemptOutcome::Failed(detail.into()))
                         .await?;
                     channel.message_notify().notify_one();
                 }
@@ -444,15 +444,12 @@ pub(crate) async fn run<C: Channel>(channel: C, store: Store, boot: String, rech
             };
             let id = format!("m_{}", head.seq);
             let envelope = head.envelope();
-            let outcome = ticket.submit(&id, &envelope).await;
-            let (outcome, detail) = match &outcome {
-                DeliveryOutcome::Submitted => ("submitted", None),
-                DeliveryOutcome::Unsubmitted(reason) => ("unsubmitted", Some(reason.as_str())),
-                DeliveryOutcome::Failed(reason) => ("failed", Some(reason.as_str())),
+            let outcome = match ticket.submit(&id, &envelope).await {
+                DeliveryOutcome::Submitted => AttemptOutcome::Submitted,
+                DeliveryOutcome::Unsubmitted(reason) => AttemptOutcome::Unsubmitted(reason),
+                DeliveryOutcome::Failed(reason) => AttemptOutcome::Failed(reason),
             };
-            store
-                .finish_attempt(head.seq, attempt, outcome, detail)
-                .await?;
+            store.finish_attempt(head.seq, attempt, outcome).await?;
             channel.message_notify().notify_one();
             Ok(true)
         }
