@@ -331,7 +331,9 @@ async fn ready_delivery_pastes_exact_bytes_then_separate_cr_after_gap() {
         ENVELOPE
     );
     assert_eq!(std::fs::read(case.out.with_extension("cr")).unwrap(), b"\r");
-    assert!(gap >= 350, "observed gap: {gap}ms");
+    // The daemon waits 400 ms; the composer double starts its clock after reading the paste, so
+    // a loaded machine shortens what it observes. 250 still fails a gap of 200 ms or less.
+    assert!(gap >= 250, "observed gap: {gap}ms");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

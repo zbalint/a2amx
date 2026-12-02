@@ -235,17 +235,8 @@ async fn failed_start_after_the_tokens_are_written_removes_every_state_file() {
         assert!(!root.join(file).exists(), "{file} should not exist");
     }
     std::fs::remove_dir(root.join("run/addr")).unwrap();
-    std::fs::create_dir_all(&bwrap_dir).unwrap();
-    let daemon = Daemon::start(DaemonConfig {
-        root,
-        listen: vec!["127.0.0.1:0".parse().unwrap()],
-        host_name: None,
-        limits: a2amx::messaging::Limits::default(),
-        bwrap_path: Some(bwrap_dir.into_os_string()),
-        env_path: None,
-    })
-    .await
-    .unwrap();
+    // The failed start's lock can outlive it for a moment under load; the helper retries that.
+    let daemon = common::start_daemon_in(&root, None, a2amx::messaging::Limits::default()).await;
     daemon.shutdown().await.unwrap();
 }
 

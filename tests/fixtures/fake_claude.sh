@@ -12,8 +12,10 @@ printf '%s\n%s\n' "$A2AMX_TOKEN" "$A2AMX_ADDR" > "$OUT.creds.tmp"
 mv "$OUT.creds.tmp" "$OUT.creds"
 stty raw -echo
 dd bs=1 count="$PASTE_LEN" of="$OUT.paste.tmp" 2>/dev/null
-mv "$OUT.paste.tmp" "$OUT.paste"
+# Take the clock before anything else forks: the daemon's gap starts when it sends the paste, so
+# every millisecond spent here under load is subtracted from the gap this script can observe.
 t1=$(date +%s%N)
+mv "$OUT.paste.tmp" "$OUT.paste"
 if [ "$MODE" = dialog_after_paste ]; then
   printf '\033[2J\033[H Enter to confirm · Esc to cancel'
 fi
