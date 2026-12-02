@@ -1,7 +1,7 @@
 //! Relay an OMP extension's JSON lines to the daemon bridge and MCP server.
 
 use std::io::{self, Write};
-use std::net::SocketAddr;
+use std::ops::ControlFlow;
 use std::thread;
 
 use anyhow::{Result, anyhow, bail};
@@ -39,7 +39,7 @@ pub async fn run() -> Result<()> {
 
     // shortcut: the bridge does not reconnect by itself; add a bounded reconnect
     // with state replay only if respawning proves too slow.
-    relay(link, address, token, Output::spawn()?).await
+    relay(link, mcp::McpServer::new(address, token), Output::spawn()?).await
 }
 
 fn attach_refusal(error: &anyhow::Error) -> Option<&'static str> {
@@ -54,72 +54,21 @@ fn attach_refusal(error: &anyhow::Error) -> Option<&'static str> {
     None
 }
 
-async fn relay(
-    mut link: BridgeLink,
-    address: SocketAddr,
-    token: String,
-    mut output: Output,
-) -> Result<()> {
+async fn relay(mut link: BridgeLink, server: mcp::McpServer, mut output: Output) -> Result<()> {
     let output_tx = output.sender()?;
     let error_tx = output.error_sender()?;
     let (requests_tx, requests_rx) = mpsc::unbounded_channel();
-    let mcp_task = spawn_mcp_task(address, token, requests_rx, output_tx.clone(), error_tx);
+    let mcp_task = spawn_mcp_task(server, requests_rx, output_tx.clone(), error_tx);
     let mut lines = mcp::spawn_stdin_reader();
 
     let relay_result: Result<()> = loop {
-        tokio::select! {
-            event = lines.recv() => {
-                match event {
-                    Some(StdioEvent::Line(line)) => {
-                        let input = match parse_extension_line(&line) {
-                            Ok(input) => input,
-                            Err(error) => break Err(error),
-                        };
-                        match input {
-                            ExtensionInput::Bridge(frame) => {
-                                if let Err(error) = link.send(frame).await {
-                                    break Err(error);
-                                }
-                            }
-                            ExtensionInput::Mcp(request) => {
-                                if requests_tx.send(request).is_err() {
-                                    break Err(anyhow!("MCP task stopped"));
-                                }
-                            }
-                        }
-                    }
-                    Some(StdioEvent::Oversized) => {
-                        break Err(anyhow!(
-                            "bridge input line exceeds {MAX_FRAME_LEN} bytes"
-                        ));
-                    }
-                    Some(StdioEvent::Eof) | None => break Ok(()),
-                    Some(StdioEvent::Error(message)) => {
-                        break Err(anyhow!("reading bridge stdin: {message}"));
-                    }
-                }
-            }
-            error = output.errors.recv() => {
-                match error {
-                    Some(error) => break Err(anyhow!("bridge worker: {error}")),
-                    None => break Err(anyhow!("bridge worker stopped")),
-                }
-            }
-            frame = link.recv() => {
-                match frame {
-                    Ok(Some(frame)) => {
-                        let refused = matches!(&frame, BridgeDown::Refused { .. });
-                        if let Err(error) = send_json_to(&output_tx, &frame) {
-                            break Err(error);
-                        }
-                        if refused {
-                            break Ok(());
-                        }
-                    }
-                    Ok(None) => break Err(anyhow!("daemon bridge connection closed")),
-                    Err(error) => break Err(error),
-                }
-            }
+        let step = tokio::select! {
+            event = lines.recv() => stdin_event(event, &mut link, &requests_tx).await,
+            error = output.errors.recv() => ControlFlow::Break(Err(worker_failure(error))),
+            frame = link.recv() => daemon_frame(frame, &output_tx),
+        };
+        if let ControlFlow::Break(outcome) = step {
+            break outcome;
         }
     };
 
@@ -128,43 +77,105 @@ async fn relay(
     let _ = mcp_task.await;
     drop(output_tx);
 
-    let finish_result = output.finish().await;
-    match relay_result {
-        Err(error) => Err(error),
-        Ok(()) => finish_result,
+    // The writer is finished on every path; an error from the loop wins over its result.
+    relay_result.and(output.finish().await)
+}
+
+async fn stdin_event(
+    event: Option<StdioEvent>,
+    link: &mut BridgeLink,
+    requests: &mpsc::UnboundedSender<Vec<u8>>,
+) -> ControlFlow<Result<()>> {
+    let line = match event {
+        Some(StdioEvent::Line(line)) => line,
+        Some(StdioEvent::Oversized) => {
+            return ControlFlow::Break(Err(anyhow!(
+                "bridge input line exceeds {MAX_FRAME_LEN} bytes"
+            )));
+        }
+        Some(StdioEvent::Eof) | None => return ControlFlow::Break(Ok(())),
+        Some(StdioEvent::Error(message)) => {
+            return ControlFlow::Break(Err(anyhow!("reading bridge stdin: {message}")));
+        }
+    };
+    let input = match parse_extension_line(&line) {
+        Ok(input) => input,
+        Err(error) => return ControlFlow::Break(Err(error)),
+    };
+    match input {
+        ExtensionInput::Bridge(frame) => {
+            if let Err(error) = link.send(frame).await {
+                return ControlFlow::Break(Err(error));
+            }
+        }
+        ExtensionInput::Mcp(request) => {
+            if requests.send(request).is_err() {
+                return ControlFlow::Break(Err(anyhow!("MCP task stopped")));
+            }
+        }
+    }
+    ControlFlow::Continue(())
+}
+
+fn worker_failure(error: Option<String>) -> anyhow::Error {
+    match error {
+        Some(error) => anyhow!("bridge worker: {error}"),
+        None => anyhow!("bridge worker stopped"),
+    }
+}
+
+fn daemon_frame(
+    frame: Result<Option<BridgeDown>>,
+    output: &mpsc::UnboundedSender<WriterMessage>,
+) -> ControlFlow<Result<()>> {
+    match frame {
+        Ok(Some(frame)) => {
+            let refused = matches!(&frame, BridgeDown::Refused { .. });
+            if let Err(error) = send_json_to(output, &frame) {
+                return ControlFlow::Break(Err(error));
+            }
+            if refused {
+                return ControlFlow::Break(Ok(()));
+            }
+            ControlFlow::Continue(())
+        }
+        Ok(None) => ControlFlow::Break(Err(anyhow!("daemon bridge connection closed"))),
+        Err(error) => ControlFlow::Break(Err(error)),
     }
 }
 
 fn spawn_mcp_task(
-    address: SocketAddr,
-    token: String,
+    mut server: mcp::McpServer,
     mut requests: mpsc::UnboundedReceiver<Vec<u8>>,
     output: mpsc::UnboundedSender<WriterMessage>,
     errors: mpsc::UnboundedSender<String>,
 ) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
-        let mut server = mcp::McpServer::new(address, token);
         while let Some(request) = requests.recv().await {
             let Some(response) = server.handle_line(&request).await else {
                 continue;
             };
-            let value = json!({"type": "mcp", "response": response});
-            let bytes = match serde_json::to_vec(&value) {
+            let bytes = match mcp_line(&response) {
                 Ok(bytes) => bytes,
-                Err(_) => {
-                    let _ = errors.send("cannot serialize MCP response".to_owned());
+                Err(reason) => {
+                    let _ = errors.send(reason.to_owned());
                     return;
                 }
             };
-            if bytes.len() > MAX_FRAME_LEN {
-                let _ = errors.send("MCP response exceeds maximum length".to_owned());
-                return;
-            }
             if output.send(WriterMessage::Line(bytes)).is_err() {
                 return;
             }
         }
     })
+}
+
+fn mcp_line(response: &Value) -> Result<Vec<u8>, &'static str> {
+    let value = json!({"type": "mcp", "response": response});
+    let bytes = serde_json::to_vec(&value).map_err(|_| "cannot serialize MCP response")?;
+    if bytes.len() > MAX_FRAME_LEN {
+        return Err("MCP response exceeds maximum length");
+    }
+    Ok(bytes)
 }
 
 enum ExtensionInput {

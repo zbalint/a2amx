@@ -1,12 +1,13 @@
 #![allow(clippy::expect_used, clippy::unwrap_used)]
 
+#[path = "../common/mod.rs"]
 mod common;
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::SocketAddr;
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::mpsc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use a2amx::client::{BridgeLink, Client};
 use a2amx::daemon::Daemon;
@@ -187,17 +188,25 @@ struct BridgeProcess {
     lines: mpsc::Receiver<Value>,
 }
 
+fn bridge_command(addr: SocketAddr, token: &str) -> Command {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_a2amx"));
+    command
+        .arg("omp-bridge")
+        .env("A2AMX_ADDR", addr.to_string())
+        .env("A2AMX_TOKEN", token)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    command
+}
+
 impl BridgeProcess {
     fn spawn(case: &Case) -> Self {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_a2amx"))
-            .arg("omp-bridge")
-            .env("A2AMX_ADDR", case.addr.to_string())
-            .env("A2AMX_TOKEN", &case.recipient_token)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap();
+        Self::spawn_as(case, &case.recipient_token)
+    }
+
+    fn spawn_as(case: &Case, token: &str) -> Self {
+        let mut child = bridge_command(case.addr, token).spawn().unwrap();
         let stdin = child.stdin.take();
         let stdout = child.stdout.take().unwrap();
         let (sender, lines) = mpsc::channel();
@@ -268,7 +277,17 @@ impl BridgeProcess {
 
 impl Drop for BridgeProcess {
     fn drop(&mut self) {
-        let _ = self.child.kill();
+        // End of input lets `a2amx omp-bridge` exit through main, so an instrumented build writes
+        // its coverage profile; a killed child writes none and its code would count as uncovered.
+        drop(self.stdin.take());
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while matches!(self.child.try_wait(), Ok(None)) {
+            if Instant::now() >= deadline {
+                let _ = self.child.kill();
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
         let _ = self.child.wait();
     }
 }
@@ -924,3 +943,5 @@ fn bridge_frames_serialize_to_the_documented_json() {
         assert_eq!(serde_json::from_str::<BridgeDown>(text).unwrap(), frame);
     }
 }
+
+mod relay_errors;

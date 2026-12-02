@@ -86,4 +86,26 @@ All run on the final tree by the architect, with no warning:
 
 ## 7. Amendments
 
-None yet.
+1. (Architect review of the developer's REPORT m_10554: mutant M11, `daemon_frame` continuing on `Ok(None)`, survived and was recorded as a gap row; the existing daemon-loss test sees a socket error, not a clean end of stream.) An eighth pin in `tests/bridge/relay_errors.rs`, `a_clean_close_of_the_daemon_link_ends_the_bridge_with_an_error`: a scripted TCP daemon completes the bridge handshake (Hello, `BridgeAttach`, `Attached`) and drops the stream; the bridge must exit non-zero within two seconds with `daemon bridge connection closed` on stderr. It needs no `Case`, so the builder is `bridge_command(addr: SocketAddr, token: &str)`; the third paragraph of section 3 named `(case: &Case, token: &str)`, and this amendment replaces that signature. The bridge link carries the ack and deliver frames, so the gap is closed with a pin, not a row in `docs/verification-debt.md`; no row is added for 3ir.
+
+## Review record
+
+Models: architect Claude Sonnet 5.5; consultant Claude (harness `claude`, model not confirmed this session); developer (senior) Gemini 4 Hydrogen Medium for planning, working and advisor; tester opencode-go/deepseek-v4.1-flash (advisor not exposed). BLOCKED/amend cycles: 0 BLOCKED; 1 amendment (the M11 pin, from the architect's review of the developer's report).
+
+| Found at | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| draft review | consultant | after `git mv`, `mod common;` resolves to `tests/bridge/common.rs` and does not compile (the draft allowed only the `Drop` and the `mod` line to change) | the spec names the `#[path = "../common/mod.rs"]` line (blocker, applied before the lock) |
+| draft review | consultant | `use std::net::SocketAddr` is unused after the change and `clippy -D warnings` fails under a 'no other item changes' scope; the probe had silently dropped it | the spec says to remove the import |
+| draft review | consultant | `BridgeProcess::spawn` could not build the closed-stdout and non-OMP pins (stdout owned by a reader thread; token hard-coded) | one `bridge_command` builder with three callers |
+| draft review | consultant | the closed-stdout pin text was loose (`bridge worker` also matches the `stopped` mutant; `writing stdout` cannot appear once `and` masks it) and sent a state frame that races the loop | assertion `bridge worker: ` with the colon; hello only |
+| draft review | consultant | the mutation plan named mutants no pin kills (the response limit, serialisation text, and four unobservable ones) | pre-classified in the spec; a response-limit pin added |
+| draft review | consultant | the second-bridge pin text said the bridge 'answers the hello' (it never reads stdin on that path); two spec anchors were wrong (the `Drop` line, the `refused` line numbers) | wording and anchors fixed |
+| implementation | developer | mutant M11 (`Ok(None) => Continue`) survived; recorded as a gap row | architect: a gap on the ack/deliver link is closed with a pin; amendment 1 adds the eighth pin, row removed |
+| tester pass | tester | no behaviour change found (string-literal multiset identical to HEAD); two literal deviations from the spec text: `bridge_command` takes the address (forced by the scripted-daemon pin) and the second-bridge pin binds `case.attach()` (the spec said `case.ready()`) | recorded; the first replaced by amendment 1, the second harmless |
+| design read | consultant | the eighth pin and the builder signature were not in the locked spec | amendment 1 and this row |
+| design read | consultant | `relay_result.and(...)` lacked a why-comment (the skipped-await mutant is unobservable, so nothing stops a 'simplification'); the closed-stdout pin's late `drop(stdin)` looked accidental; the clean-close pin used a tokio runtime and a sleeping poll for no reason | two comments added; the pin is a plain `#[test]` |
+| design read | consultant | `read_daemon_request`, `write_daemon_response` and `wait_child_exit` copy helpers in `tests/mcp` (two crates, both already include `tests/common`) | recorded, not fixed: a small follow-up test spec moves a scripted-daemon frame helper and a bounded exit poll into `tests/common` |
+
+Recorded, not fixed: the duplicated helpers above; the bridge crate now has four exit-wait shapes (`BridgeProcess::exit`, `wait_for_exit`, `wait_child_exit`, the `Drop` poll); `tests/bridge/main.rs` is 947 lines (the next pin goes in a themed module). Debt: no rows (the tester confirmed the survivors M2, M3, M10, M13, M14, M16 and the writer `Flush` mutants E5 and E6 as unobservable or equivalent).
+
+Change tags: moving the server into `spawn_mcp_task`, the three `ControlFlow` steps, `worker_failure`, `mcp_line`, `relay_result.and`, the test move, the builder, the `Drop` and the eight pins: engineering (the consultant confirmed). No cs-driven change. `src/bridge.rs` cs 8.57 to 10.00 (five findings gone); whole tree 792 to 787 warn lines.
