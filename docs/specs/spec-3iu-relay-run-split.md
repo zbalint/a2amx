@@ -43,6 +43,17 @@ No seam (to `docs/verification-debt.md` by the architect): the ten-minute pairin
 
 Mutation plan (tester, scratch snapshot, every mutant under a timeout): `stored_author` returns an empty id, the error text changed, accepts a missing pairing; `initial_sync` skips `mark_broken`, skips the sync; `serve` drops `Delay` on one interval (the swap of the idle and sync arms is unobservable at test intervals, as with any select!-arm order; classified ahead), ignores the stop arm, drops the watch-error bail; `sync_tick` or `idle_tick` skip `reconnect_if_due`, run while paused, run while broken, drop `mark_broken`; `is_serving` uses `||`; `await_code` matches untrimmed text, accepts any channel, the timeout shortened or removed, returns the event's text or channel instead of its author; `pair` skips the invalid-author check, skips the old-record warning. The tester also asks what the spec does not say (a stop signal that is already ready at startup, a pairing run whose control channel receives other chatter first). Each surviving mutant named and classified; a gap on the delivery path is closed by a named test, by amendment.
 
+### Amendment 1 (after the tester pass)
+
+The tester's mutants M19, M12, M16, M9 and M13 survived the five pins; none is pre-classified. Closed by pins (the developer writes them, the tester confirms the kills; the control-channel guard is security-relevant, the tick failure paths are the delivery path):
+
+- `pairing_rejects_the_code_from_another_channel`: the pairing code posted in a channel other than the control channel is ignored; pairing completes only when it is posted in the control channel (kills M19).
+- `a_failed_tick_marks_the_relay_broken_without_inbound_traffic` (one test for the sync tick and one for the idle tick if the seams differ): with no inbound message, a daemon failure during a tick marks the relay broken and the next due tick reconnects and resumes (kills M12 and M16; the developer chooses the seam: stop the daemon, wait one tick, restart it, then observe the resumed sync or pump).
+- A test with different `sync` and `idle` intervals (the gateway config keys are read in `src/config.rs`; if one interval cannot be set apart from the other the developer reports it) in which only one tick can reconnect, to kill M9 and M13. If the config cannot separate them, M9 and M13 are classified unobservable at the shipped intervals and the architect records that.
+- Bounded failure (tester F6): `unpaired_relay_refuses_without_pairing_record` and `a_fatal_discord_close_ends_the_run` await `run` through `settled` or a `tokio::time::timeout` so a regression fails in seconds instead of hanging; the second must not busy-loop a current-thread runtime.
+
+Survivors left, classified: `initial_sync` skipping `sync` (M5) is unobservable (the first interval tick is immediate and the loop syncs at once); a dropped `Delay` on the sync interval (M6) and the removed ten-minute timeout (M21) have no seam; the idle and sync arm swap (M26) is unobservable.
+
 ## 4. Acceptance
 
 - `cargo test`, `cargo clippy --all-targets -- -D warnings`, `cargo fmt --check` pass (as in `AGENTS.md`); the relay tests are `cargo test --test relay`.
