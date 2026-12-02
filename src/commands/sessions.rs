@@ -216,13 +216,7 @@ pub(super) async fn run_explain(home: PathBuf, reference: String) -> anyhow::Res
                 }
                 Path::new(path).exists()
             };
-            crate::grant::denial_help(
-                &confine,
-                cwd.as_deref(),
-                &default_hides,
-                crate::grant::all(),
-                &exists,
-            )
+            crate::grant::denial_help(&confine, cwd.as_deref(), &default_hides, &exists)
         })
         .await?;
         output.push_str(&help);

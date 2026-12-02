@@ -73,4 +73,24 @@ The `GRANTS` table and detection logic; `lookup` and the edit-distance helpers; 
 
 ## 7. Amendments
 
-None yet.
+1. (Tester REPORT m_10581: two gap-class survivors.) M04: removing the default-side `trim` in `present_default_hides` survived, because the existing pins trim only the unhide entry. M34: removing `if !names.is_empty()` in `parse_accepted` survived, because only `render_accepted` pinned empty sets. Two more pins are added to `tests/grant_help.rs` (both contract tests, green on the base): `denial_help_default_with_surrounding_spaces_is_removed_by_a_trimmed_unhide` and `parse_accepted_leaves_out_a_project_with_no_known_grant`. The architect wrote them (tiny change, test only); the tester confirms by re-running M04 and M34 against them. Section 3's list gains no other mutant.
+
+## Review record
+
+Models: architect Claude Sonnet 5.5; consultant Claude (harness `claude`, model not confirmed this session); developer (senior) Gemini 4 Hydrogen Medium; tester opencode-go/deepseek-v4.1-flash (advisor not exposed). BLOCKED/amend cycles: 0 BLOCKED; 1 amendment (two pins from the tester pass).
+
+| Found at | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| draft review | consultant | the 'string-literal multiset identical' acceptance check fails once the three identical `projects table` literals merge | reworded to the set of distinct literals |
+| draft review | consultant | the claims table said `parse_accepted` errors were pinned; the tests check `is_err()` only and omit three shape cases; several branches had no pin (`none`, `auto`, `session only`, hide order, trims, trailing slash) | claim C2 corrected; eight characterization pins written first in `tests/grant_help.rs` |
+| draft review | consultant | the `no_default_hides` guard in `uncovered_default_hint` is redundant; dedup and path-order mutants become equivalent once `rows` is dropped; the acceptance grep for four arguments cannot pass (multi-line calls, the definition matches) | guard and parameter dropped; mutants pre-classified; acceptance replaced by compile plus a grep of the old argument |
+| draft review | architect | the probe scored 10.00 only while the redundant guard kept an `info` parameter; without it String Heavy Function Arguments returns (9.68) | accepted as the residual; the developer must not add a parameter to clear it |
+| tester pass | tester | M04: the default-side `trim` in `present_default_hides` is unpinned | amendment 1: pin `denial_help_default_with_surrounding_spaces_is_removed_by_a_trimmed_unhide` (architect-written, tester-confirmed killed) |
+| tester pass | tester | M34: `parse_accepted` inserts a project with an empty set; only `render_accepted` pinned empty sets | amendment 1: pin `parse_accepted_leaves_out_a_project_with_no_known_grant` |
+| design read | consultant | `.filter(|_| root.len() == 1)` in `parse_accepted` reads clever: a predicate that ignores its argument hides an unrelated condition | rewritten as a `let (1, Some(projects)) = (..) else { bail! }` (cs-driven as drafted, engineering as rewritten) |
+| design read | consultant | the `present_default_hides` doc comment omitted the subtle both-sides trim | comment extended |
+| design read | consultant | `docs/cs-false-positive-candidates.md` row 5b stale | updated in this commit |
+
+Architect misses: the draft pin list covered the entry-side trim but not the default-side trim, and the empty-set insert (the 3ir lesson, listing every guard, applied only partly); the probe's 10.00 depended on the redundant guard and was not re-measured after I dropped it until after the lock. Recorded, not fixed: the `uncovered_default_hint` and `grant_hints` closure shape (consultant F3, nit); `present_paths` dedup and order are equivalent only while the GRANTS table has no row with both unhides and sockets or a repeated path (no seam after dropping `rows`). Debt rows: none. Pre-existing flake seen once in a full run (not this spec): `tests/daemon/daemon_lifecycle.rs` `failed_start_after_the_tokens_are_written_removes_every_state_file` (isolated 5/5 pass; the documented flock race), not investigated.
+
+Change tags: dropping `rows`, the seven helpers, `known_grant_names`, the pins: engineering (the consultant concurs); the `let (1, Some(..))` rewrite: engineering; `present_paths`: engineering (consultant: a concept of its own, not only a Bumpy Road fix). No remaining cs-driven change. `src/grant.rs` cs 7.81 to 9.68 (six findings gone); whole tree 787 to 781.

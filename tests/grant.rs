@@ -30,13 +30,9 @@ fn denial_help_renders_a_typical_confined_session() {
         "~/.config/gh".to_owned(),
         "/run/docker.sock".to_owned(),
     ]);
-    let rendered = grant::denial_help(
-        &info,
-        Some("~/project"),
-        &default_hides,
-        grant::all(),
-        &|path| present.contains(path),
-    );
+    let rendered = grant::denial_help(&info, Some("~/project"), &default_hides, &|path| {
+        present.contains(path)
+    });
     assert_eq!(
         rendered,
         concat!(
@@ -78,17 +74,13 @@ fn denial_help_respects_custom_hides_and_grants() {
         "~/.config/gh".to_owned(),
         "/run/docker.sock".to_owned(),
     ]);
-    let rendered = grant::denial_help(&info, None, &default_hides, grant::all(), &|path| {
-        present.contains(path)
-    });
+    let rendered = grant::denial_help(&info, None, &default_hides, &|path| present.contains(path));
     assert!(rendered.contains("hidden: nothing from the default set is present\n"));
     assert!(!rendered.contains("--confine-unhide"));
 
     info.no_default_hides = false;
     info.unhide = vec!["~/.ssh".into()];
-    let rendered = grant::denial_help(&info, None, &default_hides, grant::all(), &|path| {
-        present.contains(path)
-    });
+    let rendered = grant::denial_help(&info, None, &default_hides, &|path| present.contains(path));
     let hidden = rendered
         .lines()
         .find(|line| line.starts_with("hidden (present"))
@@ -100,9 +92,7 @@ fn denial_help_respects_custom_hides_and_grants() {
     assert!(rendered.contains("this session also unhides: ~/.ssh\n"));
 
     info.grants.push("ssh".into());
-    let rendered = grant::denial_help(&info, None, &default_hides, grant::all(), &|path| {
-        present.contains(path)
-    });
+    let rendered = grant::denial_help(&info, None, &default_hides, &|path| present.contains(path));
     assert!(!rendered.contains("grant ssh (team or session)"));
 
     let docker_default = vec!["~/.docker".to_owned()];
@@ -118,7 +108,6 @@ fn denial_help_respects_custom_hides_and_grants() {
         },
         None,
         &docker_default,
-        grant::all(),
         &|path| path == "~/.docker" || path == "/run/docker.sock",
     );
     assert!(docker_rendered.contains("~/.docker  --confine-unhide PATH (no grant opens it)\n"));
