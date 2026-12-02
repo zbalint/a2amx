@@ -179,7 +179,17 @@ impl McpProcess {
 
 impl Drop for McpProcess {
     fn drop(&mut self) {
-        let _ = self.child.kill();
+        // End of input lets `a2amx mcp` exit through main, so an instrumented build writes its
+        // coverage profile; a killed child writes none and its code would count as uncovered.
+        drop(self.stdin.take());
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while matches!(self.child.try_wait(), Ok(None)) {
+            if Instant::now() >= deadline {
+                let _ = self.child.kill();
+                break;
+            }
+            thread::sleep(Duration::from_millis(10));
+        }
         let _ = self.child.wait();
     }
 }
