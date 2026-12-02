@@ -42,6 +42,12 @@ Not pinnable (no seam; named in the review record and added to `docs/verificatio
 
 Mutation plan (tester, scratch snapshot, every mutant under a timeout because two of them hang): `request_shutdown` returns `Ok(())` after taking the sender without sending (kill: pin 3); `request_shutdown` returns before taking the sender (hangs: pin 2 or any close by timeout); `join_thread` skips the join (unobservable or pin 4 by race); the shutdown error swallowed when the join succeeds (pin 5, else no seam); the combined error drops the join context (no seam); `close` runs the join before the shutdown (deadlock, killed by timeout); `join_thread` returns an error for a missing handle (pin 1). Each surviving mutant named and classified.
 
+### Amendment 1 (after the tester pass and the design read)
+
+The tester showed the combined-error text is pinnable: an in-crate test can kill the store thread through the private `Store::run` (a closure that panics) and then `close`. Section 3's "Not pinnable" list is corrected: only the send-failure, dropped-reply-without-panic and failed-blocking-join branches have no seam; the shutdown text that appears when the thread died races between `store thread has exited` and `store thread exited while closing`, so the pin asserts only the join context. Pin 6, `close_after_the_store_thread_panicked_reports_the_join_failure`, added by the architect (test-only, tiny-change exception; the tester confirms its kill of mutant M5). In section 2, "kept as the primary error" means the shutdown error is the root cause and the join failure its context (`{:#}` shows both). `close` carries a one-line comment for the join-after-failed-shutdown decision.
+
+Pins 7 and 8 (amendment 1, architect-written, test-only): `finishing_an_attempt_that_does_not_exist_is_an_error` (`unknown attempt {n}`) and `finishing_an_attempt_whose_message_row_is_gone_is_an_error` (`unknown message sequence {seq}`; foreign keys switched off through `run` to delete the message row alone). They close the two `finish_attempt` rows of `docs/verification-debt.md`, which the tester showed were gaps (the in-crate module is the seam), not no-seam; both rows are removed in the accept commit.
+
 ## 4. Acceptance
 
 - `cargo test`, `cargo clippy --all-targets -- -D warnings`, `cargo fmt --check` pass.
@@ -63,3 +69,21 @@ Mutation plan (tester, scratch snapshot, every mutant under a timeout because tw
 ## 6. Out of scope
 
 The wrappers and `EXISTS` twins; `Store::open` and its thread loop; any change of the error texts.
+
+## Review record
+
+Models: architect Claude Sonnet 5.5; consultant Claude Opus 5.5 (design read; pre-lock review model not confirmed); developer (senior) Gemini 4 Hydrogen Medium; tester opencode-go/deepseek-v4.1-flash (advisor not exposed). BLOCKED/amend cycles: 0 BLOCKED; 1 amendment (pin 6 and corrected no-seam list).
+
+| Found at | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| draft review | consultant | pin 3 (reopen the database after close) does not pin the join: WAL mode takes no exclusive lock, so a reopen succeeds with the old thread alive | replaced by the file-mode pin (kills a shutdown that sends nothing) and the no-WAL-file pin (kills a skipped join, 0 of 20 runs passed); reopen dropped |
+| draft review | consultant | the mutation plan listed mutants no pin could kill without naming them no-seam; two mutants hang rather than fail; "request_shutdown returns without sending" is not killed by pin 3 | plan rewritten with kills named, a timeout required, optional sibling-directory pin 5 added |
+| draft review | consultant | claim C1 said two production callers (one, plus nine test calls); the indirect pin of "operation after close" in delivery tests was unnamed; the doubled `joining store thread:` prefix was unstated | C1 and section 3 corrected, the doubled text stated as accepted |
+| tester pass | tester | the spec said the combined error text and the `store thread panicked` branch have no seam; a test can kill the thread through the private `Store::run` | amendment 1: pin 6 `close_after_the_store_thread_panicked_reports_the_join_failure` (architect-written, test-only; tester confirmed M5 killed 10 of 10) |
+| design read | consultant | the spec was false after pin 6 (no-seam list); `close` carried no why-comment for joining after a failed shutdown; pin 6 discarded `run`'s result | spec amended, comment added above the match, `run` result asserted Err |
+| tester pass | tester | debt rows for `finish_attempt` `unknown attempt` and `unknown message sequence` were classed no-seam; the new in-crate module is the seam, so they were gaps on a message-delivery path | pins 7 and 8 added (architect-written; tester confirms kills of mutants 12a and 12b); rows removed |
+| design read | consultant | the word "primary" for the shutdown error was imprecise (`{}` shows only the join text) | amendment says root cause with the join failure as context |
+
+Architect misses: the draft listed the store-thread-death branches as no seam without probing `Store::run` (the 3ir lesson, checking for a seam before claiming none, missed again); the draft pin 3 relied on reopen semantics I did not probe (WAL mode). Surviving mutants: none among the planned eight (M1, M3, M4, M5, M7, M8 killed; M2 and M6 hang and are killed by timeout). Still no seam: the send-failure branch and dropped reply without a panic, and a failed `spawn_blocking` (the doubled prefix path), which can only be reached by cancelling the runtime. Debt rows for the two `finish_attempt` bails are closed by pins 7 and 8 in this commit. Consultant addendum, not this spec: a panic inside a store job kills the store thread for good (no `catch_unwind` in the job loop; later operations fail with `store thread has exited`), which may be intended and is not written down; recorded for the owner. The six remaining Code Duplication warns in `src/store.rs` are candidate rows 1 and 2 of `docs/cs-false-positive-candidates.md`, unchanged.
+
+Change tags: the `close` split and the two helpers: engineering (the consultant concurs: two real steps, the old body merged their results by hand); the six pins: engineering. No cs-driven change. `src/store.rs` cs 8.95 to 9.09 (Bumpy Road gone); whole tree 781 to 780 (to be confirmed below).

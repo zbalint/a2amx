@@ -154,40 +154,41 @@ impl Store {
     }
 
     pub(crate) async fn close(&self) -> Result<()> {
-        let sender = { lock(&self.inner.sender).take() };
-        let shutdown_result = match sender {
-            Some(sender) => {
-                let (reply_sender, reply_receiver) = oneshot::channel();
-                match sender.send(Job::Shutdown(reply_sender)) {
-                    Ok(()) => reply_receiver
-                        .await
-                        .map_err(|_| anyhow!("store thread exited while closing"))
-                        .and_then(|result| result),
-                    Err(_) => Err(anyhow!("store thread has exited")),
-                }
+        let shutdown = self.request_shutdown().await;
+        // Join even when the shutdown failed, so the thread is never leaked and a join failure is
+        // not lost; the shutdown error stays the root cause with the join failure as its context.
+        let join = self.join_thread().await;
+        match (shutdown, join) {
+            (Err(shutdown_error), Err(join_error)) => {
+                Err(shutdown_error.context(format!("joining store thread: {join_error}")))
             }
-            None => Ok(()),
-        };
-
-        let thread = { lock(&self.inner.thread).take() };
-        let join_result = if let Some(thread) = thread {
-            tokio::task::spawn_blocking(move || {
-                thread.join().map_err(|_| anyhow!("store thread panicked"))
-            })
-            .await
-            .map_err(|error| anyhow!("joining store thread: {error}"))?
-        } else {
-            Ok(())
-        };
-        if let Err(error) = shutdown_result {
-            return match join_result {
-                Ok(()) => Err(error),
-                Err(join_error) => {
-                    Err(error.context(format!("joining store thread: {join_error}")))
-                }
-            };
+            (Err(shutdown_error), Ok(())) => Err(shutdown_error),
+            (Ok(()), join_result) => join_result,
         }
-        join_result
+    }
+
+    async fn request_shutdown(&self) -> Result<()> {
+        let Some(sender) = lock(&self.inner.sender).take() else {
+            return Ok(());
+        };
+        let (reply_sender, reply_receiver) = oneshot::channel();
+        sender
+            .send(Job::Shutdown(reply_sender))
+            .map_err(|_| anyhow!("store thread has exited"))?;
+        reply_receiver
+            .await
+            .map_err(|_| anyhow!("store thread exited while closing"))?
+    }
+
+    async fn join_thread(&self) -> Result<()> {
+        let Some(thread) = lock(&self.inner.thread).take() else {
+            return Ok(());
+        };
+        tokio::task::spawn_blocking(move || {
+            thread.join().map_err(|_| anyhow!("store thread panicked"))
+        })
+        .await
+        .map_err(|error| anyhow!("joining store thread: {error}"))?
     }
 
     async fn run<T, F>(&self, operation: F) -> Result<T>
@@ -930,3 +931,6 @@ pub(crate) fn now() -> u64 {
 use std::os::unix::fs::OpenOptionsExt;
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
+
+#[cfg(test)]
+mod tests;
