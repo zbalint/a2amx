@@ -8,16 +8,17 @@ use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 use std::sync::mpsc::{self, TryRecvError};
 use std::thread::{self, JoinHandle};
+use std::time::{Duration, Instant};
 
 use a2amx::client::Client;
 use a2amx::harness::{Deliver, Harness};
-use a2amx::wire::{MAX_FRAME_LEN, MessageInfo, Request, Response, encode_frame};
+use a2amx::wire::{BridgeUp, MAX_FRAME_LEN, MessageInfo, Request, Response, encode_frame};
 use serde_json::{Value, json};
 
 struct McpProcess {
     child: Child,
     stdin: Option<ChildStdin>,
-    stdout: BufReader<ChildStdout>,
+    stdout: Option<BufReader<ChildStdout>>,
 }
 
 fn spawn_scripted_server<F>(script: F) -> (SocketAddr, JoinHandle<()>)
@@ -47,11 +48,15 @@ fn read_request(stream: &mut TcpStream) -> Request {
     serde_json::from_slice(&read_frame(stream)).expect("decode daemon request")
 }
 
-fn write_response(stream: &mut TcpStream, response: &Response) {
-    let payload = serde_json::to_vec(response).expect("encode daemon response");
-    let frame = encode_frame(&payload).expect("frame daemon response");
+fn write_raw_frame(stream: &mut TcpStream, payload: &[u8]) {
+    let frame = encode_frame(payload).expect("frame daemon response");
     stream.write_all(&frame).expect("write daemon response");
     stream.flush().expect("flush daemon response");
+}
+
+fn write_response(stream: &mut TcpStream, response: &Response) {
+    let payload = serde_json::to_vec(response).expect("encode daemon response");
+    write_raw_frame(stream, &payload);
 }
 
 fn expect_hello(stream: &mut TcpStream) {
@@ -60,12 +65,51 @@ fn expect_hello(stream: &mut TcpStream) {
     write_response(stream, &Response::Ok);
 }
 
+fn expect_bridge_hello(stream: &mut TcpStream) -> BridgeUp {
+    expect_hello(stream);
+    let attach = read_request(stream);
+    assert!(matches!(attach, Request::BridgeAttach));
+    write_response(stream, &Response::Attached);
+    serde_json::from_slice(&read_frame(stream)).expect("decode bridge hello")
+}
+
+fn accept_within(listener: &TcpListener, timeout: Duration) -> Option<TcpStream> {
+    listener
+        .set_nonblocking(true)
+        .expect("set listener nonblocking");
+    let deadline = Instant::now() + timeout;
+    while Instant::now() < deadline {
+        match listener.accept() {
+            Ok((stream, _)) => {
+                stream
+                    .set_nonblocking(false)
+                    .expect("restore blocking stream");
+                return Some(stream);
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                thread::sleep(Duration::from_millis(5));
+            }
+            Err(error) => panic!("accept connection: {error}"),
+        }
+    }
+    None
+}
+
 impl McpProcess {
-    fn spawn(addr: SocketAddr, token: &str) -> Self {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_a2amx"))
-            .arg("mcp")
-            .env("A2AMX_ADDR", addr.to_string())
-            .env("A2AMX_TOKEN", token)
+    fn spawn_with(extra_args: &[&str], env: Option<(SocketAddr, &str)>) -> Self {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_a2amx"));
+        command.arg("mcp").args(extra_args);
+        match env {
+            Some((addr, token)) => {
+                command
+                    .env("A2AMX_ADDR", addr.to_string())
+                    .env("A2AMX_TOKEN", token);
+            }
+            None => {
+                command.env_remove("A2AMX_ADDR").env_remove("A2AMX_TOKEN");
+            }
+        }
+        let mut child = command
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -76,8 +120,12 @@ impl McpProcess {
         Self {
             child,
             stdin: Some(stdin),
-            stdout,
+            stdout: Some(stdout),
         }
+    }
+
+    fn spawn(addr: SocketAddr, token: &str) -> Self {
+        Self::spawn_with(&[], Some((addr, token)))
     }
 
     fn send(&mut self, request: Value) -> Value {
@@ -102,10 +150,30 @@ impl McpProcess {
     }
 
     fn read(&mut self) -> Value {
-        let mut line = String::new();
-        self.stdout.read_line(&mut line).expect("read mcp response");
+        let mut stdout = self.stdout.take().expect("mcp stdout open");
+        let (tx, rx) = mpsc::channel();
+        thread::spawn(move || {
+            let mut line = String::new();
+            let result = stdout.read_line(&mut line);
+            let _ = tx.send((result, line, stdout));
+        });
+        let (result, line, stdout) = rx
+            .recv_timeout(Duration::from_secs(15))
+            .expect("timed out waiting for mcp response");
+        self.stdout = Some(stdout);
+        result.expect("read mcp response");
         assert!(!line.is_empty(), "mcp exited before replying");
         serde_json::from_str(line.trim_end()).expect("mcp response is json")
+    }
+
+    fn read_to_eof(&mut self) -> String {
+        let mut stdout = self.stdout.take().expect("mcp stdout open");
+        let mut out = String::new();
+        stdout
+            .read_to_string(&mut out)
+            .expect("read MCP stdout to EOF");
+        self.stdout = Some(stdout);
+        out
     }
 }
 
@@ -138,6 +206,8 @@ fn failed_tool_result(response: &Value) -> Value {
     .expect("failed tool result text is compact json")
 }
 
+mod channel;
+mod envelope;
 mod line_limits;
 mod process_environment;
 mod tools_and_messages;

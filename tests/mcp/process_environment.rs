@@ -1,29 +1,15 @@
 use super::*;
 
 fn spawn_inert_mcp() -> McpProcess {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_a2amx"))
-        .arg("mcp")
-        .arg("--optional")
-        .env_remove("A2AMX_ADDR")
-        .env_remove("A2AMX_TOKEN")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .expect("spawn inert mcp");
-    let stdin = child.stdin.take().expect("mcp stdin");
-    let stdout = BufReader::new(child.stdout.take().expect("mcp stdout"));
-    McpProcess {
-        child,
-        stdin: Some(stdin),
-        stdout,
-    }
+    McpProcess::spawn_with(&["--optional"], None)
 }
 
 #[test]
 fn mcp_missing_or_invalid_environment_exits_without_protocol_output() {
     let binary = env!("CARGO_BIN_EXE_a2amx");
     let cases = [
+        // Without --optional, no environment at all is still an error, not an inert server.
+        (None, None),
         (None, Some("a".repeat(64))),
         (Some("127.0.0.1:1".to_owned()), None),
         (Some("not-an-address".to_owned()), Some("a".repeat(64))),

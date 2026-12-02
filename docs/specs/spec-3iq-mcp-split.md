@@ -135,3 +135,33 @@ Mutation plan (tester, scratch copy; each name a mutant, each expected class in 
    - The `forward_delivery` row (R3) is NOT added to `docs/verification-debt.md`; the developer removes the row it added. The A3 row stays. No owner approval is needed for R3 any more.
    - The assertion 'the daemon never receives a `BridgeUp::Ack`' in the amendment 4 exit-code pin stays as it is.
    - Review record: the architect classified R3 as no seam from the consultant's race argument without trying a blocked-write setup; the tester's probe found the deterministic form.
+
+## Review record
+
+Models: architect Claude Sonnet 5.5; consultant Claude (harness `claude`, model not confirmed this session); developer (senior) Gemini 4 Hydrogen Medium for planning, working and advisor; tester opencode-go/deepseek-v4.1-flash (advisor not exposed). BLOCKED/amend cycles: 1 BLOCKED (developer, `run` still cc 17); 5 amendments (1 and 2 from the BLOCKED and the consultant, 3 from the tester, 4 from the consultant's feasibility review, 5 from the tester's confirmation).
+
+| Found at | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| draft review | consultant | the acceptance `rg` over test names also matched the helper `fn read_request` in `tests/mcp/main.rs` | acceptance excludes `tests/mcp/main.rs` |
+| draft review | consultant | pin 1's mutant ("no daemon request") would hang `cargo test`: the scripted server blocks in `accept()` | the pin bounds its wait with `recv_timeout` |
+| draft review | consultant | four medium and four low findings on the target shape and wording | applied before the lock |
+| implementation | developer | BLOCKED: `run` stayed cc 17 with two bumps after only the loop was extracted; the spec forbade a finding at `run` | amendments 1 and 2: `attachment` and `ChannelRelay` replace the setup block and the channel-start predicate; the select arms each yield one `ControlFlow` |
+| architect review | architect | miss: the spec did not measure the residual complexity of the function it kept (`run`) | recorded; refactor specs measure the kept function |
+| amendment review | consultant | `ChannelRelay` could busy-spin on a closed channel if it kept no sender; `forward_delivery`'s signature change needed an explicit line | the relay keeps a sender clone for the life of `run`; the line was in amendment 2 |
+| tester pass | tester | 10 gaps on the request, retry and channel paths (missing or non-string `jsonrpc`, `message_status` retry, one-retry limit, reconnect after an unparseable reply, unreachable on a failed reconnect, client version in the channel hello, channel started once, optional server inert, delivery write failure) | amendment 3 and 4: pins in new `tests/mcp/envelope.rs` and `tests/mcp/channel.rs` and in `transport_retry.rs` |
+| tester pass | tester | two mutants (`id` null treated as absent; unknown method with an id sends no reply) were killed only by a harness hang | `McpProcess::read` bounded at about 15 s; both now fail cleanly |
+| tester pass | tester | acceptance miss: whole tree 793 against the expected 792 because three pins went into `tools_and_messages.rs` (Low Cohesion 2 to 3) | pins moved into themed modules with no findings; whole tree 790 then 792 |
+| tester pass | tester | the tester recreated scratch after its REPORT (3ip, repeated lesson) | architect deleted the exact paths |
+| feasibility review | consultant | the delivery pin's acknowledgement half races with `relay.stop()` and process exit; the bounded read cannot stay inside `main.rs` (two other files build `McpProcess` directly); Q1 wording off by one; C2 must drop the first connection after reading the request | amendment 4: exit-code pin, scope widened, wording fixed |
+| feasibility review | architect | miss: amendment 3 named the Continue-after-write-error mutant R3 (it is A6; R3 is ack-before-write) | corrected in amendment 4 |
+| tester confirmation | tester | the architect's R3 "no seam" row was contradicted: a delivery larger than the 64 KiB stdout pipe blocks the write, so an early ack is observable | amendment 5: `a_delivery_is_not_acknowledged_until_it_is_written`; the row withdrawn; the architect took the race argument without trying a blocked-write setup (architect miss) |
+| design read | consultant | the new comment in `forward_delivery` gave a false reason (the channel task cannot hang: a dropped sender nacks) | comment rewritten |
+| design read | consultant | the two delivery pins spawned their own `Command`: ~25 duplicated lines, raw unbounded reads, no kill on drop | rebuilt on `McpProcess::spawn_with` with the bounded read; `from_command` folded in |
+| design read | consultant | the 64 KiB pipe assumption of the delivery pin was stated nowhere; R2 pin could pass on an error reply; the Q3 pin's open stream was unexplained; `ChannelRelay` and `AttemptError` lacked why-comments | comments and one assertion added |
+| design read | consultant | `attachment`'s `if optional && let (None, None) = ...` read as shaped to dodge a three-way `&&` | rewritten as `let inert = optional && ... && ...` (no new finding) |
+| tester confirmation | tester | gap: `optional` could be ignored in `attachment` with the suite green (no test spawned strict `mcp` with no environment) | one case row `(None, None)` added by the architect; the tester confirmed the mutant is now killed |
+| design read | consultant | amendment 4 claimed `accept_within` reuses the loop in `mcp_send_never_retries_after_transport_loss`; it does not (different semantics) | recorded as a false spec claim; the old loop stays |
+
+Recorded, not fixed (a separate test spec): the `MessageInfo` literal is repeated in three test files and two hand-rolled frame loops sit beside `read_frame` in `channel.rs`. Debt: one row in `docs/verification-debt.md` (`ChannelRelay::stop` not aborting: no seam; `run` returns only at process end).
+
+Change tags: the split into `parse_request`, `dispatch`, `tools_call`, the four tool methods, `AttemptError` and `request_once`, `attachment` (removes the fake `127.0.0.1:0` sentinel), the owned `id: Option<Value>`, the select arms yielding `ControlFlow`, the bounded read and the test pins: engineering. `ChannelRelay`: cs-driven but clearer to read (the consultant agrees). `src/mcp.rs` cs 7.67 to 10.00 (ten findings gone); whole tree 802 to 792 warn lines.

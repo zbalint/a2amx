@@ -6,6 +6,7 @@
 
 use std::io::{self, BufRead, Read, Write};
 use std::net::SocketAddr;
+use std::ops::ControlFlow;
 use std::thread;
 
 use anyhow::{Result, bail};
@@ -26,78 +27,123 @@ const SUPPORTED_PROTOCOL_VERSIONS: [&str; 4] =
 
 /// Run the newline-delimited JSON-RPC MCP server on stdin/stdout.
 ///
-/// Environment validation happens before any stdio worker is started. Optional mode
-/// uses an inert server only when both session variables are absent.
+/// Environment validation happens before any stdio worker is started.
 pub async fn run(channel: bool, optional: bool) -> Result<()> {
+    let attached = attachment(optional)?;
+    let mut lines = spawn_stdin_reader();
+    let mut server = attached
+        .clone()
+        .map_or_else(McpServer::new_inert, |(address, token)| {
+            McpServer::new(address, token)
+        });
+    let target = attached.filter(|_| channel);
+    if target.is_some() {
+        server.set_channel();
+    }
+    let (deliveries, mut received) = mpsc::unbounded_channel::<Delivery>();
+    let mut relay = ChannelRelay::new(target, deliveries);
+    let result = loop {
+        let step = tokio::select! {
+            event = lines.recv() => stdio_event(&mut server, event).await,
+            Some(delivery) = received.recv(), if channel => forward_delivery(delivery).await,
+        };
+        match step {
+            ControlFlow::Break(outcome) => break outcome,
+            ControlFlow::Continue(()) => relay.start_when_ready(&server),
+        }
+    };
+    relay.stop();
+    result
+}
+
+/// Optional mode uses an inert server only when both session variables are absent.
+fn attachment(optional: bool) -> Result<Option<(SocketAddr, String)>> {
     let inert = optional
         && std::env::var_os("A2AMX_ADDR").is_none()
         && std::env::var_os("A2AMX_TOKEN").is_none();
-    let (address, token) = if inert {
-        (SocketAddr::from(([127, 0, 0, 1], 0)), String::new())
-    } else {
-        configuration()?
-    };
-    let mut lines = spawn_stdin_reader();
-    let mut server = if inert {
-        McpServer::new_inert()
-    } else {
-        McpServer::new(address, token.clone())
-    };
-    if channel && !inert {
-        server.set_channel();
+    if inert {
+        return Ok(None);
+    }
+    Ok(Some(configuration()?))
+}
+
+/// Keeps a sender for the life of `run`, so `received.recv()` never yields `None`.
+struct ChannelRelay {
+    target: Option<(SocketAddr, String)>,
+    deliveries: mpsc::UnboundedSender<Delivery>,
+    task: Option<tokio::task::JoinHandle<()>>,
+}
+
+impl ChannelRelay {
+    fn new(
+        target: Option<(SocketAddr, String)>,
+        deliveries: mpsc::UnboundedSender<Delivery>,
+    ) -> Self {
+        Self {
+            target,
+            deliveries,
+            task: None,
+        }
     }
 
-    let (deliveries, mut received) = mpsc::unbounded_channel::<Delivery>();
-    let mut task = None;
-    let result = loop {
-        tokio::select! {
-            event = lines.recv() => {
-                match event {
-                    Some(StdioEvent::Line(line)) => {
-                        if let Some(response) = server.handle_line(&line).await
-                            && let Err(error) = write_response(response).await {
-                                break Err(error);
-                            }
-                        if channel && !inert && server.initialized() && task.is_none() {
-                            let token = token.clone();
-                            let version = server.client_version().map(str::to_owned);
-                            let deliveries = deliveries.clone();
-                            task = Some(tokio::spawn(async move {
-                                if let Err(error) = channel::run(address, token, version, deliveries).await {
-                                    eprintln!("a2amx: channel unavailable: {error}");
-                                }
-                            }));
-                        }
-                    }
-                    Some(StdioEvent::Oversized) => {
-                        if let Err(error) =
-                            write_response(error_response(Value::Null, -32600, "request too large"))
-                                .await
-                        {
-                            break Err(error);
-                        }
-                    }
-                    Some(StdioEvent::Eof) | None => break Ok(()),
-                    Some(StdioEvent::Error(message)) => {
-                        break Err(anyhow::anyhow!("reading MCP stdin: {message}"));
-                    }
-                }
-            }
-            delivery = received.recv(), if channel => {
-                if let Some(delivery) = delivery {
-                    let result = write_response(delivery.notification).await;
-                    let _ = delivery.written.send(result.is_ok());
-                    if let Err(error) = result {
-                        break Err(error);
-                    }
-                }
-            }
+    fn start_when_ready(&mut self, server: &McpServer) {
+        let Some((address, token)) = &self.target else {
+            return;
+        };
+        if !server.initialized() || self.task.is_some() {
+            return;
         }
-    };
-    if let Some(task) = task {
-        task.abort();
+        let address = *address;
+        let token = token.clone();
+        let version = server.client_version().map(str::to_owned);
+        let deliveries = self.deliveries.clone();
+        self.task = Some(tokio::spawn(async move {
+            if let Err(error) = channel::run(address, token, version, deliveries).await {
+                eprintln!("a2amx: channel unavailable: {error}");
+            }
+        }));
     }
-    result
+
+    fn stop(self) {
+        if let Some(task) = self.task {
+            task.abort();
+        }
+    }
+}
+
+async fn stdio_event(server: &mut McpServer, event: Option<StdioEvent>) -> ControlFlow<Result<()>> {
+    match event {
+        Some(StdioEvent::Line(line)) => {
+            if let Some(response) = server.handle_line(&line).await
+                && let Err(error) = write_response(response).await
+            {
+                return ControlFlow::Break(Err(error));
+            }
+            ControlFlow::Continue(())
+        }
+        Some(StdioEvent::Oversized) => {
+            if let Err(error) =
+                write_response(error_response(Value::Null, -32600, "request too large")).await
+            {
+                return ControlFlow::Break(Err(error));
+            }
+            ControlFlow::Continue(())
+        }
+        Some(StdioEvent::Eof) | None => ControlFlow::Break(Ok(())),
+        Some(StdioEvent::Error(message)) => {
+            ControlFlow::Break(Err(anyhow::anyhow!("reading MCP stdin: {message}")))
+        }
+    }
+}
+
+async fn forward_delivery(delivery: Delivery) -> ControlFlow<Result<()>> {
+    let result = write_response(delivery.notification).await;
+    // The explicit outcome keeps the ack/nack visible; a dropped sender would nack the same way.
+    let _ = delivery.written.send(result.is_ok());
+    match result {
+        Ok(()) => ControlFlow::Continue(()),
+        Err(error) => ControlFlow::Break(Err(error)),
+    }
 }
 
 pub(crate) fn configuration() -> Result<(SocketAddr, String)> {
@@ -259,146 +305,146 @@ impl McpServer {
     }
 
     pub(crate) async fn handle_line(&mut self, line: &[u8]) -> Option<Value> {
-        let value = match serde_json::from_slice::<Value>(line) {
-            Ok(value) => value,
-            Err(_) => return Some(error_response(Value::Null, -32700, "parse error")),
-        };
-        let Some(object) = value.as_object() else {
-            return Some(error_response(Value::Null, -32600, "invalid request"));
-        };
-        if object.get("jsonrpc") != Some(&Value::String("2.0".to_owned())) {
-            return Some(error_response(Value::Null, -32600, "invalid request"));
+        match parse_request(line) {
+            Ok(request) => self.dispatch(request).await,
+            Err(error) => Some(error),
         }
-        let Some(method) = object.get("method").and_then(Value::as_str) else {
-            return Some(error_response(Value::Null, -32600, "invalid request"));
-        };
-        let has_id = object.contains_key("id");
-        let id = object.get("id").cloned().unwrap_or(Value::Null);
-        let params = object.get("params").unwrap_or(&Value::Null);
+    }
 
-        match method {
+    async fn dispatch(&mut self, request: RpcRequest) -> Option<Value> {
+        let RpcRequest { method, id, params } = request;
+        match method.as_str() {
             "initialize" => {
                 self.client_version = params
                     .get("clientInfo")
                     .and_then(|info| info.get("version"))
                     .and_then(Value::as_str)
                     .map(str::to_owned);
-                has_id.then(|| success_response(id, initialize_result(params, self.channel)))
+                id.map(|id| success_response(id, initialize_result(&params, self.channel)))
             }
             "notifications/initialized" => {
                 self.initialized = true;
                 None
             }
-            "ping" if has_id => Some(success_response(id, json!({}))),
-            "ping" => None,
-            "tools/list" if has_id => {
+            "ping" => id.map(|id| success_response(id, json!({}))),
+            "tools/list" => id.map(|id| {
                 if self.inert {
-                    Some(success_response(id, json!({"tools": []})))
+                    success_response(id, json!({"tools": []}))
                 } else {
-                    Some(success_response(id, json!({"tools": tool_schemas()})))
+                    success_response(id, json!({"tools": tool_schemas()}))
                 }
-            }
-            "tools/list" => None,
-            "tools/call" if self.inert => {
-                has_id.then(|| error_response(id, -32602, "a2amx is not attached to this session"))
-            }
-            "tools/call" => {
-                let result = match parse_tool_call(params) {
-                    Ok(call) => {
-                        let outcome = self.call_tool(call).await;
-                        match outcome {
-                            Ok(payload) => tool_success(id.clone(), payload, false),
-                            Err(failure) => tool_failure(id.clone(), failure),
-                        }
-                    }
-                    Err(()) => error_response(id, -32602, "invalid tool arguments"),
-                };
-                if has_id { Some(result) } else { None }
-            }
-            _ if has_id => Some(error_response(id, -32601, "method not found")),
-            _ => None,
+            }),
+            "tools/call" => self.tools_call(id, params).await,
+            _ => id.map(|id| error_response(id, -32601, "method not found")),
         }
+    }
+
+    async fn tools_call(&mut self, id: Option<Value>, params: Value) -> Option<Value> {
+        if self.inert {
+            return id
+                .map(|id| error_response(id, -32602, "a2amx is not attached to this session"));
+        }
+        let reply_id = id.clone().unwrap_or(Value::Null);
+        let result = match parse_tool_call(&params) {
+            Ok(call) => match self.call_tool(call).await {
+                Ok(payload) => tool_success(reply_id, payload, false),
+                Err(failure) => tool_failure(reply_id, failure),
+            },
+            Err(()) => error_response(reply_id, -32602, "invalid tool arguments"),
+        };
+        id.map(|_| result)
     }
 
     async fn call_tool(&mut self, call: ToolCall) -> std::result::Result<Value, ToolFailure> {
         match call {
-            ToolCall::ListAgents => {
-                let response = self.read_request(Request::ListAgents).await?;
-                match response {
-                    Response::Agents { agents, owner } => {
-                        let mut payload = json!({"agents": agents});
-                        if let Some(owner) = owner {
-                            payload["owner"] = json!(owner);
-                        }
-                        Ok(payload)
-                    }
-                    response => response_payload(response),
-                }
-            }
+            ToolCall::ListAgents => self.list_agents().await,
             ToolCall::SendMessage {
                 to,
                 subject,
                 message,
+            } => self.send_message(to, subject, message).await,
+            ToolCall::ResetSession { to } => self.reset_session(to).await,
+            ToolCall::MessageStatus { id } => self.message_status(id).await,
+        }
+    }
+
+    async fn list_agents(&mut self) -> std::result::Result<Value, ToolFailure> {
+        match self.read_request(Request::ListAgents).await? {
+            Response::Agents { agents, owner } => {
+                let mut payload = json!({"agents": agents});
+                if let Some(owner) = owner {
+                    payload["owner"] = json!(owner);
+                }
+                Ok(payload)
+            }
+            response => response_payload(response),
+        }
+    }
+
+    async fn send_message(
+        &mut self,
+        to: String,
+        subject: String,
+        message: String,
+    ) -> std::result::Result<Value, ToolFailure> {
+        match self
+            .send_request(Request::SendMessage {
+                to,
+                subject,
+                message,
+            })
+            .await?
+        {
+            Response::Accepted {
+                id,
+                recipient_hold,
+                recipient_quota,
             } => {
-                let response = self
-                    .send_request(Request::SendMessage {
-                        to,
-                        subject,
-                        message,
-                    })
-                    .await?;
-                match response {
-                    Response::Accepted {
-                        id,
-                        recipient_hold,
-                        recipient_quota,
-                    } => {
-                        let mut result = json!({"id": id, "status": "accepted"});
-                        if let Some(recipient_hold) = recipient_hold {
-                            result["recipient_hold"] = json!(recipient_hold);
-                        }
-                        if let Some(recipient_quota) = recipient_quota {
-                            result["recipient_quota"] = json!(recipient_quota);
-                        }
-                        Ok(result)
-                    }
-                    response => response_payload(response),
+                let mut result = json!({"id": id, "status": "accepted"});
+                if let Some(recipient_hold) = recipient_hold {
+                    result["recipient_hold"] = json!(recipient_hold);
                 }
-            }
-            ToolCall::ResetSession { to } => {
-                let response = self
-                    .send_request(Request::Reset {
-                        session: to.clone(),
-                    })
-                    .await?;
-                match response {
-                    Response::Reset { steps } => {
-                        let noun = if steps == 1 { "step" } else { "steps" };
-                        Ok(json!({
-                            "message": format!("reset {to}: {steps} {noun}"),
-                            "steps": steps,
-                        }))
-                    }
-                    response => response_payload(response),
+                if let Some(recipient_quota) = recipient_quota {
+                    result["recipient_quota"] = json!(recipient_quota);
                 }
+                Ok(result)
             }
-            ToolCall::MessageStatus { id } => {
-                let response = self.read_request(Request::MessageStatus { id }).await?;
-                match response {
-                    Response::Status { message } => Ok(json!({
-                        "id": message.id,
-                        "to": message.to,
-                        "state": message.state,
-                        "detail": message.detail,
-                        "hold_reason": message.hold_reason,
-                        "evidence": message.evidence,
-                        "hold_explanation": message.hold_explanation,
-                        "accepted_at": message.accepted_at,
-                        "updated_at": message.updated_at,
-                    })),
-                    response => response_payload(response),
-                }
+            response => response_payload(response),
+        }
+    }
+
+    async fn reset_session(&mut self, to: String) -> std::result::Result<Value, ToolFailure> {
+        match self
+            .send_request(Request::Reset {
+                session: to.clone(),
+            })
+            .await?
+        {
+            Response::Reset { steps } => {
+                let noun = if steps == 1 { "step" } else { "steps" };
+                Ok(json!({
+                    "message": format!("reset {to}: {steps} {noun}"),
+                    "steps": steps,
+                }))
             }
+            response => response_payload(response),
+        }
+    }
+
+    async fn message_status(&mut self, id: String) -> std::result::Result<Value, ToolFailure> {
+        match self.read_request(Request::MessageStatus { id }).await? {
+            Response::Status { message } => Ok(json!({
+                "id": message.id,
+                "to": message.to,
+                "state": message.state,
+                "detail": message.detail,
+                "hold_reason": message.hold_reason,
+                "evidence": message.evidence,
+                "hold_explanation": message.hold_explanation,
+                "accepted_at": message.accepted_at,
+                "updated_at": message.updated_at,
+            })),
+            response => response_payload(response),
         }
     }
 
@@ -412,11 +458,24 @@ impl McpServer {
         }
     }
 
-    async fn request_once(&mut self, request: Request) -> anyhow::Result<Response> {
+    async fn request_once(
+        &mut self,
+        request: Request,
+    ) -> std::result::Result<Response, AttemptError> {
         let Some(client) = self.client.as_mut() else {
-            bail!("MCP daemon connection is not established");
+            return Err(AttemptError::Other);
         };
-        client.request(request).await
+        match client.request(request).await {
+            Ok(response) => Ok(response),
+            Err(error) => {
+                self.client = None;
+                Err(if is_io_error(&error) {
+                    AttemptError::Io
+                } else {
+                    AttemptError::Other
+                })
+            }
+        }
     }
 
     async fn read_request(
@@ -429,25 +488,13 @@ impl McpServer {
         let retry_request = request.clone();
         match self.request_once(request).await {
             Ok(response) => Ok(response),
-            Err(error) if is_io_error(&error) => {
-                self.client = None;
+            Err(AttemptError::Io) => {
                 self.establish().await?;
-                match self.request_once(retry_request).await {
-                    Ok(response) => Ok(response),
-                    Err(error) if is_io_error(&error) => {
-                        self.client = None;
-                        Err(ToolFailure::daemon_unreachable())
-                    }
-                    Err(_) => {
-                        self.client = None;
-                        Err(ToolFailure::internal())
-                    }
-                }
+                self.request_once(retry_request)
+                    .await
+                    .map_err(ToolFailure::from)
             }
-            Err(_) => {
-                self.client = None;
-                Err(ToolFailure::internal())
-            }
+            Err(error) => Err(ToolFailure::from(error)),
         }
     }
 
@@ -468,6 +515,44 @@ impl McpServer {
                 self.client = None;
                 Err(ToolFailure::unknown_outcome())
             }
+        }
+    }
+}
+
+struct RpcRequest {
+    method: String,
+    id: Option<Value>,
+    params: Value,
+}
+
+fn parse_request(line: &[u8]) -> std::result::Result<RpcRequest, Value> {
+    let value = serde_json::from_slice::<Value>(line)
+        .map_err(|_| error_response(Value::Null, -32700, "parse error"))?;
+    let Value::Object(mut map) = value else {
+        return Err(error_response(Value::Null, -32600, "invalid request"));
+    };
+    if map.get("jsonrpc") != Some(&Value::String("2.0".to_owned())) {
+        return Err(error_response(Value::Null, -32600, "invalid request"));
+    }
+    let Some(Value::String(method)) = map.remove("method") else {
+        return Err(error_response(Value::Null, -32600, "invalid request"));
+    };
+    let id = map.remove("id");
+    let params = map.remove("params").unwrap_or(Value::Null);
+    Ok(RpcRequest { method, id, params })
+}
+
+/// Only `Io` is worth one reconnect.
+enum AttemptError {
+    Io,
+    Other,
+}
+
+impl From<AttemptError> for ToolFailure {
+    fn from(error: AttemptError) -> Self {
+        match error {
+            AttemptError::Io => Self::daemon_unreachable(),
+            AttemptError::Other => Self::internal(),
         }
     }
 }

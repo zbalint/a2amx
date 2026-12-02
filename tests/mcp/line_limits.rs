@@ -26,10 +26,7 @@ async fn mcp_rejects_oversized_line_and_resumes() {
         assert_eq!(ping["id"], 1);
         assert_eq!(ping["result"], json!({}));
         mcp.close_stdin();
-        let mut trailing = String::new();
-        mcp.stdout
-            .read_to_string(&mut trailing)
-            .expect("read MCP stdout to EOF");
+        let trailing = mcp.read_to_eof();
         assert!(trailing.is_empty());
         assert_eq!(mcp.child.wait().expect("wait for MCP").code(), Some(0));
     })
@@ -65,10 +62,7 @@ async fn mcp_discards_the_rest_of_an_oversized_line() {
         assert_eq!(ping["id"], 1);
         assert_eq!(ping["result"], json!({}));
         mcp.close_stdin();
-        let mut trailing = String::new();
-        mcp.stdout
-            .read_to_string(&mut trailing)
-            .expect("read MCP stdout to EOF");
+        let trailing = mcp.read_to_eof();
         assert!(trailing.is_empty());
         assert_eq!(mcp.child.wait().expect("wait for MCP").code(), Some(0));
     })
@@ -97,10 +91,7 @@ async fn mcp_accepts_a_line_at_the_inclusive_limit() {
         assert_eq!(parse_error["error"]["code"], -32700);
         assert_eq!(parse_error["id"], Value::Null);
         mcp.close_stdin();
-        let mut trailing = String::new();
-        mcp.stdout
-            .read_to_string(&mut trailing)
-            .expect("read MCP stdout to EOF");
+        let trailing = mcp.read_to_eof();
         assert!(trailing.is_empty());
         assert_eq!(mcp.child.wait().expect("wait for MCP").code(), Some(0));
     })
@@ -129,10 +120,7 @@ async fn mcp_reports_an_oversized_line_terminated_by_eof() {
         assert_eq!(oversized["id"], Value::Null);
         assert_eq!(oversized["error"]["message"], "request too large");
 
-        let mut trailing = String::new();
-        mcp.stdout
-            .read_to_string(&mut trailing)
-            .expect("read MCP stdout to EOF");
+        let trailing = mcp.read_to_eof();
         assert!(trailing.is_empty());
         assert_eq!(mcp.child.wait().expect("wait for MCP").code(), Some(0));
     })
@@ -160,10 +148,7 @@ async fn mcp_accepts_an_unterminated_ping_at_eof() {
         assert_eq!(ping["id"], 1);
         assert_eq!(ping["result"], json!({}));
 
-        let mut trailing = String::new();
-        mcp.stdout
-            .read_to_string(&mut trailing)
-            .expect("read MCP stdout to EOF");
+        let trailing = mcp.read_to_eof();
         assert!(trailing.is_empty());
         assert_eq!(mcp.child.wait().expect("wait for MCP").code(), Some(0));
     })
@@ -205,10 +190,7 @@ async fn mcp_rejects_oversized_send_message_before_daemon_write() {
             ]})
         );
         mcp.close_stdin();
-        let mut trailing = String::new();
-        mcp.stdout
-            .read_to_string(&mut trailing)
-            .expect("read MCP stdout to EOF");
+        let trailing = mcp.read_to_eof();
         assert!(trailing.is_empty());
         assert_eq!(mcp.child.wait().expect("wait for MCP").code(), Some(0));
     })
