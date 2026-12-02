@@ -1,0 +1,67 @@
+# Spec 3iu: split `relay::run` and `relay::pair` into named steps
+
+## 0. Status
+
+LOCKED after consultant review m_10621 (applied: the initial-sync and fatal-close seams, literal-set normalization, mutation-plan fixes; no rule of the target shape changed). Context `a2amx-3iu-relay-split`. Location: main checkout `/home/zbalint/workspace/a2amx`, branch `develop`, base the commit that carries this spec.
+
+Scope (may edit): `src/relay.rs` (`run`, `pair`, and the new items of section 2); `tests/relay/` (new pins of section 3 in the existing themed files, or a new `tests/relay/<theme>.rs` module registered in `tests/relay/main.rs`); `docs/verification-debt.md` only if a row is needed.
+Does not touch: `pair_only`, `connect_control`, `Relay::event`, `sync`, `pump`, `send_pieces`, `reconnect_if_due`, `mark_broken`, `member_check`; `src/gateway.rs`, `src/discord*`, `src/relay_files.rs`, `src/commands/gateway.rs`; public items (`Io`, `PairIo`, `load`, `run`, `pair_only` keep their signatures).
+
+## 1. Why
+
+`cs check src/relay.rs` scores 8.85 with five findings, all in two functions. `run` (line 29: Complex Method cc 12, Large Method 87 lines, Bumpy Road 2 bumps, Complex Conditional at line 114) does five jobs in one body: connect, resolve the paired author (pairing or the stored record), build the `Relay`, run the startup sync, and drive the select loop whose two tick arms each hold a reconnect, a state test and a failure branch. `pair` (line 334, cc 9) waits for the code in the control channel and then validates the author and asks for confirmation, in one body.
+
+Rejected: a `Relay::new` constructor taking the pieces (it has five arguments: the probe scored it with an Excess Arguments finding, and the struct literal in `run` reads as plainly); a `Tick` enum or trait per arm (five arms of one loop, no reuse); moving the loop into a new module (it is the relay, `docs/architecture.md` names `relay` as the loop owner).
+
+## 2. Target shape
+
+Behavior, order of side effects and every output byte stay the same; the startup order is connect daemon, build Discord, `connect_control`, pairing or stored author, build the relay, initial sync, the `gateway ready` line, then the loop.
+
+- `run` keeps its signature. Body: connect to the daemon, build Discord, `connect_control`, `match io.pair.take()`: with a `PairIo`, `pair(..)` then the same `paired with Discord account {}; starting the gateway (Ctrl-C stops it)` announcement and the user id; without, `stored_author(&loaded)?`. Then the `Relay` struct literal as today, `relay.initial_sync().await`, the unchanged comment and `eprintln!("gateway ready")`, `relay.serve(watch, io.stop).await`.
+- `fn stored_author(loaded: &Loaded) -> anyhow::Result<String>` (tagged engineering: it names the stored-pairing lookup and keeps the two arms of the `match` parallel; the weakest helper, kept on purpose): the stored pairing's user id; error `not paired; run with --pair`.
+- `Relay::initial_sync(&mut self)`: `sync`; on error the existing warn (`initial gateway sync failed`) and `mark_broken`; the section 2.5 comment moves with it.
+- `Relay::serve(&mut self, watch: Watch, stop: Pin<Box<dyn Future<Output = ()> + Send>>) -> anyhow::Result<()>`: builds the three intervals with `MissedTickBehavior::Delay`, then loops a `tokio::select!` whose arms are: a Discord event (`self.event(event)`, or `bail!("Discord gateway stopped: {error}")`), the sync tick (`self.sync_tick()`), the idle tick (`self.idle_tick()`), the member tick (`self.member_check()`), stop (`return Ok(())`). The `Wake` enum goes.
+- `Relay::sync_tick` and `Relay::idle_tick`: `reconnect_if_due`, then `if self.is_serving() && let Err(error) = <sync | pump>().await`, then `mark_broken` and the existing warn text (`gw sync failed; marking daemon broken`, `gw pump failed; marking daemon broken`).
+- `Relay::is_serving(&self) -> bool`: `!paused && !broken`.
+- `pair` keeps its signature: the already-paired warning, the code and its announcement, `await_code`, the author-is-an-ID check, the prompt, the confirmation, the write. Unchanged texts.
+- `async fn await_code(watch: &mut Watch, control_channel: &str, code: &str) -> anyhow::Result<String>`: waits at most ten minutes for a control-channel message whose trimmed text equals the code and returns its author; a watch error is `Discord gateway stopped: {error}`; a timeout is `pairing timed out`.
+
+Probe (text only, `cs check` without compiling): the file scores 10.00 with no findings (`target/scratch/3iu-probe/relay.rs`, removed after lock). The probe was not compiled: `stop` as `Pin<Box<dyn Future..>>` is polled with `stop.as_mut()` inside `select!`, the `if .. && let` chain is edition-2024, and `.map(|pairing| pairing.user_id.clone())` replaces the old clone of the whole `Pairing`; the developer makes the borrow or syntax adjustments without changing behavior. Every new function gets a one-line doc comment only where the why is not obvious.
+
+## 3. Pins
+
+Existing tests cover the behavior through the real relay: start, sync and stop `relay_starts_syncs_control_channel_and_stops`; the unpaired error text `unpaired_relay_refuses_without_pairing_record`; pause and `is_serving` `member_limit_pauses_inbound_and_resumes_at_limit`, `member_pause_holds_agent_delivery_and_channels`; broken connection and reconnect timing `daemon_down_answers_only_the_paired_author_and_reconnects_after_restart`, `reconnect_waits_for_configured_interval`; pump failures `failed_outbound_post_reports_undeliverable`, `failed_channel_creation_reports_undeliverable`; the old-record warning and replace prompt `pairing_existing_record_warns_replaces_and_announces_after_write`; invalid author `pairing_rejects_invalid_author_before_confirmation_or_write`; declines (`pair_only_decline_does_not_write_pairing`, `pairing_decline_preserves_existing_record_and_has_no_success_announcement`, `pairing_false_confirmation_writes_no_record`); the binary run and ready line `gateway_run_pair_binary_prompts_and_writes_record`; no ready line for `pair_only` `pair_only_pairs_without_sync_or_ready_line` (consultant read).
+
+Characterization pins to write first (green on the base), by the seams the consultant found:
+
+1. `a_failed_initial_sync_leaves_the_relay_running_and_unreachable`: a start with the daemon stopped fails before any sync (`Client::connect_gateway` at the top of `run`), so that is not the seam. The seam: `ensure_category` and `ensure_text_channel` GET before they POST (`src/discord.rs:180-211`), so with the control channel already created (a first run, or pre-seeded in `FakeDiscord`) and `set_fail_channel_creates(true)` (`tests/common/fake_discord.rs:645`), a second run passes `connect_control`, fails the initial sync on a new category, stays up, and a message from the paired author gets the unreachable line. Template: `failed_channel_creation_reports_undeliverable` (`tests/relay/outbound_and_reconnect.rs:108`, confined daemon, skips when none). It kills "`initial_sync` skips `mark_broken`".
+2. `a_fatal_discord_close_ends_the_run`: `Watch` turns close codes 4004 and 4010-4014 into a sticky `Fatal` (`src/discord/watch.rs` `classify_close`); `FakeDiscord::close_gateway` sends a transient close, so a relay test points `fake.discord_config().gateway_url` at a `ws_fake` (`tests/common/fake_discord.rs:201`; the close frame is as in `tests/discord/gateway_session.rs:7-57`) that sends hello, reads identify, sends READY and then `Close(4004)`, with the `FakeDiscord` HTTP side kept for the member count and channels. `run` returns an error containing `Discord gateway stopped:`.
+3. `a_fatal_discord_close_ends_pairing`: the same ws_fake with `pair_only` (or `run` with `pair: Some`), the same error before any code is posted.
+4. If no existing test posts the code with surrounding whitespace, or posts another message before the code, add `pairing_accepts_the_code_with_surrounding_whitespace` and `pairing_ignores_other_chatter_before_the_code` (the developer reads `tests/relay/pairing.rs` first and adds only what is missing).
+
+No seam (to `docs/verification-debt.md` by the architect): the ten-minute pairing timeout (a literal on real time), and the `pairing timed out` text.
+
+Mutation plan (tester, scratch snapshot, every mutant under a timeout): `stored_author` returns an empty id, the error text changed, accepts a missing pairing; `initial_sync` skips `mark_broken`, skips the sync; `serve` drops `Delay` on one interval (the swap of the idle and sync arms is unobservable at test intervals, as with any select!-arm order; classified ahead), ignores the stop arm, drops the watch-error bail; `sync_tick` or `idle_tick` skip `reconnect_if_due`, run while paused, run while broken, drop `mark_broken`; `is_serving` uses `||`; `await_code` matches untrimmed text, accepts any channel, the timeout shortened or removed, returns the event's text or channel instead of its author; `pair` skips the invalid-author check, skips the old-record warning. The tester also asks what the spec does not say (a stop signal that is already ready at startup, a pairing run whose control channel receives other chatter first). Each surviving mutant named and classified; a gap on the delivery path is closed by a named test, by amendment.
+
+## 4. Acceptance
+
+- `cargo test`, `cargo clippy --all-targets -- -D warnings`, `cargo fmt --check` pass (as in `AGENTS.md`); the relay tests are `cargo test --test relay`.
+- `CS_DISABLE_VERSION_CHECK=1 cs check src/relay.rs` reports no warns and a score of 10.00 or the nearest the developer can reach without an artificial parameter; whole tree (`git ls-files '*.rs'` plus new untracked `.rs` files, `cs check --file-list`, count `^warn:`) is 775 or fewer (780 before; five findings gone in `relay.rs`).
+- `rg -n "enum Wake" src/relay.rs` finds nothing; `rg -n "fn (stored_author|initial_sync|serve|sync_tick|idle_tick|is_serving|await_code)" src/relay.rs` finds each once.
+- No user-visible text changes: the set of distinct string literals in `src/relay.rs` is identical before and after once placeholder names are normalized (`{name}` to `{}`), because inlining the author into the bind prompt (`bind Discord account {author}? [y/N]`) is forced by clippy's `uninlined_format_args` (the tester compares; the rendered output is the same).
+- `git diff --stat` touches only scope files.
+- Judge for readability: the architect and the consultant (design read).
+
+## 5. Claims (read or probed before locking)
+
+| # | Claim | Where | How |
+| --- | --- | --- | --- |
+| C1 | `run` has one production caller (`gateway run`, which the background launch re-executes); `pair_only` has one | `src/commands/gateway.rs:149`, `:128` | read (`rg -n "relay::run" src`) |
+| C2 | the relay tests drive `run` through the public API with `FakeDiscord` and a real daemon | `tests/relay/*.rs`, `tests/common/fake_discord.rs` | read (file list and test names) |
+| C3 | `Relay::paired_author` is read at `src/relay.rs:205` and `:216` (so the struct literal keeps the field) | `src/relay.rs` | read |
+| C4 | a `Pin<Box<dyn Future + Send>>` `stop` field can be polled as `stop.as_mut()` in a `select!` arm of a `&mut self` method | `src/relay.rs:101` today (in `run`) | read; the developer compiles |
+| C5 | no ledger row concerns `src/relay.rs` (the one `relay` hit is `ChannelRelay` in `src/mcp.rs`) | `docs/verification-debt.md:26` | probed: `rg -n "relay" docs/verification-debt.md` |
+
+## 6. Out of scope
+
+`pair_only`, `connect_control`, the `Relay` event and sync methods, the Discord and gateway modules; a `Relay::new`; any text change.
