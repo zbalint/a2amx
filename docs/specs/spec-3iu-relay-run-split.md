@@ -53,7 +53,11 @@ The tester's mutants M19, M27, M12, M16, M9 and M13 survived the five pins; none
 - A test with different `sync` and `idle` intervals (the gateway config keys are read in `src/config.rs`; if one interval cannot be set apart from the other the developer reports it) in which only one tick can reconnect, to kill M9 and M13. If the config cannot separate them, M9 and M13 are classified unobservable at the shipped intervals and the architect records that.
 - Bounded failure (tester F6): `unpaired_relay_refuses_without_pairing_record` and `a_fatal_discord_close_ends_the_run` await `run` through `settled` or a `tokio::time::timeout` so a regression fails in seconds instead of hanging; the second must not busy-loop a current-thread runtime.
 
-Survivors left, classified: `initial_sync` skipping `sync` (M5) is unobservable (the first interval tick is immediate and the loop syncs at once); a dropped `Delay` on the sync interval (M6) and the removed ten-minute timeout (M21) have no seam; the idle and sync arm swap (M26) is unobservable.
+- `the_initial_sync_failure_is_logged_before_the_ready_line` (tester addendum 2: M5, `initial_sync` skipping `sync`, is a gap, not unobservable): with the control channel already created and `set_fail_channel_creates(true)` and a team agent, the binary run's captured output (the seam of `gateway_run_with_trace_logs_leak_no_token`) holds `initial gateway sync failed` before `gateway ready`.
+
+Placement (architect, after the whole-tree count came out one over): `tests/relay/outbound_and_reconnect.rs` (682 lines) gained two warnings from pins 1 and 2, so the developer moves those two pins out of it into a new `tests/relay/startup_failures.rs` (registered in `tests/relay/main.rs`; it also takes the M5 pin and the tick-failure and reconnect-interval pins above), and the new pairing pins go into a new `tests/relay/pairing_guards.rs` (pins 3 and 4 may stay in `pairing.rs`, which went down one warning). Shared helpers (`spawn_relay`, `fatal_close_ws`) stay in `tests/relay/main.rs`. Whole-tree bound: 775 or fewer measured against a clean `HEAD` baseline of 780 (the tester's 776 came from the two warnings in the grown test file).
+
+Survivors left, classified: a dropped `Delay` on the sync interval (M6) and the removed ten-minute timeout (M21) have no seam; the idle and sync arm swap (M26) is unobservable.
 
 ## 4. Acceptance
 
