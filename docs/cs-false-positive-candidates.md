@@ -34,7 +34,7 @@ Excess Arguments = 5 counts `self` (spec 3ij, accepted as honest: distinct domai
 | --- | --- | --- | --- | --- |
 | 9 | `typescript:S4158` at `extension/omp.ts:472` (`TOOLS` always empty) | `TOOLS` is a placeholder filled at render time | spec 3al section 8 | proposed, owner pending |
 | 10 | `typescript:S8786` at `extension/omp.ts:403` | bounded 2048-byte input | spec 3al section 8 | proposed, owner pending |
-| 11 | `rust:S2629` at `src/store.rs:167` | `error` is an `anyhow::Error` inside an `Err` arm; `with_context` exists only on `Result` and `Option` | spec 3al section 8 | proposed, owner pending |
+| 11 | `rust:S2629` at `src/store.rs:167` | was: `error` is an `anyhow::Error` inside an `Err` arm; `with_context` exists only on `Result` and `Option` | spec 3al section 8 | resolved by the 3it follow-up: `close` builds the join context with `Err(shutdown_error).with_context(\|\| ..)`, so the finding is fixed, not dismissed |
 | 12 | `javascript:S7747`, `javascript:S9382` in `tests/omp_extension/harness.mjs` | splice-while-iterating loop, two bounded retry loops | spec 3al section 8 | already marked false positive on the owner's instruction (2026-10-16) |
 
 ## What the owner decides

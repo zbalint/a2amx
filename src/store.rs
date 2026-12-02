@@ -159,9 +159,8 @@ impl Store {
         // not lost; the shutdown error stays the root cause with the join failure as its context.
         let join = self.join_thread().await;
         match (shutdown, join) {
-            (Err(shutdown_error), Err(join_error)) => {
-                Err(shutdown_error.context(format!("joining store thread: {join_error}")))
-            }
+            (Err(shutdown_error), Err(join_error)) => Err::<(), _>(shutdown_error)
+                .with_context(|| format!("joining store thread: {join_error}")),
             (Err(shutdown_error), Ok(())) => Err(shutdown_error),
             (Ok(()), join_result) => join_result,
         }
