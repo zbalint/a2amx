@@ -81,3 +81,24 @@ Survivors left, classified: a dropped `Delay` on the sync interval (M6) and the 
 ## 6. Out of scope
 
 `pair_only`, `connect_control`, the `Relay` event and sync methods, the Discord and gateway modules; a `Relay::new`; any text change.
+
+## Review record
+
+Models: architect Claude Sonnet 5.5; consultant Claude Sonnet 5.5-family peer (design read; pre-lock model not confirmed); developer (senior) Gemini 4 Hydrogen Medium; tester opencode-go/deepseek-v4.1-flash. BLOCKED/amend cycles: 1 BLOCKED (M16 has no test-only seam, adjudicated as no seam); 1 amendment (pins for surviving mutants).
+
+| Found at | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| draft | architect | the probe `Relay::new` had five arguments (Excess Arguments); the draft claimed the initial-sync pin had no seam | struct literal kept; the seam exists (pre-created control channel plus `set_fail_channel_creates`), pin added |
+| implementation | developer | new pins grew `outbound_and_reconnect.rs` from 9 to 11 file-level warnings | pins moved to new themed modules `startup_failures.rs`, `pairing_guards.rs`; the file is back at HEAD |
+| tester pass 1 | tester | gaps: M19, M27, M9, M13, M5 and the fatal close during pairing had no killing pin | amendment 1 pins written by the developer; killed 5 of 5 in re-pass |
+| tester pass 1 | tester | the tester's own claim that chatter from another author was already pinned was false (a same-author test exercised the path without distinguishing M27) | corrected by its addendum; `pairing_ignores_chatter_from_another_author_before_the_code` added |
+| tester pass 1 | tester | M12 and M16 (`mark_broken` dropped in a tick) survived: the other interval's immediate first tick masked them | tick pins rewritten (exact control reply, pre-queued outbound, post-restart tick-only effect, no Discord inbound); M12 now dies 5 of 5 |
+| tester pass 1 | tester | M8 (watch-error bail removed) hung: the busy loop starved the test's own timeout on the shared runtime | `spawn_relay_on_thread` and `settled_rx`: the relay runs on its own thread and runtime; M8 and M3 fail at 15 s, no orphan |
+| tester pass 2 | tester | M16 still survived about 1 run in 8: the sync first tick can run only after the outage and mark the relay broken, and no test can observe that tick beforehand | BLOCKED by the developer with an instrumented trace; architect classified M16 no seam (verification-debt row); the pin stays and carries a comment saying what it proves |
+| tester pass 2 | tester | the tester's first proposed fix (pre-outage agent plus channel gate) would not have worked (the first tick has already run at sync=60s) | withdrawn by the tester's correction before assignment |
+| architect | architect | the baseline count was trusted from claims (developer 781, tester 776 against 775) | measured on a clean `git archive HEAD` copy; 780 at HEAD, 774 with the diff |
+| design read | consultant | a moved comment in `initial_sync` said "setup above" and pointed at `run` | reworded |
+| design read | consultant | `spawn_relay_on_thread` had no why-comment and could be merged away; the idle-tick pin's name over-claims what it pins | why-comment added; comment on the pin points at the debt row |
+| design read | consultant | nits left open: the capture-the-code block is repeated in `pairing.rs`; `seed_control_and_fail_new_channels` inlines what `wait_for_channel` does; a hand-rolled poll loop and unexplained sleeps in the sync-tick pin | recorded, not fixed (follow-up) |
+
+Changes tagged engineering: `run`'s `match io.pair.take()`, `stored_author`, `Relay::initial_sync`, `Relay::serve` (the `Wake` enum removed), `sync_tick`, `idle_tick`, `is_serving`, `await_code` returning the author. No cs-driven-only change; the consultant confirmed none reads worse. Surviving mutants: M16, M6, M21 no seam (verification debt); M26 unobservable (arm order of a non-biased `select!` does not change the mapping).

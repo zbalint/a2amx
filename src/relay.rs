@@ -30,19 +30,16 @@ pub async fn run(loaded: Loaded, discord_config: DiscordConfig, mut io: Io) -> a
     let daemon = Client::connect_gateway(&loaded.layout).await?;
     let discord = Discord::new(discord_config);
     let (control_channel, mut watch) = connect_control(&loaded, &discord).await?;
-    let paired_author = if let Some(mut pair_io) = io.pair.take() {
-        let pairing = pair(&loaded, &control_channel, &mut watch, &mut pair_io).await?;
-        (pair_io.announce)(&format!(
-            "paired with Discord account {}; starting the gateway (Ctrl-C stops it)",
+    let paired_author = match io.pair.take() {
+        Some(mut pair_io) => {
+            let pairing = pair(&loaded, &control_channel, &mut watch, &mut pair_io).await?;
+            (pair_io.announce)(&format!(
+                "paired with Discord account {}; starting the gateway (Ctrl-C stops it)",
+                pairing.user_id
+            ));
             pairing.user_id
-        ));
-        pairing.user_id
-    } else {
-        loaded
-            .pairing
-            .clone()
-            .ok_or_else(|| anyhow!("not paired; run with --pair"))?
-            .user_id
+        }
+        None => stored_author(&loaded)?,
     };
 
     let state_path = loaded.layout.seen();
@@ -59,69 +56,18 @@ pub async fn run(loaded: Loaded, discord_config: DiscordConfig, mut io: Io) -> a
         broken: false,
         next_reconnect: Instant::now(),
     };
-    if let Err(error) = relay.sync().await {
-        // Section 2.5: a daemon outage during startup leaves the relay alive and broken,
-        // rebuilt by the reconnect path at the next tick; only the local pre-daemon
-        // setup above ends the run.
-        tracing::warn!(%error, "initial gateway sync failed");
-        relay.mark_broken();
-    }
+    relay.initial_sync().await;
     // The launcher waits for this exact plain line before reporting a background gateway ready.
     eprintln!("gateway ready");
+    relay.serve(watch, io.stop).await
+}
 
-    let mut sync_tick = time::interval(relay.config.sync);
-    let mut idle_tick = time::interval(relay.config.idle);
-    let mut member_tick = time::interval(relay.config.member_check);
-    sync_tick.set_missed_tick_behavior(MissedTickBehavior::Delay);
-    idle_tick.set_missed_tick_behavior(MissedTickBehavior::Delay);
-    member_tick.set_missed_tick_behavior(MissedTickBehavior::Delay);
-
-    enum Wake {
-        Event(Result<Event, crate::discord::Fatal>),
-        Sync,
-        Idle,
-        Member,
-        Stop,
-    }
-
-    loop {
-        let wake = tokio::select! {
-            event = watch.recv() => Wake::Event(event),
-            _ = sync_tick.tick() => Wake::Sync,
-            _ = idle_tick.tick() => Wake::Idle,
-            _ = member_tick.tick() => Wake::Member,
-            _ = io.stop.as_mut() => Wake::Stop,
-        };
-        match wake {
-            Wake::Stop => return Ok(()),
-            Wake::Event(result) => match result {
-                Ok(event) => relay.event(event).await,
-                Err(error) => bail!("Discord gateway stopped: {error}"),
-            },
-            Wake::Sync => {
-                relay.reconnect_if_due().await;
-                if !relay.paused && !relay.broken {
-                    // A failed daemon call marks the connection broken; the loop
-                    // keeps running and reconnects at the next tick.
-                    if let Err(error) = relay.sync().await {
-                        relay.mark_broken();
-                        tracing::warn!(%error, "gw sync failed; marking daemon broken");
-                    }
-                }
-            }
-            Wake::Idle => {
-                relay.reconnect_if_due().await;
-                if !relay.paused
-                    && !relay.broken
-                    && let Err(error) = relay.pump().await
-                {
-                    relay.mark_broken();
-                    tracing::warn!(%error, "gw pump failed; marking daemon broken");
-                }
-            }
-            Wake::Member => relay.member_check().await,
-        }
-    }
+fn stored_author(loaded: &Loaded) -> anyhow::Result<String> {
+    loaded
+        .pairing
+        .as_ref()
+        .map(|pairing| pairing.user_id.clone())
+        .ok_or_else(|| anyhow!("not paired; run with --pair"))
 }
 
 pub async fn pair_only(
@@ -176,6 +122,68 @@ struct Relay {
 }
 
 impl Relay {
+    async fn initial_sync(&mut self) {
+        if let Err(error) = self.sync().await {
+            // Section 2.5: a daemon outage during startup leaves the relay alive and broken,
+            // rebuilt by the reconnect path at the next tick; only the local setup in
+            // `run` before this sync ends the run.
+            tracing::warn!(%error, "initial gateway sync failed");
+            self.mark_broken();
+        }
+    }
+
+    async fn serve(
+        &mut self,
+        mut watch: Watch,
+        mut stop: Pin<Box<dyn Future<Output = ()> + Send>>,
+    ) -> anyhow::Result<()> {
+        let mut sync_tick = time::interval(self.config.sync);
+        let mut idle_tick = time::interval(self.config.idle);
+        let mut member_tick = time::interval(self.config.member_check);
+        sync_tick.set_missed_tick_behavior(MissedTickBehavior::Delay);
+        idle_tick.set_missed_tick_behavior(MissedTickBehavior::Delay);
+        member_tick.set_missed_tick_behavior(MissedTickBehavior::Delay);
+
+        loop {
+            tokio::select! {
+                result = watch.recv() => match result {
+                    Ok(event) => self.event(event).await,
+                    Err(error) => bail!("Discord gateway stopped: {error}"),
+                },
+                _ = sync_tick.tick() => self.sync_tick().await,
+                _ = idle_tick.tick() => self.idle_tick().await,
+                _ = member_tick.tick() => self.member_check().await,
+                _ = stop.as_mut() => return Ok(()),
+            }
+        }
+    }
+
+    async fn sync_tick(&mut self) {
+        self.reconnect_if_due().await;
+        // A failed daemon call marks the connection broken; the loop
+        // keeps running and reconnects at the next tick.
+        if self.is_serving()
+            && let Err(error) = self.sync().await
+        {
+            self.mark_broken();
+            tracing::warn!(%error, "gw sync failed; marking daemon broken");
+        }
+    }
+
+    async fn idle_tick(&mut self) {
+        self.reconnect_if_due().await;
+        if self.is_serving()
+            && let Err(error) = self.pump().await
+        {
+            self.mark_broken();
+            tracing::warn!(%error, "gw pump failed; marking daemon broken");
+        }
+    }
+
+    fn is_serving(&self) -> bool {
+        !self.paused && !self.broken
+    }
+
     fn mark_broken(&mut self) {
         self.broken = true;
         self.next_reconnect = Instant::now() + self.config.reconnect;
@@ -345,28 +353,16 @@ async fn pair(
     }
     let code = random_hex::<6>()?;
     (io.announce)(&format!("post this code in the control channel: {code}"));
-    let event = time::timeout(Duration::from_secs(10 * 60), async {
-        loop {
-            match watch.recv().await {
-                Ok(event) if event.channel == control_channel && event.text.trim() == code => {
-                    break Ok(event);
-                }
-                Ok(_) => continue,
-                Err(error) => break Err(anyhow!("Discord gateway stopped: {error}")),
-            }
-        }
-    })
-    .await
-    .map_err(|_| anyhow!("pairing timed out"))??;
-    if !relay_files::valid_id(&event.author) {
+    let author = await_code(watch, control_channel, &code).await?;
+    if !relay_files::valid_id(&author) {
         bail!("pairing refused: the message author is not a Discord user ID");
     }
     let prompt = match &loaded.pairing {
         Some(old) => format!(
             "replace Discord account {} with {}? [y/N]",
-            old.user_id, event.author
+            old.user_id, author
         ),
-        None => format!("bind Discord account {}? [y/N]", event.author),
+        None => format!("bind Discord account {author}? [y/N]"),
     };
     let mut confirm = std::mem::replace(&mut io.confirm, Box::new(|_| false));
     let accepted = tokio::task::spawn_blocking(move || confirm(&prompt)).await?;
@@ -375,8 +371,28 @@ async fn pair(
     }
     let pairing = Pairing {
         guild_id: loaded.guild_id.clone(),
-        user_id: event.author,
+        user_id: author,
     };
     relay_files::write_pairing(loaded.layout.root(), &pairing)?;
     Ok(pairing)
+}
+
+async fn await_code(
+    watch: &mut Watch,
+    control_channel: &str,
+    code: &str,
+) -> anyhow::Result<String> {
+    time::timeout(Duration::from_secs(10 * 60), async {
+        loop {
+            match watch.recv().await {
+                Ok(event) if event.channel == control_channel && event.text.trim() == code => {
+                    break Ok(event.author);
+                }
+                Ok(_) => continue,
+                Err(error) => break Err(anyhow!("Discord gateway stopped: {error}")),
+            }
+        }
+    })
+    .await
+    .map_err(|_| anyhow!("pairing timed out"))?
 }

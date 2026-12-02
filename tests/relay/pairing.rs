@@ -720,3 +720,71 @@ async fn gateway_run_pair_binary_prompts_and_writes_record() {
         before
     );
 }
+
+#[tokio::test]
+async fn a_fatal_discord_close_ends_pairing() {
+    let (home, daemon) = start_daemon().await;
+    let discord = FakeDiscord::new("123", 2).await;
+    let ws = fatal_close_ws().await;
+    valid_gateway(home.path());
+    let mut config = discord.discord_config();
+    config.gateway_url = ws.url.clone();
+    let loaded = relay_files::load(home.path()).unwrap();
+    let task = tokio::spawn(pair_only(
+        loaded,
+        config,
+        a2amx::relay::PairIo {
+            announce: Box::new(|_| {}),
+            confirm: Box::new(|_| true),
+        },
+    ));
+    let error = settled(task).await.unwrap_err().to_string();
+    assert!(
+        error.contains("Discord gateway stopped:"),
+        "unexpected error: {error}"
+    );
+    daemon.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn pairing_accepts_the_code_with_surrounding_whitespace() {
+    let (home, daemon) = start_daemon().await;
+    let discord = FakeDiscord::new("123", 2).await;
+    valid_gateway(home.path());
+    let loaded = relay_files::load(home.path()).unwrap();
+    let (code_tx, code_rx) = tokio::sync::oneshot::channel();
+    let code_tx = std::sync::Mutex::new(Some(code_tx));
+    let task = tokio::spawn(pair_only(
+        loaded,
+        discord.discord_config(),
+        a2amx::relay::PairIo {
+            announce: Box::new(move |line| {
+                if let Some(code) = line.strip_prefix("post this code in the control channel: ")
+                    && let Some(tx) = code_tx.lock().unwrap().take()
+                {
+                    let _ = tx.send(code.to_owned());
+                }
+            }),
+            confirm: Box::new(|_| true),
+        },
+    ));
+    let code = code_rx.await.unwrap();
+    let control = eventually(|| async {
+        discord
+            .channels()
+            .into_iter()
+            .find(|(_, kind, name, _)| *kind == 0 && name == "control")
+            .map(|(id, _, _, _)| id)
+    })
+    .await;
+    discord
+        .push_message(&control, "789", &format!("  {code}\n"))
+        .await
+        .unwrap();
+    assert!(settled(task).await.is_ok());
+    let record = fs::read_to_string(home.path().join("state/gateway/pairing.json")).unwrap();
+    let pairing: a2amx::relay_files::Pairing = serde_json::from_str(&record).unwrap();
+    assert_eq!(pairing.guild_id, "123");
+    assert_eq!(pairing.user_id, "789");
+    daemon.shutdown().await.unwrap();
+}

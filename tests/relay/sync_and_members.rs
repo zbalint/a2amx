@@ -79,17 +79,12 @@ async fn unpaired_relay_refuses_without_pairing_record() {
     let discord = FakeDiscord::new("123", 2).await;
     valid_gateway(home.path());
     let loaded = relay_files::load(home.path()).unwrap();
-    let error = run(
+    let rx = spawn_relay_on_thread(
         loaded,
         discord.discord_config(),
-        Io {
-            stop: Box::pin(std::future::pending()),
-            pair: None,
-        },
-    )
-    .await
-    .unwrap_err()
-    .to_string();
+        Box::pin(std::future::pending()),
+    );
+    let error = settled_rx(rx).await.unwrap_err().to_string();
     assert!(error.contains("not paired; run with --pair"));
     daemon.shutdown().await.unwrap();
 }

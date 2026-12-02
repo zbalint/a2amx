@@ -53,8 +53,88 @@ fn valid_gateway(home: &std::path::Path) {
 async fn wait_for_member_checks(discord: &FakeDiscord, baseline: u64) {
     eventually(|| async { (discord.member_count_requests() >= baseline + 2).then_some(()) }).await;
 }
+
+async fn fatal_close_ws() -> common::fake_discord::WsFake {
+    use common::fake_discord::{hello, next_json, send_json, ws_fake};
+    use futures_util::SinkExt;
+    use serde_json::json;
+    use tokio_tungstenite::tungstenite::{
+        Message,
+        protocol::{CloseFrame, frame::coding::CloseCode},
+    };
+
+    ws_fake(1, |_index, mut socket| async move {
+        hello(&mut socket, 100).await;
+        let identify = next_json(&mut socket).await.unwrap();
+        assert_eq!(identify["op"], 2);
+        send_json(
+            &mut socket,
+            json!({"op":0,"s":1,"t":"READY","d":{"session_id":"session"}}),
+        )
+        .await;
+        let _ = socket
+            .send(Message::Close(Some(CloseFrame {
+                code: CloseCode::from(4004_u16),
+                reason: "auth".into(),
+            })))
+            .await;
+    })
+    .await
+}
+
+fn spawn_relay(
+    home: &std::path::Path,
+    discord: &FakeDiscord,
+) -> (
+    tokio::sync::oneshot::Sender<()>,
+    tokio::task::JoinHandle<anyhow::Result<()>>,
+) {
+    let (stop_tx, stop_rx) = tokio::sync::oneshot::channel();
+    let loaded = relay_files::load(home).unwrap();
+    let task = tokio::spawn(run(
+        loaded,
+        discord.discord_config(),
+        Io {
+            stop: Box::pin(async move {
+                let _ = stop_rx.await;
+            }),
+            pair: None,
+        },
+    ));
+    (stop_tx, task)
+}
+
+// A relay that spins (a mutant that drops the watch-error bail busy-loops on the sticky
+// fatal close) would starve a timeout on the test's own runtime; its own thread and runtime
+// keep the bound in `settled_rx` firing so the test fails in seconds instead of hanging.
+fn spawn_relay_on_thread(
+    loaded: Loaded,
+    discord_config: a2amx::discord::DiscordConfig,
+    stop: std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>>,
+) -> tokio::sync::oneshot::Receiver<anyhow::Result<()>> {
+    let (done_tx, done_rx) = tokio::sync::oneshot::channel();
+    std::thread::spawn(move || {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("relay test runtime");
+        let result = runtime.block_on(run(loaded, discord_config, Io { stop, pair: None }));
+        let _ = done_tx.send(result);
+    });
+    done_rx
+}
+
+async fn settled_rx(rx: tokio::sync::oneshot::Receiver<anyhow::Result<()>>) -> anyhow::Result<()> {
+    tokio::time::timeout(std::time::Duration::from_secs(15), rx)
+        .await
+        .expect("relay task must settle")
+        .expect("relay thread finished without panic")
+}
+
 mod config_loading;
 mod gateway_token_and_client;
 mod outbound_and_reconnect;
 mod pairing;
+mod pairing_guards;
+mod startup_failures;
 mod sync_and_members;
