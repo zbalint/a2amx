@@ -209,8 +209,9 @@ impl SeamFixture {
         );
         relay_files::write_pairing(
             home.path(),
+            a2amx::config::Provider::Discord,
             &relay_files::Pairing {
-                guild_id: "123".into(),
+                workspace_id: "123".into(),
                 user_id: "456".into(),
             },
         )
@@ -343,8 +344,9 @@ async fn relay_uses_the_providers_name_in_a_fatal_watch_error() {
     valid_gateway(home.path());
     relay_files::write_pairing(
         home.path(),
+        a2amx::config::Provider::Discord,
         &relay_files::Pairing {
-            guild_id: "123".into(),
+            workspace_id: "123".into(),
             user_id: "456".into(),
         },
     )
@@ -421,8 +423,9 @@ async fn already_paired_warning_and_replace_prompt_use_the_providers_name() {
     valid_gateway(home.path());
     relay_files::write_pairing(
         home.path(),
+        a2amx::config::Provider::Discord,
         &relay_files::Pairing {
-            guild_id: "123".into(),
+            workspace_id: "123".into(),
             user_id: "456".into(),
         },
     )

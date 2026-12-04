@@ -109,7 +109,7 @@ pub(super) async fn run_gateway_stop(home: &Path) -> anyhow::Result<std::process
 
 pub(super) async fn run_gateway(home: PathBuf, pair: bool, pair_only: bool) -> anyhow::Result<()> {
     let loaded = crate::relay::load(&home)?;
-    let mut discord = DiscordConfig::new(loaded.token.clone(), loaded.guild_id.clone());
+    let mut discord = DiscordConfig::new(loaded.token.clone(), loaded.workspace_id.clone());
     discord.api_base = loaded.config.api_base.clone();
     discord.gateway_url = loaded.config.gateway_url.clone();
     let pair_io = (pair || pair_only).then(|| PairIo {

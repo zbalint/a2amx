@@ -397,11 +397,11 @@ The resolved a2amx root is `<root>` (`--home`, then `A2AMX_HOME`, then `$HOME/.a
 
 The `config` module owns `config/daemon.toml`: it resolves each daemon key as flag or environment, then file,
 then the Rust default, and the daemon command (`src/commands/daemon.rs`) hands the result to `DaemonConfig`. `a2amx config show`
-prints the same resolution with each value's source. It also owns `config/gateway.toml`: eight public keys
-(`guild_id`, the control category and channel, `max_members` and four intervals as duration strings, with an `ms`
+prints the same resolution with each value's source. It also owns `config/gateway.toml` and `Provider`: nine public keys
+(`provider`, `workspace_id` with legacy `guild_id`, the control category and channel, `max_members` and four intervals as duration strings, with an `ms`
 unit) and two test-only endpoint keys; the gateway commands `gateway token` and `gateway up` write the commented
 template once, and `relay_files::load` reads the file through its strict owner-only reader and fails when
-`guild_id` is not set. It also owns `config/client.toml`: two keys (`prefix`, `viewer_after`) read by every
+`workspace_id` is not set (it also reads `pairing.json`, accepting legacy `guild_id` and writing `workspace_id`). It also owns `config/client.toml`: two keys (`prefix`, `viewer_after`) read by every
 command except the harness adapters, and the daemon writes its commented template once at start; a flag or
 environment value beats the file, and `config show` labels each key `default`, `file` or `override`.
 

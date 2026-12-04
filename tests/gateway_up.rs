@@ -442,7 +442,7 @@ fn gateway_token_and_up_create_gateway_template_once() {
         String::from_utf8_lossy(&output.stderr)
     );
     let template = fs::read_to_string(layout.gateway_config()).unwrap();
-    assert!(template.contains("# guild_id ="));
+    assert!(template.contains("# workspace_id ="));
     assert_eq!(
         fs::metadata(layout.gateway_config())
             .unwrap()
@@ -453,7 +453,7 @@ fn gateway_token_and_up_create_gateway_template_once() {
     );
     let original = template.clone();
     let output = run_gateway_up(home.path(), false, "");
-    assert_error_contains(output.clone(), "guild_id");
+    assert_error_contains(output.clone(), "workspace_id");
     assert_error_contains(output, "not set");
     assert_eq!(
         fs::read_to_string(layout.gateway_config()).unwrap(),
@@ -515,12 +515,12 @@ fn gateway_up_on_token_only_root_writes_template_then_reports_missing_guild() {
     fs::write(layout.discord_token(), "bot-token\n").unwrap();
     fs::set_permissions(layout.discord_token(), fs::Permissions::from_mode(0o600)).unwrap();
     let output = run_gateway_up(home.path(), false, "");
-    assert_error_contains(output.clone(), "guild_id");
+    assert_error_contains(output.clone(), "workspace_id");
     assert_error_contains(output, "not set");
     assert!(
         fs::read_to_string(layout.gateway_config())
             .unwrap()
-            .contains("# guild_id =")
+            .contains("# workspace_id =")
     );
 }
 

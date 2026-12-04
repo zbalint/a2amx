@@ -49,7 +49,7 @@ async fn pairing_existing_record_warns_replaces_and_announces_after_write() {
                             .lock()
                             .unwrap()
                             .push(pairing.is_some_and(|pairing| {
-                                pairing.guild_id == "123" && pairing.user_id == "789"
+                                pairing.workspace_id == "123" && pairing.user_id == "789"
                             }));
                     }
                 }),
@@ -98,7 +98,7 @@ async fn pairing_existing_record_warns_replaces_and_announces_after_write() {
     assert_eq!(*persisted_on_success.lock().unwrap(), vec![true]);
     let record = fs::read_to_string(home.path().join("state/gateway/pairing.json")).unwrap();
     let pairing: a2amx::relay_files::Pairing = serde_json::from_str(&record).unwrap();
-    assert_eq!(pairing.guild_id, "123");
+    assert_eq!(pairing.workspace_id, "123");
     assert_eq!(pairing.user_id, "789");
     assert_eq!(
         fs::metadata(home.path().join("state/gateway/pairing.json"))
@@ -148,7 +148,7 @@ async fn pairing_without_record_announces_after_write() {
                             .lock()
                             .unwrap()
                             .push(pairing.is_some_and(|pairing| {
-                                pairing.guild_id == "123" && pairing.user_id == "789"
+                                pairing.workspace_id == "123" && pairing.user_id == "789"
                             }));
                     }
                 }),
@@ -468,7 +468,7 @@ async fn pairing_true_confirmation_writes_record_with_ids() {
     .await;
     let record = fs::read_to_string(home.path().join("state/gateway/pairing.json")).unwrap();
     let pairing: a2amx::relay_files::Pairing = serde_json::from_str(&record).unwrap();
-    assert_eq!(pairing.guild_id, "123");
+    assert_eq!(pairing.workspace_id, "123");
     assert_eq!(pairing.user_id, "789");
     assert!(prompt.lock().unwrap().as_deref() == Some("bind Discord account 789? [y/N]"));
     task.abort();
@@ -634,7 +634,7 @@ async fn gateway_run_pair_binary_prompts_and_writes_record() {
         let record = fs::read_to_string(home.path().join("state/gateway/pairing.json")).ok()?;
         serde_json::from_str::<a2amx::relay_files::Pairing>(&record)
             .ok()
-            .filter(|pairing| pairing.guild_id == "123" && pairing.user_id == "999")
+            .filter(|pairing| pairing.workspace_id == "123" && pairing.user_id == "999")
             .map(|_| ())
     })
     .await;
@@ -786,7 +786,7 @@ async fn pairing_accepts_the_code_with_surrounding_whitespace() {
     assert!(settled(task).await.is_ok());
     let record = fs::read_to_string(home.path().join("state/gateway/pairing.json")).unwrap();
     let pairing: a2amx::relay_files::Pairing = serde_json::from_str(&record).unwrap();
-    assert_eq!(pairing.guild_id, "123");
+    assert_eq!(pairing.workspace_id, "123");
     assert_eq!(pairing.user_id, "789");
     daemon.shutdown().await.unwrap();
 }

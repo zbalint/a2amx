@@ -12,6 +12,10 @@ All notable user-visible changes are listed here. The format follows
 
 ### Changed
 
+- The gateway config names its workspace `workspace_id` and has a new `provider` key (only `discord`, the default, is accepted). The old key `guild_id` still loads in `gateway.toml` and `pairing.json`, so an existing setup needs no change. **Breaking in one direction:** a `pairing.json` written by this version uses `workspace_id`, which an older a2amx cannot read. A file that sets both `workspace_id` and `guild_id` is refused. `a2amx config show`, the written `gateway.toml` template and the `gateway up` "not set" error use the new key.
+
+- The CodeScene step of `scripts/prepush-fast.sh` now compares against the merge-base with `origin/master`, so a finding that was already pushed stays listed until it is fixed (it used to compare against the previous push and hide it). `CODESCENE_BASE` overrides the base. A failure of `cs` or of its output is now an error; findings stay advisory and never fail the script or CI. CI no longer sets `CODESCENE_BASE`.
+
 - The activity notices no longer watch a session while it is starting: a Claude, Codex or OMP session that has not yet shown its ready screen is not observed, so starting a team no longer produces `idle (was working)` notices for peers that did no work. A `working_after` below ten seconds can still announce the screen drawn when the session becomes ready. Agy and generic sessions are unchanged. This is not a breaking change.
 
 - The activity notices ignore a peer's reset and the ten seconds after its first ready screen or the end of a reset. Short `working_after` and `idle_after` values no longer announce a start or a reset as work. A Generic session is unchanged. The `starting` flag in `a2amx list` is unchanged.

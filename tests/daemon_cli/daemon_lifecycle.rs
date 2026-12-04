@@ -409,7 +409,8 @@ limits.lease = \"1d\"  (default)\n\
 limits.code_ttl = \"10m\"  (default)\n\
 \n\
 gateway.toml: {} (absent)\n\
-guild_id = (unset)  (default)\n\
+provider = \"discord\"  (default)\n\
+workspace_id = (unset)  (default)\n\
 control_category = \"a2amx\"  (default)\n\
 control_channel = \"control\"  (default)\n\
 max_members = 2  (default)\n\
@@ -427,7 +428,7 @@ viewer_after = \"5m\"  (default)\n",
     );
     let text = stdout(&output);
     assert_eq!(text, expected);
-    assert_eq!(text.lines().count(), 26);
+    assert_eq!(text.lines().count(), 27);
     assert!(!home.join("config/daemon.toml").exists());
     assert!(!home.join("config/gateway.toml").exists());
     assert!(!home.join("config/client.toml").exists());

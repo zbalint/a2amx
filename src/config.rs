@@ -20,7 +20,7 @@ pub use client_file::{
     load_client, show_client,
 };
 pub use gateway_file::{
-    GatewaySettings, LoadedGateway, ensure_gateway_file, gateway_template, load_gateway,
+    GatewaySettings, LoadedGateway, Provider, ensure_gateway_file, gateway_template, load_gateway,
     show_gateway,
 };
 

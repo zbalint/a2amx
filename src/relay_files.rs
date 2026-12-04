@@ -7,13 +7,16 @@ use anyhow::{Context, bail};
 use rustix::fs::OFlags;
 use serde::{Deserialize, Serialize};
 
+use crate::config::Provider;
+
 const MAX_FILE_BYTES: usize = 64 * 1024;
 
 #[derive(Debug, Clone)]
 pub struct Loaded {
     pub layout: crate::layout::Layout,
+    pub provider: Provider,
     pub token: String,
-    pub guild_id: String,
+    pub workspace_id: String,
     pub config: crate::config::GatewaySettings,
     pub pairing: Option<Pairing>,
 }
@@ -21,7 +24,8 @@ pub struct Loaded {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Pairing {
-    pub guild_id: String,
+    #[serde(alias = "guild_id")]
+    pub workspace_id: String,
     pub user_id: String,
 }
 
@@ -47,11 +51,11 @@ pub fn load(home: &Path) -> anyhow::Result<Loaded> {
     }
     let loaded_config = crate::config::load_gateway(&layout)?;
     let config_path = layout.gateway_config();
-    let guild_id = loaded_config.guild_id.clone().ok_or_else(|| {
+    let workspace_id = loaded_config.workspace_id.clone().ok_or_else(|| {
         crate::config::file_error(
             &config_path,
-            "guild_id",
-            "not set; add guild_id = \"<your Discord server id>\"",
+            "workspace_id",
+            "not set; add workspace_id = \"<your Discord server id>\"",
         )
     })?;
 
@@ -61,7 +65,12 @@ pub fn load(home: &Path) -> anyhow::Result<Loaded> {
             let bytes = read_secure(&pairing_path)?;
             let pairing: Pairing = serde_json::from_slice(&bytes)
                 .with_context(|| format!("invalid pairing file {}", pairing_path.display()))?;
-            validate_pairing(&pairing, &guild_id, &pairing_path)?;
+            validate_pairing(
+                &pairing,
+                loaded_config.provider,
+                &workspace_id,
+                &pairing_path,
+            )?;
             Some(pairing)
         }
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
@@ -72,8 +81,9 @@ pub fn load(home: &Path) -> anyhow::Result<Loaded> {
     };
     Ok(Loaded {
         layout,
+        provider: loaded_config.provider,
         token,
-        guild_id,
+        workspace_id,
         config: loaded_config.settings,
         pairing,
     })
@@ -87,8 +97,8 @@ pub fn write_token(home: &Path, token: &str) -> anyhow::Result<()> {
     atomic_write(&layout.discord_token(), token.as_bytes(), 0o600)
 }
 
-pub fn write_pairing(home: &Path, pairing: &Pairing) -> anyhow::Result<()> {
-    if !valid_id(&pairing.guild_id) || !valid_id(&pairing.user_id) {
+pub fn write_pairing(home: &Path, provider: Provider, pairing: &Pairing) -> anyhow::Result<()> {
+    if !provider.valid_id(&pairing.workspace_id) || !provider.valid_id(&pairing.user_id) {
         bail!("pairing ids must be digit strings");
     }
     let layout = crate::layout::Layout::new(home.to_owned());
@@ -96,18 +106,19 @@ pub fn write_pairing(home: &Path, pairing: &Pairing) -> anyhow::Result<()> {
     atomic_write(&layout.pairing(), &payload, 0o600)
 }
 
-fn validate_pairing(pairing: &Pairing, guild_id: &str, path: &Path) -> anyhow::Result<()> {
-    if !valid_id(&pairing.guild_id) || !valid_id(&pairing.user_id) {
+fn validate_pairing(
+    pairing: &Pairing,
+    provider: Provider,
+    workspace_id: &str,
+    path: &Path,
+) -> anyhow::Result<()> {
+    if !provider.valid_id(&pairing.workspace_id) || !provider.valid_id(&pairing.user_id) {
         bail!("invalid ids in {}", path.display());
     }
-    if pairing.guild_id != guild_id {
-        bail!("pairing guild_id differs from config guild_id");
+    if pairing.workspace_id != workspace_id {
+        bail!("pairing workspace_id differs from config workspace_id");
     }
     Ok(())
-}
-
-pub(crate) fn valid_id(value: &str) -> bool {
-    (1..=20).contains(&value.len()) && value.bytes().all(|byte| byte.is_ascii_digit())
 }
 
 pub(crate) fn valid_name(value: &str) -> bool {

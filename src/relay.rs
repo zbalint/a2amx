@@ -357,7 +357,7 @@ async fn pair<P: ChatProvider>(
     if let Some(old) = &loaded.pairing {
         (io.announce)(&format!(
             "warning: this gateway is already paired with {name} account {} in server {}; confirming a new pairing replaces it, and the old account can no longer message your agents",
-            old.user_id, old.guild_id
+            old.user_id, old.workspace_id
         ));
     }
     let code = random_hex::<6>()?;
@@ -379,10 +379,10 @@ async fn pair<P: ChatProvider>(
         bail!("pairing not confirmed");
     }
     let pairing = Pairing {
-        guild_id: loaded.guild_id.clone(),
+        workspace_id: loaded.workspace_id.clone(),
         user_id: author,
     };
-    relay_files::write_pairing(loaded.layout.root(), &pairing)?;
+    relay_files::write_pairing(loaded.layout.root(), loaded.provider, &pairing)?;
     Ok(pairing)
 }
 

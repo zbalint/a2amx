@@ -61,7 +61,7 @@ differs, follow Discord's own documentation:
 3. Copy the bot token. Treat it like a password; never put it in a command argument, an
    environment variable, a log, or a message. Reset it in the developer portal if it leaks.
 4. Create a private server with no invite link. Enable developer mode in Discord and copy the
-   server ID (the `guild_id`).
+   server ID (the `workspace_id`).
 5. Invite the bot to that server with **Manage Channels**, **View Channels**, and **Send
    Messages**. Manage Channels lets A2AMX create team categories and agent channels. A2AMX does
    not read message history: inbound messages arrive through the Discord websocket, so Read
@@ -85,10 +85,11 @@ a2amx gateway token
 ```
 
 It stores the value as `<root>/config/secrets/discord.token` with mode `0600` and creates a
-commented `<root>/config/gateway.toml` template once. Set `guild_id` in that file:
+commented `<root>/config/gateway.toml` template once. Set `workspace_id` in that file (the old
+name `guild_id` still loads):
 
 ```toml
-guild_id = "123456789012345678"
+workspace_id = "123456789012345678"
 ```
 
 The template is owner-only (`0600`) and is never rewritten. The gateway file must be a regular,
@@ -96,7 +97,8 @@ owner-only file no larger than 64 KiB; symlinks and broad permissions are refuse
 
 | Key | Default | Meaning |
 | --- | --- | --- |
-| `guild_id` | required | Discord server ID: 1–20 ASCII digits |
+| `provider` | `discord` | Chat provider (`discord`) |
+| `workspace_id` | required | Discord server ID: 1–20 ASCII digits (`guild_id` is accepted as the old name) |
 | `control_category` | `a2amx` | Category containing the control channel |
 | `control_channel` | `control` | Channel for pairing and lease codes |
 | `max_members` | `2` | Maximum approximate Discord member count; at least 1 |
@@ -332,7 +334,7 @@ pairing writes use mode `0600`; the daemon's state files and dedup file use the 
 | `<root>/log/gateway.log` | Current user, `0600` | Background startup and relay log; opened hardened by the launcher |
 | `<root>/config/secrets/discord.token` | Checked by `read_secure` above | Discord bot token entered with `gateway token` |
 | `<root>/config/gateway.toml` | Checked by `read_secure` above | Gateway configuration |
-| `<root>/state/gateway/pairing.json` | Checked by `read_secure` above | Paired Discord server/user IDs |
+| `<root>/state/gateway/pairing.json` | Checked by `read_secure` above | Paired `workspace_id` and `user_id` (`guild_id` is accepted when loading older files) |
 | `<root>/state/gateway/seen.json` | Current user, `0600` | Last handled Discord message ID per channel for deduplication |
 | `<root>/run/link/addr` | Daemon user, `0600` | Daemon address exposed to the gateway |
 | `<root>/run/link/gateway.token` | Daemon user, `0600` | Gateway-authentication token exposed to the gateway |

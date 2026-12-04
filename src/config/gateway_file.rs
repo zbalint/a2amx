@@ -1,4 +1,5 @@
 use std::fs;
+use std::path::Path;
 use std::time::Duration;
 
 use anyhow::{Context, anyhow, bail};
@@ -10,9 +11,31 @@ use super::{
 };
 use crate::layout::Layout;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Provider {
+    Discord,
+}
+
+impl Provider {
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "discord" => Some(Self::Discord),
+            _ => None,
+        }
+    }
+
+    pub fn valid_id(self, id: &str) -> bool {
+        match self {
+            Self::Discord => crate::discord::valid_id(id),
+        }
+    }
+}
+
 #[derive(Debug, Deserialize, Default)]
 #[serde(deny_unknown_fields)]
 struct GatewayFile {
+    provider: Option<String>,
+    workspace_id: Option<String>,
     guild_id: Option<String>,
     control_category: Option<String>,
     control_channel: Option<String>,
@@ -40,7 +63,8 @@ pub struct GatewaySettings {
 
 #[derive(Debug, Clone)]
 pub struct LoadedGateway {
-    pub guild_id: Option<String>,
+    pub provider: Provider,
+    pub workspace_id: Option<String>,
     pub settings: GatewaySettings,
     pub sources: Vec<(&'static str, Source)>,
 }
@@ -53,9 +77,14 @@ struct GatewayKey {
     display: fn(&LoadedGateway) -> String,
 }
 
-fn gateway_display_guild(loaded: &LoadedGateway) -> String {
+fn gateway_display_provider(loaded: &LoadedGateway) -> String {
+    match loaded.provider {
+        Provider::Discord => "\"discord\"".into(),
+    }
+}
+fn gateway_display_workspace(loaded: &LoadedGateway) -> String {
     loaded
-        .guild_id
+        .workspace_id
         .as_deref()
         .map(|value| format!("\"{value}\""))
         .unwrap_or_else(|| "(unset)".into())
@@ -84,10 +113,16 @@ fn gateway_display_reconnect(loaded: &LoadedGateway) -> String {
 
 const GATEWAY_KEYS: &[GatewayKey] = &[
     GatewayKey {
-        name: "guild_id",
-        description: "Discord server ID (required to run the gateway).",
+        name: "provider",
+        description: "Chat provider the gateway talks to; only \"discord\" is supported.",
+        example: "\"discord\"",
+        display: gateway_display_provider,
+    },
+    GatewayKey {
+        name: "workspace_id",
+        description: "ID of the chat workspace: the Discord server ID (required to run the gateway).",
         example: "\"123456789012345678\"",
-        display: gateway_display_guild,
+        display: gateway_display_workspace,
     },
     GatewayKey {
         name: "control_category",
@@ -133,6 +168,44 @@ const GATEWAY_KEYS: &[GatewayKey] = &[
     },
 ];
 
+fn parse_provider(path: &Path, raw: Option<&str>) -> anyhow::Result<(Provider, Source)> {
+    let Some(raw) = raw else {
+        return Ok((Provider::Discord, Source::Default));
+    };
+    let Some(provider) = Provider::parse(raw) else {
+        bail!(
+            "{}",
+            file_error(path, "provider", "must be one of: discord")
+        );
+    };
+    Ok((provider, Source::File))
+}
+
+fn resolve_workspace_id(
+    path: &Path,
+    provider: Provider,
+    workspace_id: Option<String>,
+    guild_id: Option<String>,
+) -> anyhow::Result<(Option<String>, Source)> {
+    let (key, value) = match (workspace_id, guild_id) {
+        (Some(value), None) => ("workspace_id", value),
+        (None, Some(value)) => ("guild_id", value),
+        (None, None) => return Ok((None, Source::Default)),
+        (Some(_), Some(_)) => bail!(
+            "{}",
+            file_error(
+                path,
+                "workspace_id",
+                "guild_id is the old name of this key; set only one"
+            )
+        ),
+    };
+    if !provider.valid_id(&value) {
+        bail!("{}", file_error(path, key, "must be 1 to 20 digits"));
+    }
+    Ok((Some(value), Source::File))
+}
+
 pub fn load_gateway(layout: &Layout) -> anyhow::Result<LoadedGateway> {
     let path = layout.gateway_config();
     let text = match fs::symlink_metadata(&path) {
@@ -153,14 +226,9 @@ pub fn load_gateway(layout: &Layout) -> anyhow::Result<LoadedGateway> {
         .map(|text| toml::from_str(text).map_err(|error| anyhow!("{}: {error}", path.display())))
         .transpose()?
         .unwrap_or_default();
-    if let Some(value) = &file.guild_id
-        && !crate::relay_files::valid_id(value)
-    {
-        bail!(
-            "{}",
-            file_error(&path, "guild_id", "must be 1 to 20 digits")
-        );
-    }
+    let (provider, provider_source) = parse_provider(&path, file.provider.as_deref())?;
+    let (workspace_id, workspace_source) =
+        resolve_workspace_id(&path, provider, file.workspace_id, file.guild_id)?;
     for (key, value) in [
         ("control_category", file.control_category.as_deref()),
         ("control_channel", file.control_channel.as_deref()),
@@ -202,12 +270,6 @@ pub fn load_gateway(layout: &Layout) -> anyhow::Result<LoadedGateway> {
         .as_deref()
         .map(|value| parse_limited_duration(&path, "reconnect", value, DurationRule::Millis))
         .transpose()?;
-    let guild_source = if file.guild_id.is_some() {
-        Source::File
-    } else {
-        Source::Default
-    };
-    let guild_id = file.guild_id;
     let (control_category, category_source) =
         resolve("a2amx".to_owned(), file.control_category, None);
     let (control_channel, channel_source) =
@@ -239,10 +301,12 @@ pub fn load_gateway(layout: &Layout) -> anyhow::Result<LoadedGateway> {
         gateway_url,
     };
     Ok(LoadedGateway {
-        guild_id,
+        provider,
+        workspace_id,
         settings,
         sources: vec![
-            ("guild_id", guild_source),
+            ("provider", provider_source),
+            ("workspace_id", workspace_source),
             ("control_category", category_source),
             ("control_channel", channel_source),
             ("max_members", members_source),

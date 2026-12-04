@@ -369,7 +369,7 @@ fn duration_parser_and_formatter() {
 fn gateway_defaults_and_full_file() {
     let (_dir, layout) = layout();
     let loaded = config::load_gateway(&layout).unwrap();
-    assert_eq!(loaded.guild_id, None);
+    assert_eq!(loaded.workspace_id, None);
     assert_eq!(loaded.settings.control_category, "a2amx");
     assert_eq!(loaded.settings.control_channel, "control");
     assert_eq!(loaded.settings.max_members, 2);
@@ -388,7 +388,8 @@ fn gateway_defaults_and_full_file() {
 
     fs::write(
         layout.gateway_config(),
-        r#"guild_id = "123"
+        r#"provider = "discord"
+guild_id = "123"
 control_category = "ops"
 control_channel = "alerts"
 max_members = 5
@@ -403,7 +404,7 @@ gateway_url = "ws://fake.invalid/gateway"
     .unwrap();
     fs::set_permissions(layout.gateway_config(), fs::Permissions::from_mode(0o600)).unwrap();
     let loaded = config::load_gateway(&layout).unwrap();
-    assert_eq!(loaded.guild_id.as_deref(), Some("123"));
+    assert_eq!(loaded.workspace_id.as_deref(), Some("123"));
     assert_eq!(loaded.settings.control_category, "ops");
     assert_eq!(loaded.settings.control_channel, "alerts");
     assert_eq!(loaded.settings.max_members, 5);
@@ -438,7 +439,8 @@ fn gateway_template_and_show() {
     assert!(!template.contains("gateway_url"));
     let shown = config::show_gateway(&layout).unwrap();
     assert!(shown.contains("gateway.toml:"));
-    assert!(shown.contains("guild_id = (unset)  (default)"));
+    assert!(shown.contains("provider = \"discord\"  (default)"));
+    assert!(shown.contains("workspace_id = (unset)  (default)"));
     assert!(shown.contains("sync = \"15s\"  (default)"));
     let uncommented = template
         .lines()
@@ -451,7 +453,7 @@ fn gateway_template_and_show() {
     fs::write(layout.gateway_config(), format!("{uncommented}\n")).unwrap();
     fs::set_permissions(layout.gateway_config(), fs::Permissions::from_mode(0o600)).unwrap();
     let loaded = config::load_gateway(&layout).unwrap();
-    assert_eq!(loaded.guild_id.as_deref(), Some("123456789012345678"));
+    assert_eq!(loaded.workspace_id.as_deref(), Some("123456789012345678"));
     assert_eq!(loaded.settings.sync, Duration::from_secs(15));
 }
 #[test]
@@ -549,7 +551,8 @@ fn gateway_show_has_exact_absent_and_present_output_and_sources() {
     let (_dir, layout) = layout();
     let expected_absent = format!(
         "gateway.toml: {} (absent)\n\
-guild_id = (unset)  (default)\n\
+provider = \"discord\"  (default)\n\
+workspace_id = (unset)  (default)\n\
 control_category = \"a2amx\"  (default)\n\
 control_channel = \"control\"  (default)\n\
 max_members = 2  (default)\n\
@@ -570,7 +573,8 @@ reconnect = \"5s\"  (default)\n",
     fs::set_permissions(layout.gateway_config(), fs::Permissions::from_mode(0o600)).unwrap();
     let expected_present = format!(
         "gateway.toml: {} (present)\n\
-guild_id = \"123\"  (file)\n\
+provider = \"discord\"  (default)\n\
+workspace_id = \"123\"  (file)\n\
 control_category = \"a2amx\"  (default)\n\
 control_channel = \"control\"  (default)\n\
 max_members = 2  (default)\n\
@@ -587,7 +591,8 @@ reconnect = \"5s\"  (default)\n",
 fn gateway_sources_have_exact_table_order_and_values() {
     let (_dir, layout) = layout();
     let expected = [
-        ("guild_id", Source::Default),
+        ("provider", Source::Default),
+        ("workspace_id", Source::Default),
         ("control_category", Source::Default),
         ("control_channel", Source::Default),
         ("max_members", Source::Default),
@@ -600,7 +605,8 @@ fn gateway_sources_have_exact_table_order_and_values() {
     fs::write(layout.gateway_config(), "guild_id = \"123\"\n").unwrap();
     fs::set_permissions(layout.gateway_config(), fs::Permissions::from_mode(0o600)).unwrap();
     let expected_file = [
-        ("guild_id", Source::File),
+        ("provider", Source::Default),
+        ("workspace_id", Source::File),
         ("control_category", Source::Default),
         ("control_channel", Source::Default),
         ("max_members", Source::Default),
@@ -975,4 +981,105 @@ viewer_after = \"5m\"  (default)\n",
     assert!(!template.contains("daemon.toml"));
     assert!(!template.contains("gateway"));
     assert!(include_str!("../docs/configuration.md").contains(&template));
+}
+
+fn write_gateway_config(layout: &a2amx::layout::Layout, body: &str) {
+    fs::write(layout.gateway_config(), body).unwrap();
+    fs::set_permissions(layout.gateway_config(), fs::Permissions::from_mode(0o600)).unwrap();
+}
+
+fn assert_workspace_id_loads_from_file(body: &str) {
+    let (_dir, layout) = layout();
+    write_gateway_config(&layout, body);
+    let loaded = config::load_gateway(&layout).unwrap();
+    assert_eq!(loaded.workspace_id.as_deref(), Some("123"));
+    assert!(loaded.sources.contains(&("workspace_id", Source::File)));
+    let shown = config::show_gateway(&layout).unwrap();
+    assert!(shown.contains("workspace_id = \"123\"  (file)"), "{shown}");
+}
+
+#[test]
+fn provider_defaults_to_discord() {
+    let (_dir, layout) = layout();
+    let loaded = config::load_gateway(&layout).unwrap();
+    assert_eq!(loaded.provider, config::Provider::Discord);
+    assert!(loaded.sources.contains(&("provider", Source::Default)));
+    let shown = config::show_gateway(&layout).unwrap();
+    assert!(
+        shown.contains("provider = \"discord\"  (default)"),
+        "{shown}"
+    );
+}
+
+#[test]
+fn explicit_provider_discord_is_accepted() {
+    let (_dir, layout) = layout();
+    write_gateway_config(&layout, "provider = \"discord\"\n");
+    let loaded = config::load_gateway(&layout).unwrap();
+    assert_eq!(loaded.provider, config::Provider::Discord);
+    assert!(loaded.sources.contains(&("provider", Source::File)));
+    let shown = config::show_gateway(&layout).unwrap();
+    assert!(shown.contains("provider = \"discord\"  (file)"), "{shown}");
+}
+
+#[test]
+fn unknown_provider_is_rejected_naming_the_key() {
+    for body in [
+        "provider = \"slack\"\n".to_owned(),
+        "provider = \"Discord\"\n".to_owned(),
+        "provider = \" discord \"\n".to_owned(),
+        "provider = \"\"\n".to_owned(),
+        "provider = \"slack\"\nworkspace_id = \"123\"\nguild_id = \"456\"\n".to_owned(),
+    ] {
+        let (_dir, layout) = layout();
+        write_gateway_config(&layout, &body);
+        let error = config::load_gateway(&layout).unwrap_err().to_string();
+        assert!(
+            error.contains("provider") && error.contains("must be one of: discord"),
+            "{error}"
+        );
+    }
+}
+
+#[test]
+fn workspace_id_loads_and_shows_as_workspace_id() {
+    assert_workspace_id_loads_from_file("workspace_id = \"123\"\n");
+}
+
+#[test]
+fn legacy_guild_id_loads_as_workspace_id() {
+    assert_workspace_id_loads_from_file("guild_id = \"123\"\n");
+}
+
+#[test]
+fn workspace_id_and_guild_id_together_are_rejected() {
+    for body in [
+        "workspace_id = \"123\"\nguild_id = \"456\"\n",
+        "workspace_id = \"123\"\nguild_id = \"123\"\n",
+    ] {
+        let (_dir, layout) = layout();
+        write_gateway_config(&layout, body);
+        let error = config::load_gateway(&layout).unwrap_err().to_string();
+        assert!(
+            error.contains("workspace_id") && error.contains("old name"),
+            "{error}"
+        );
+    }
+}
+
+#[test]
+fn invalid_workspace_id_is_rejected_naming_the_key_as_written() {
+    for (body, key) in [
+        ("workspace_id = \"abc\"\n", "workspace_id"),
+        ("workspace_id = \"\"\n", "workspace_id"),
+        ("workspace_id = \"123456789012345678901\"\n", "workspace_id"),
+    ] {
+        let (_dir, layout) = layout();
+        write_gateway_config(&layout, body);
+        let error = config::load_gateway(&layout).unwrap_err().to_string();
+        assert!(
+            error.contains(key) && error.contains("must be 1 to 20 digits"),
+            "{error}"
+        );
+    }
 }

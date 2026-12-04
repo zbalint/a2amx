@@ -97,12 +97,14 @@ fails every command during argument parsing, including adapters.
 ## `gateway.toml`
 
 The gateway commands create this file once when it is absent (`gateway token` or `gateway up`) and
-never rewrite it. Set `guild_id`, then restart the gateway to apply changes.
+never rewrite it. Set `workspace_id`, then restart the gateway to apply changes.
 
 ```toml
 # A2AMX gateway settings. Restart the gateway to apply changes. a2amx writes this file once and never rewrites it.
-# guild_id: Discord server ID (required to run the gateway).
-# guild_id = "123456789012345678"
+# provider: Chat provider the gateway talks to; only "discord" is supported.
+# provider = "discord"
+# workspace_id: ID of the chat workspace: the Discord server ID (required to run the gateway).
+# workspace_id = "123456789012345678"
 # control_category: Discord category for the control channel.
 # control_category = "a2amx"
 # control_channel: Discord channel used for control messages.
@@ -121,7 +123,8 @@ never rewrite it. Set `guild_id`, then restart the gateway to apply changes.
 
 | Key | Default | Rule |
 | --- | --- | --- |
-| `guild_id` | unset | 1–20 ASCII digits; required by `gateway up` |
+| `provider` | `discord` | `discord` |
+| `workspace_id` | unset | 1–20 ASCII digits; required by `gateway up` (`guild_id` is accepted as the old name of this key) |
 | `control_category` | `a2amx` | 1–100 lowercase letters, digits, or `-` |
 | `control_channel` | `control` | 1–100 lowercase letters, digits, or `-` |
 | `max_members` | `2` | At least 1 |

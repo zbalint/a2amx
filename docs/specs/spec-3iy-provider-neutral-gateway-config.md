@@ -107,3 +107,18 @@ Known flaky tests: none known; a flaky relay test is rerun once and recorded.
 
 The first diff checks both-keys before the provider parse and then reaches an `unreachable!` arm in `resolve_workspace_id`, whose contract relies on the caller's earlier check. Replace that with the both-keys error inside the match arm of `resolve_workspace_id` (one place decides what the two keys mean) and delete the early check in `load_gateway`; the only visible effect is the order in section 3, which this amendment states (an invalid provider is reported before the both-keys error). Section 3.4's text and every pin stay the same. Scope: `src/config/gateway_file.rs` only, plus one assertion in `tests/config.rs` that a file with both keys and `provider = "slack"` reports the provider error (so the order is pinned).
 
+## Review record
+
+Models: architect Claude Sonnet 5.5; consultant Claude (model not confirmed); developer (senior) Gemini via agy (planning, working and advisor Gemini 4 Hydrogen, Medium); tester opencode-go/deepseek-v4.1-flash. BLOCKED/amend cycles: 0; one amendment (section 10), from the architect's own review.
+
+| Found at | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| draft review | consultant | the test-change list missed about a dozen lines in four files (the exact `config show` text in `tests/daemon_cli/daemon_lifecycle.rs`, the template and `gateway up` error assertions in `tests/gateway_up.rs`, the template uncomment in `tests/relay/config_loading.rs`, six `pairing.guild_id` reads in `tests/relay/pairing.rs`) and the docs block pinned byte for byte by `docs_template_is_consistent` | applied before lock |
+| draft review | consultant | the `provider` template entry had no description or example (the template test loads every example); acceptance 3's `rg` matched two lines; acceptance 6 checked nothing (`gateway status` never loads these files); `Provider::name` was unused; the `AGENTS.md` and `docs/architecture.md` rows were not in scope; two pins could pass on HEAD for the key name alone; the mutation list missed six mutants and one equivalent one | applied before lock |
+| architect review | architect | `resolve_workspace_id` ended in `unreachable!` whose contract depended on an earlier check in the caller | amendment 1 (the both-keys error inside the match arm; the provider is parsed first); pinned by a both-keys-plus-bad-provider case |
+| tester pass | tester | a mutant of `Provider::parse` using `trim()` survived (gap): `provider = " discord "` would load | whitespace and empty provider cases added to the unknown-provider pin; killed |
+| tester pass | tester | the 20/21-digit boundary was not pinned for pairing files | a named boundary test; the `<= 21` mutant of `discord::valid_id` is killed by it |
+| tester pass | tester | the spec's section 9 item 4 enumeration omits the parameter declaration and match pattern lines of `resolve_workspace_id` | wording only, no change |
+
+Remaining: the mutant that makes `write_pairing` or `validate_pairing` ignore the `provider` argument is equivalent while `Provider` has one arm; spec 3iz must pin it. `config.rs` and `tests/config.rs` carry the findings they had at HEAD plus none new; whole-tree `cs check` count 769 (unchanged). Public interface: breaking in one direction (a newly written `pairing.json`), recorded in the changelog. All changes are tagged `engineering`.
+

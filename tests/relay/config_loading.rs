@@ -19,7 +19,7 @@ fn load_reads_defaults_and_pairing() {
         0o600,
     );
     let loaded = relay_files::load(home.path()).unwrap();
-    assert_eq!(loaded.guild_id, "123");
+    assert_eq!(loaded.workspace_id, "123");
     assert_eq!(loaded.config.control_category, "a2amx");
     assert_eq!(loaded.config.control_channel, "control");
     assert_eq!(loaded.config.max_members, 2);
@@ -40,7 +40,7 @@ fn load_rejects_missing_or_comments_only_gateway_guild() {
         let error = relay_files::load(home.path()).unwrap_err().to_string();
         assert!(
             error.contains("gateway.toml")
-                && error.contains("guild_id")
+                && error.contains("workspace_id")
                 && error.contains("not set"),
             "{error}"
         );
@@ -48,7 +48,7 @@ fn load_rejects_missing_or_comments_only_gateway_guild() {
 }
 
 #[test]
-fn gateway_template_with_guild_id_loads_through_relay() {
+fn gateway_template_with_workspace_id_loads_through_relay() {
     let home = tempdir().unwrap();
     let layout = a2amx::layout::Layout::new(home.path().to_path_buf());
     layout.ensure().unwrap();
@@ -58,15 +58,15 @@ fn gateway_template_with_guild_id_loads_through_relay() {
     let template = template
         .lines()
         .map(|line| {
-            line.strip_prefix("# guild_id = ")
-                .map(|value| format!("guild_id = {value}"))
+            line.strip_prefix("# workspace_id = ")
+                .map(|value| format!("workspace_id = {value}"))
                 .unwrap_or_else(|| line.to_owned())
         })
         .collect::<Vec<_>>()
         .join("\n");
     write_file(&layout.gateway_config(), &format!("{template}\n"), 0o600);
     assert_eq!(
-        relay_files::load(home.path()).unwrap().guild_id,
+        relay_files::load(home.path()).unwrap().workspace_id,
         "123456789012345678"
     );
 }
@@ -155,17 +155,21 @@ fn load_rejects_bad_values_and_oversized_config() {
     assert!(error.contains("64 KiB"), "{error}");
 }
 
-#[test]
-fn load_rejects_pairing_for_another_guild() {
+fn assert_mismatched_pairing_rejected(pairing_json: &str, expected: &str) {
     let home = tempdir().unwrap();
     valid_gateway(home.path());
     write_file(
         &home.path().join("state/gateway/pairing.json"),
-        r#"{"guild_id":"999","user_id":"456"}"#,
+        pairing_json,
         0o600,
     );
     let error = relay_files::load(home.path()).unwrap_err().to_string();
-    assert!(error.contains("pairing"), "{error}");
+    assert!(error.contains(expected), "{error}");
+}
+
+#[test]
+fn load_rejects_pairing_for_another_guild() {
+    assert_mismatched_pairing_rejected(r#"{"guild_id":"999","user_id":"456"}"#, "pairing");
 }
 
 #[test]
@@ -198,5 +202,100 @@ fn load_rejects_symlinked_config_and_pairing() {
             file
         };
         assert!(error.contains(expected), "{error}");
+    }
+}
+
+#[test]
+fn legacy_pairing_with_guild_id_loads() {
+    let home = tempdir().unwrap();
+    valid_gateway(home.path());
+    write_file(
+        &home.path().join("state/gateway/pairing.json"),
+        r#"{"guild_id":"123","user_id":"456"}"#,
+        0o600,
+    );
+    let loaded = relay_files::load(home.path()).unwrap();
+    assert_eq!(loaded.pairing.as_ref().unwrap().workspace_id, "123");
+}
+
+#[test]
+fn write_pairing_writes_workspace_id() {
+    let home = tempdir().unwrap();
+    valid_gateway(home.path());
+    relay_files::write_pairing(
+        home.path(),
+        a2amx::config::Provider::Discord,
+        &relay_files::Pairing {
+            workspace_id: "123".into(),
+            user_id: "456".into(),
+        },
+    )
+    .unwrap();
+    let raw = fs::read_to_string(home.path().join("state/gateway/pairing.json")).unwrap();
+    assert_eq!(raw, r#"{"workspace_id":"123","user_id":"456"}"#);
+    let loaded = relay_files::load(home.path()).unwrap();
+    assert_eq!(loaded.pairing.as_ref().unwrap().workspace_id, "123");
+    assert_eq!(loaded.pairing.as_ref().unwrap().user_id, "456");
+}
+
+#[test]
+fn write_pairing_rejects_ids_the_provider_rejects() {
+    let home = tempdir().unwrap();
+    valid_gateway(home.path());
+    for (workspace_id, user_id) in [("not-digits", "456"), ("123", "not-digits")] {
+        let error = relay_files::write_pairing(
+            home.path(),
+            a2amx::config::Provider::Discord,
+            &relay_files::Pairing {
+                workspace_id: workspace_id.into(),
+                user_id: user_id.into(),
+            },
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(
+            error.contains("pairing ids must be digit strings"),
+            "{error}"
+        );
+    }
+}
+
+#[test]
+fn load_rejects_invalid_pairing_ids() {
+    for pairing_json in [
+        r#"{"workspace_id":"not-digits","user_id":"456"}"#,
+        r#"{"workspace_id":"123","user_id":"not-digits"}"#,
+    ] {
+        assert_mismatched_pairing_rejected(pairing_json, "invalid ids in");
+    }
+}
+
+#[test]
+fn pairing_workspace_id_must_match_config() {
+    assert_mismatched_pairing_rejected(
+        r#"{"workspace_id":"999","user_id":"456"}"#,
+        "pairing workspace_id differs from config workspace_id",
+    );
+}
+
+#[test]
+fn pairing_id_length_boundary_accepts_20_and_rejects_21_digits() {
+    let home = tempdir().unwrap();
+    valid_gateway(home.path());
+    let twenty = "12345678901234567890";
+    write_file(
+        &home.path().join("state/gateway/pairing.json"),
+        &format!(r#"{{"workspace_id":"123","user_id":"{twenty}"}}"#),
+        0o600,
+    );
+    let loaded = relay_files::load(home.path()).unwrap();
+    assert_eq!(loaded.pairing.as_ref().unwrap().user_id, twenty);
+
+    let twenty_one = "123456789012345678901";
+    for pairing_json in [
+        format!(r#"{{"workspace_id":"{twenty_one}","user_id":"456"}}"#),
+        format!(r#"{{"workspace_id":"123","user_id":"{twenty_one}"}}"#),
+    ] {
+        assert_mismatched_pairing_rejected(&pairing_json, "invalid ids in");
     }
 }
