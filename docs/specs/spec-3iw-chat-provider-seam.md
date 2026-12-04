@@ -1,0 +1,115 @@
+# Spec 3iw: a chat-provider seam under the gateway relay (spec A of the Slack provider)
+
+## 0. Status
+
+LOCKED after consultant review m_11043 (applied: pin 3 rewritten to a rejecting stub, the `pair` and `await_code` signatures, the stub mechanism, `pub mod chat`, adapter style, the argument-rewrite and import lines of section 4, the `discord` row of the module table, the deferrals of section 5; no rule of the target shape changed). Context `a2amx-slack-provider`. Location: main checkout `/home/zbalint/workspace/a2amx`, branch `develop`, base the commit that carries this spec.
+
+Scope (may edit): new `src/chat.rs` and its `pub mod chat;` line in `src/lib.rs` (public: `run` exposes the bound and the integration tests implement the trait); `src/relay.rs`; `src/discord.rs` (one trait impl for `Discord`) and `src/discord/watch.rs` (one trait impl for `Watch`); `src/commands/gateway.rs` (build `Discord` from the config and pass it to the relay); `tests/relay/` (mechanical argument rewrite at the call sites of section 4, one new module `tests/relay/provider_seam.rs` registered in `tests/relay/main.rs`); `docs/architecture.md` and the `relay`, `discord` and new `chat` rows of the module table in `AGENTS.md` (same commit as the responsibility move).
+Does not touch: `src/gateway.rs` (including `Event`, `MAX_CHAT_CHARS`, `split_message`), `src/relay_files.rs`, `src/config/`, `src/layout.rs`, `src/gateway_launch.rs`, `src/gateway_proc.rs`, `src/cli.rs`, the inherent API of `Discord` and `Watch` (every existing `pub` item keeps its signature and behavior), `tests/discord/`, `tests/common/fake_discord.rs`, every file format, every user-visible text for a Discord setup.
+
+## 1. Why
+
+The owner wants a second remote messaging provider, Slack, one provider active at a time (decided 2026-12-04, with the slicing "seam first, then Slack"). `src/gateway.rs` is already chat-independent, but `src/relay.rs` is not: it imports `Discord`, `DiscordConfig` and `Watch`, builds the client inside `run` and `pair_only`, and words its pairing lines and fatal errors with the literal "Discord". Slack cannot be added without either copying the relay (rejected: it duplicates pairing, sync, outbound and reconnect logic) or giving the relay a seam. This spec adds the seam and changes no behavior: Discord is the only implementation, and the existing relay tests are the pins.
+
+Rejected: one spec for the seam and Slack (a Discord regression would be hard to tell from new code); a `dyn` trait object (the relay owns one provider for its whole life, so a generic costs nothing and avoids boxing futures); an `async_trait` dependency (native `impl Future` in traits is available at the pinned toolchain); a trait over `DiscordConfig` (config shapes differ per provider and belong to the provider's own constructor); moving `Event` or the length limit out of `gateway` (spec B decides what Slack needs there, with Slack's real limits).
+
+Prior lesson: spec 3iu split `relay::run` and `relay::pair` and left them unchanged in signature; the tick tests there depend on timing, so this spec must not reorder any await in `run`, `serve` or `pump`.
+
+## 2. Target shape
+
+New module `src/chat.rs`, owning one decision: what the relay needs of a chat service. About 40 lines, no policy.
+
+```rust
+pub trait ChatWatch: Send {
+    fn recv(&mut self) -> impl Future<Output = anyhow::Result<Event>> + Send;
+}
+
+pub trait ChatProvider: Send + Sync + 'static {
+    type Watch: ChatWatch + 'static;
+    fn name(&self) -> &'static str;
+    fn valid_user_id(&self, id: &str) -> bool;
+    fn member_count(&self) -> impl Future<Output = anyhow::Result<u64>> + Send;
+    fn ensure_category(&self, name: &str) -> impl Future<Output = anyhow::Result<String>> + Send;
+    fn ensure_text_channel(&self, category: &str, name: &str)
+        -> impl Future<Output = anyhow::Result<String>> + Send;
+    fn send(&self, channel: &str, text: &str) -> impl Future<Output = anyhow::Result<()>> + Send;
+    fn watch(&self) -> Self::Watch;
+}
+```
+
+- `name` is the display name used in user-visible lines (`"Discord"`).
+- `valid_user_id` replaces the relay's call to `relay_files::valid_id` on the pairing author in `pair`, so a provider with another id shape (Slack ids are letters and digits) decides what a user id is.
+- The four async methods are exactly the calls `Relay` and `connect_control` make on `Discord` today: `member_count`, `ensure_category`, `ensure_text_channel`, `send`. `watch` is the existing `Discord::watch`.
+- Errors are `anyhow::Error`: the relay never branches on a provider error, it logs it, adds context, or propagates it (read in section 6). A provider keeps its own typed error and converts at the trait impl.
+
+`src/relay.rs`:
+
+- `pub async fn run<P: ChatProvider>(loaded: Loaded, chat: P, mut io: Io) -> anyhow::Result<()>` and `pub async fn pair_only<P: ChatProvider>(loaded: Loaded, chat: P, mut io: PairIo) -> anyhow::Result<()>`: the second argument is now the provider instead of `DiscordConfig`; the body no longer calls `Discord::new`.
+- `Relay<P: ChatProvider>` holds `chat: P` where it held `discord: Discord`; `serve` takes `P::Watch`; `connect_control`, `pair` and `await_code` are generic the same way, with these signatures: `connect_control<P: ChatProvider>(loaded: &Loaded, chat: &P) -> anyhow::Result<(String, P::Watch)>`, `pair<P: ChatProvider>(loaded: &Loaded, chat: &P, control_channel: &str, watch: &mut P::Watch, io: &mut PairIo) -> anyhow::Result<Pairing>` (it needs the provider for `valid_user_id` and `name`), and `await_code<W: ChatWatch>(name: &str, watch: &mut W, control_channel: &str, code: &str) -> anyhow::Result<String>` (it needs only the name for its `{} gateway stopped` text).
+- Every `Discord` literal in a user-visible line becomes `chat.name()`: the two `paired with {} account {}; starting the gateway ...` announcements, the pairing warning `already paired with {} account {} in server {}`, the confirm prompts `replace {} account {} with {}? [y/N]` and `bind {} account {author}? [y/N]`, the pairing refusal `the message author is not a {} user ID`, and the two `{} gateway stopped: {error}` errors (the word "server" in two of these lines stays; spec B decides the per-provider noun). For Discord every one of these texts is byte-for-byte unchanged.
+- The author-id check in `pair` is `chat.valid_user_id(&author)`; `relay_files::valid_id` stays in `relay_files` for the files' own use.
+- The three `tracing::warn!` messages that say "Discord reply failed" and "Discord outbound post failed" become `chat reply failed` and `chat outbound post failed` with a `provider = name` field. This is the one log-text change; no test pins these strings (section 6, grep).
+- No await moves: the order inside `run`, `serve`, `sync`, `pump` and the tick arms is unchanged.
+
+`src/discord.rs` and `src/discord/watch.rs`: `impl ChatProvider for Discord { type Watch = Watch; ... }` and `impl ChatWatch for Watch`. Each method is written as an `async fn` in the impl (allowed against the trait's `-> impl Future + Send`; a hand-written `fn ... -> impl Future { async move {..} }` would trip `clippy::manual_async_fn`), calls the inherent method of the same name and converts the error with plain `From` (`?`), never `.context(...)`: the relay prints `{error}` and two tests pin the text that follows `gateway stopped:`. `name` returns `"Discord"`; `valid_user_id` calls the existing private `valid_id`. The inherent methods stay `pub` and unchanged (tests/discord uses them). These impls are adapters, not pass-through helpers: they carry the provider's typed error across the seam.
+
+`src/commands/gateway.rs` (`run_gateway`): build the `Discord` from the loaded config exactly as the `DiscordConfig` is built now (`api_base`, `gateway_url`), call `Discord::new(config)`, and pass it to `relay::pair_only` and `relay::run`. Provider selection by config is spec B; this spec has one provider and no `match`.
+
+## 3. Pins
+
+The existing 46 relay tests and 31 discord tests are the behavior pins; none of their assertions changes. One new module, `tests/relay/provider_seam.rs`, pins what the seam promises, using a stub provider defined in that module (no network; it records calls and replays scripted events). Each pin is a named test:
+
+1. `relay_uses_the_providers_name_in_pairing_lines`: a stub named `"Stubchat"` whose `valid_user_id` accepts digit ids pairs through `pair_only` with a digit author; the announce lines contain `Stubchat account` and never `Discord`.
+2. `relay_uses_the_providers_name_in_a_fatal_watch_error`: a `pairing.json` with digit ids is written with `relay_files::write_pairing`, the stub's watch fails, and `run` (with `pair: None`) returns an error that contains `Stubchat gateway stopped:`.
+3. `pairing_asks_the_provider_whether_the_author_is_a_user_id`: the stub's `valid_user_id` rejects every id; the author in the code message is `789`, a digits-only id that `relay_files::valid_id` accepts; `pair_only` fails with `not a Stubchat user ID` and `pairing.json` is not written. A digits check left in the relay would accept `789` and fail this pin. (An accepting stub with a non-digit author cannot be pinned: `write_pairing` and `validate_pairing` still require digit ids; that is spec B.)
+4. `relay_syncs_channels_and_sends_through_the_provider`: with an agent listed by the daemon, after the control-channel calls the stub records `ensure_category` with the agent's team, `ensure_text_channel` with the category id it returned and the agent's name, and, for an outbound message, `send` with the channel id and each piece; the assertions name the arguments, so swapped arguments fail.
+
+Stub mechanism (the pins need it stated): the stub is `Sync`, records its calls in a `Mutex`, and keeps the receiver of a `tokio::sync::mpsc` channel in a `Mutex<Option<_>>` that `watch(&self)` takes once; the test feeds events through the sender. `pair` generates its code at run time and reveals it only through the `announce` line `post this code in the control channel: {code}`, so the test's `announce` closure parses the code and sends an event whose channel is the id the stub's `ensure_text_channel` returned for the control channel and whose text is the code. `Loaded` comes from `relay_files::load` after the existing gateway-file helper of `tests/relay`; the daemon comes from `tests/common`; `a2amx::gateway::Event` is public.
+
+Pins 1-4 cannot compile before the change (the stub needs `ChatProvider`); they are written first as compile-red and turn green with section 2, which the spec states instead of pretending a runtime red phase.
+
+## 4. Test call sites
+
+`relay::run` and `relay::pair_only` change their second parameter from `DiscordConfig` to the provider. The 24 direct calls under `tests/relay/` (`pairing.rs` 11, `outbound_and_reconnect.rs` 5, `sync_and_members.rs` 5, `main.rs` 2 in `spawn_relay` and `spawn_relay_on_thread`, `pairing_guards.rs` 1; `rg` counts at base) and the tests that go through those helpers pass `Discord::new(<the same config expression>)`; the helper's parameter stays a `DiscordConfig` and builds the `Discord` inside. Not every call passes the expression inline (`pairing.rs` around lines 420 and 425 passes a `config` variable; `startup_failures.rs` mutates `config.gateway_url` and goes through `spawn_relay_on_thread`), so the rewrite is of the second argument of `run` and `pair_only` whatever it is (`ast-grep` on the call, then review), plus a `use a2amx::discord::Discord;` line in each edited file. No assertion, name or timing changes; the diff of those files shows only the argument rewrites and the import lines.
+
+## 5. Out of scope
+
+- A Slack client, Slack config keys, a provider selector in `gateway.toml`, a `slack.token` file, per-provider secrets and pairing fields (`guild_id`, `discord.token`, the pairing record shape): spec B. This spec keeps every file format and config key.
+- The pairing record's id validation (`relay_files::write_pairing`, `validate_pairing`, and `Loaded.guild_id` / `Pairing.guild_id`) still requires digit ids, so `valid_user_id` is half a seam until spec B moves that validation with it; `Event.message_id: u64` and the dedup file (Slack timestamps map to `u64` in the provider, decided in spec B); `MAX_CHAT_CHARS`, `split_message` and `Discord::send`'s own length rejection (Slack's limit forces a provider-level maximum or a `gateway` change); channel-name rules; the word "server" in the pairing line `in server {}` and in both `server has {} members` lines (`relay.rs` lines 93 and 331): spec B.
+- `gateway_launch` secret names, the sandbox argument vector, `gateway_proc`, the daemon's `gateway` role and `Origin::Human`: unchanged.
+- Any CodeScene-driven restructuring of `src/gateway.rs` (it scores 8.41, with findings this spec does not touch).
+- Any new behavior, including provider-specific rate limiting.
+
+## 6. Claims about existing code
+
+| Claim | Where | How |
+| --- | --- | --- |
+| `relay.rs` uses `Discord` only through `member_count`, `ensure_category`, `ensure_text_channel`, `send`, `watch`, `Watch::recv` and `Discord::new` | `src/relay.rs:11,31,79,90-106,233,265,280,316,325` | read |
+| the relay never branches on a Discord error type: errors are `?`-propagated, `.context(...)`, logged with `%error`, or interpolated with `{error}` | `src/relay.rs:100-105,151,234,317,392` | read |
+| `Discord` and `Watch` are `Send + Sync + 'static`-compatible: `run` is already spawned with `tokio::spawn` in tests | `tests/relay/main.rs:94` | read (the compiler confirms in implementation) |
+| `relay_files::valid_id` and `discord::valid_id` accept the same set (1 to 20 ASCII digits) | `src/relay_files.rs:109`, `src/discord.rs:438` | read |
+| two tests pin the text `Discord gateway stopped:` | `tests/relay/pairing.rs:743`, `tests/relay/startup_failures.rs:99` | probed (`rg "gateway stopped" tests`) |
+| no test pins the log strings `Discord reply failed` or `Discord outbound post failed` | `rg "reply failed\|outbound post failed" tests` returned nothing | probed |
+| baseline at the base commit: `cargo test --test relay --test discord` 46 and 31 passed; `cs check`: `relay.rs` 10.00, `discord.rs` 10.00, no findings in either | run before drafting | probed |
+| `Discord::new` takes a `DiscordConfig` by value; its only `src` callers are the two in `relay.rs` (lines 31 and 79); `run_gateway` builds a `DiscordConfig` and hands it to the relay | `rg "Discord::new" src` | probed |
+| `write_pairing` bails on non-digit user ids and `load` rejects such a record, so a non-digit author cannot pair in this spec | `src/relay_files.rs:90-92,99-101` | read (consultant) |
+| `relay_files::valid_id` has callers beyond `pair`: `config/gateway_file.rs:157`, `write_pairing`, `validate_pairing` | `rg "valid_id" src` | read (consultant) |
+| `pair` generates the pairing code with `random_hex` and shows it only through `announce` (relay.rs:354-356), and `await_code` matches `event.channel == control_channel` | `src/relay.rs:354-356,388` | read |
+| the pairing-line tests assert exact Discord texts, so the substitution must reproduce them | `tests/relay/pairing.rs` (67 mentions) | read at lock; the consultant is asked to falsify this |
+
+## 7. Acceptance
+
+Run from the main checkout; every one must pass with no warnings.
+
+- `cargo test`, `cargo clippy --all-targets -- -D warnings`, `cargo fmt --check` (judge: the commands; the tester reruns them on the final snapshot).
+- `cargo test --test relay --test discord`: 46 + 4 relay tests and 31 discord tests pass; the 46 and 31 are the same tests with no assertion change (judge: `git diff` of `tests/relay/` outside `provider_seam.rs` and its `main.rs` registration shows only the section 4 argument rewrites and import lines; the architect reads it).
+- No `Discord` type or `DiscordConfig` remains in `src/relay.rs`: `rg -n "Discord" src/relay.rs` matches only comments, if any, and none of `Discord::`, `DiscordConfig`, `crate::discord` (judge: the command).
+- Every Discord user-visible text is unchanged: the architect diffs the normalized string literals of `src/relay.rs` (placeholder `{}` for `{name}` and for the new `{}` provider-name slots) against the base and confirms each differs only by the substituted name.
+- `rg -n "impl.*ChatProvider" src` shows one definition-free impl line, `impl ChatProvider for Discord` in `src/discord.rs`, and `rg -n "trait ChatProvider" src` only `src/chat.rs`.
+- Semgrep and `scripts/prepush-fast.sh` pass; `cs check src/relay.rs src/chat.rs src/discord.rs` introduces no finding (judge: the architect; a finding is a prompt to read the design, not to contort it).
+- Mutation pass (tester, scratch snapshot, every mutant under a timeout): the provider name hardcoded as `"Discord"` in each of the eight texts of section 2 (pins 1, 2 and the existing tests kill them); `valid_user_id` replaced by a digits check in `pair` (pin 3); `ensure_category` and `ensure_text_channel` swapped or called in the other order in `sync` (pin 4); `send` skipped for the second piece (pin 4 or the existing outbound tests); `Discord`'s `valid_user_id` returning `true` (the existing pairing refusal test); `watch()` called twice (existing tests). Survivors are named and classified per `AGENTS.md`.
+- The tester also asks what the spec does not say: a provider whose `watch` ends without an error, or whose `send` returns an error on a long piece, behave as the relay behaves for Discord today (the existing tests cover the Discord case; the stub need not).
+
+## 8. Order of side effects
+
+Pure refactor: no filesystem, authorization or launch order changes. `run` and `pair_only` connect to the daemon, then the chat control channel, then pair, exactly as before; a rejected pairing writes no `pairing.json` (unchanged `relay_files::write_pairing` placement).
