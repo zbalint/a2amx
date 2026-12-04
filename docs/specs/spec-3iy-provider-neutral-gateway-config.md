@@ -122,3 +122,5 @@ Models: architect Claude Sonnet 5.5; consultant Claude (model not confirmed); de
 
 Remaining: the mutant that makes `write_pairing` or `validate_pairing` ignore the `provider` argument is equivalent while `Provider` has one arm; spec 3iz must pin it. `config.rs` and `tests/config.rs` carry the findings they had at HEAD plus none new; whole-tree `cs check` count 769 (unchanged). Public interface: breaking in one direction (a newly written `pairing.json`), recorded in the changelog. All changes are tagged `engineering`.
 
+Pre-push advisory after the commit: `src/config/gateway_file.rs: degraded Large Method: load_gateway decreases from 120 to 111 lines of code, threshold = 70`. The method was already a Large Method at the last release (120 lines); this spec shortened it by 9 and `cs delta` lists it because the function changed. It is a real finding, not a false positive, and stays open for the triage spec. `SeamFixture::start` grew from 72 to 73 lines (a `Pairing` literal gained its field line); candidate 9's row is updated.
+
