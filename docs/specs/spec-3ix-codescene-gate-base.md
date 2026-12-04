@@ -113,3 +113,18 @@ All on the final tree, driven with the real script (the whole script runs, gitle
 10. After the push, the first CI run of the hygiene job (the architect reads it): green, and its step summary shows the merge-base line.
 
 Contract tests: none of these exist as Rust tests; the stub-driven cases are run by the tester and are the contract. No test in the repository pins the changed texts (claims table, last row).
+
+## Review record
+
+Models: architect Claude Sonnet 5.5; consultant Claude (model not confirmed); developer (senior) Gemini via agy (planning, working and advisor Gemini 4 Hydrogen, Medium); tester opencode-go/deepseek-v4.1-flash. BLOCKED/amend cycles: 0; no amendment after the lock.
+
+| Found at | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| draft review | consultant | the script header comment (lines 1 to 7) says the step never fails, false after the spec, and was outside the edit scope; the comment above `timeout 300` also becomes false | scope widened, rewrite named (F1) |
+| draft review | consultant | acceptance case 3 not derivable: the spec did not say the printed base is the resolved sha; merge-base failure and the root-commit count had no stated behavior; the finding count could be computed with `wc -l` (prints 1 for none); the CI step summary would lose the finding list; the skip rule named forks only (Dependabot gets no Actions secrets either); the mutation list left six mutants unkilled; acceptance runs the whole script | all applied before lock (F2 to F9) |
+| draft review | consultant | the new base buries the "what did this push introduce" view that specs 3iv and 3iw used | `CODESCENE_BASE=@{u}` restores it, said in AGENTS.md (F7) |
+| tester pass | tester | no findings; 17 mutants: 14 killed, two equivalent (the `type == "object"` conjunct; a bare merge-base assignment, since bash clears errexit in a command substitution), one unobservable (`timeout 300`) | none needed |
+| architect review | architect | none; one transient full-script exit 1 in the tester's probe battery (stderr lost) is unconfirmed; two fresh full runs by the architect exited 0 | recorded as unexplained |
+
+Remaining: the first CI run of the hygiene job after the push is the only check of acceptance case 10 (that `origin/master` and the merge-base resolve in CI's checkout and that the token reaches `cs`). With the new base the step prints one line per finding introduced since the last release, 80 at the probe and 392 from the root commit; that list is the input for the triage spec before the gate can become blocking. Tags: no change was made only to satisfy a threshold; all `engineering`.
+

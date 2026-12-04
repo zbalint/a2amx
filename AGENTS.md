@@ -66,11 +66,14 @@ not shrink when files are deleted, and a full host disk has crashed the VM befor
 
 ## CodeScene
 
-`scripts/prepush-fast.sh` also runs `cs delta` (CodeScene code health) over the commits being pushed and prints
-the findings they introduced or made worse. It is advisory: it never fails the script or CI, because the
-existing large files would fail every change. A missing `cs` or `jq` is still an error; a failing or timed-out
-`cs delta` (no token, bad base) prints a "skipped" line. The code-health goal is no file over 1,000 lines, tests
-included; the report flags a file that grows past it.
+`scripts/prepush-fast.sh` runs `cs delta` from the merge-base with `origin/master` (the released
+baseline) to `HEAD`, so a finding pushed earlier stays listed until fixed. `CODESCENE_BASE` overrides
+it (all zeros means the root commit; a value that does not resolve is an error); setting
+`CODESCENE_BASE=@{u}` (or a commit sha) restores the view of only the commits about to be pushed,
+which the baseline's findings otherwise bury. Findings are advisory and never fail the script or CI;
+a failure of `cs` or of its output is an error, except a CI run without `CS_ACCESS_TOKEN`. The
+code-health goal is no file over 1,000 lines, tests included; the report flags a file that grows
+past it.
 
 ## Engineering standard
 

@@ -4,7 +4,7 @@
 # Run before scripts/prepush-sonar.sh. CI runs this same script in its hygiene job, so a local
 # pass means the same checks pass there. Needs gitleaks, cargo-deny, actionlint, zizmor, semgrep,
 # cs (CodeScene) and jq on PATH; a missing tool is an error, not a skip. The CodeScene step at the
-# end only reports: it never fails the script.
+# end is advisory on findings (they never fail the script), while a tool or output failure is an error.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -40,22 +40,85 @@ if [[ "$test_count" -eq 0 || "$test_count" -ne "${#rule_files[@]}" ]]; then
   exit 1
 fi
 
-# CodeScene code health, advisory: the owner decided it must never block a push or a CI run, since
-# the existing large files would fail every change. It lists the findings the pushed commits
-# introduced or made worse. CODESCENE_BASE overrides the base (CI sets it); locally the base is
-# the upstream branch, so the range is the commits about to be pushed.
-base="${CODESCENE_BASE:-$(git rev-parse --abbrev-ref --symbolic-full-name '@{u}' 2>/dev/null || echo origin/develop)}"
-status=0
-# The timeout keeps a stalled licence or network call from cancelling the CI job as failed.
-report="$(CS_DISABLE_VERSION_CHECK=1 timeout 300 cs delta "$base" HEAD --output-format json)" || status=$?
-if [[ "$status" -eq 0 ]] && findings="$(jq -r '
-  .[] | .name as $file | .findings[]
-  | select(.["change-type"] == "introduced" or .["change-type"] == "degraded")
-  | "\($file): \(.["change-type"]) \(.category): \(.["change-details"][0].description // "")"' <<<"$report")"; then
-  summary="CodeScene (advisory) since ${base}: ${findings:-no introduced or degraded findings}"
-else
-  summary="CodeScene skipped: cs delta against ${base} or reading its output failed (status ${status}); this step is advisory"
+resolve_initial_commit() {
+  local roots=()
+  mapfile -t roots < <(git rev-list --max-parents=0 HEAD)
+  if (( ${#roots[@]} != 1 )); then
+    echo "CodeScene failed: expected exactly one initial commit, found ${#roots[@]}" >&2
+    exit 1
+  fi
+  printf '%s\n' "${roots[0]}"
+}
+
+resolve_codescene_base() {
+  local candidate
+  if [[ -n "${CODESCENE_BASE:-}" ]]; then
+    if [[ "$CODESCENE_BASE" =~ ^0+$ ]]; then
+      resolve_initial_commit
+      return
+    fi
+    if candidate="$(git rev-parse --verify --quiet "${CODESCENE_BASE}^{commit}")"; then
+      printf '%s\n' "$candidate"
+      return
+    fi
+    echo "CodeScene failed: CODESCENE_BASE does not resolve to a commit: ${CODESCENE_BASE}" >&2
+    exit 1
+  fi
+
+  if git rev-parse --verify --quiet "origin/master^{commit}" >/dev/null; then
+    if candidate="$(git merge-base HEAD origin/master 2>/dev/null)" && [[ -n "$candidate" ]]; then
+      printf '%s\n' "$candidate"
+      return
+    fi
+    echo "CodeScene failed: no merge-base of HEAD and origin/master" >&2
+    exit 1
+  fi
+
+  resolve_initial_commit
+}
+
+# CodeScene code health: the base is the released baseline (merge-base with origin/master) so a
+# pushed finding stays visible until it is fixed. Findings are advisory by the owner's decision
+# until the triage spec; tool or output failures still fail the script.
+base="$(resolve_codescene_base)"
+if [[ -n "${GITHUB_ACTIONS:-}" && -z "${CS_ACCESS_TOKEN:-}" ]]; then
+  summary="CodeScene skipped: no CS_ACCESS_TOKEN in this CI run"
+  printf '%s\n' "$summary"
+  if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
+    printf '%s\n' "$summary" >> "$GITHUB_STEP_SUMMARY"
+  fi
+  exit 0
 fi
+status=0
+# A stalled licence or network call times out after 300s and fails the script and CI job.
+report="$(CS_DISABLE_VERSION_CHECK=1 timeout 300 cs delta "$base" HEAD --output-format json --include-metadata)" || status=$?
+if (( status != 0 )); then
+  echo "CodeScene failed: cs delta against ${base} exited with status ${status}" >&2
+  exit 1
+fi
+if ! jq -e 'type == "object" and (.metadata.status | type == "string") and (.results | type == "array")' >/dev/null 2>&1 <<<"$report"; then
+  echo "CodeScene failed: cs delta output against ${base} is not a valid metadata/results JSON object" >&2
+  exit 1
+fi
+if ! cs_status="$(jq -r '.metadata.status' <<<"$report")" \
+  || ! findings="$(jq -r '
+    .results[] | .name as $file | .findings[]
+    | select(.["change-type"] == "introduced" or .["change-type"] == "degraded")
+    | "\($file): \(.["change-type"]) \(.category): \(.["change-details"][0].description // "")"' <<<"$report")" \
+  || ! finding_count="$(jq -r '
+    [ .results[] | .findings[]
+      | select(.["change-type"] == "introduced" or .["change-type"] == "degraded")
+    ] | length' <<<"$report")"; then
+  echo "CodeScene failed: could not parse cs delta findings against ${base}" >&2
+  exit 1
+fi
+if [[ -n "$findings" ]]; then
+  printf '%s\n' "$findings"
+  if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
+    printf '%s\n' "$findings" >> "$GITHUB_STEP_SUMMARY"
+  fi
+fi
+summary="CodeScene (advisory) since ${base}: ${finding_count} introduced or degraded findings (status ${cs_status})"
 printf '%s\n' "$summary"
 if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
   printf '%s\n' "$summary" >> "$GITHUB_STEP_SUMMARY"

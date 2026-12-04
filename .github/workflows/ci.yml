@@ -96,11 +96,12 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - run: cargo install --locked cargo-deny --version "$CARGO_DENY_VERSION"
       # The token is set on this step only, so every tool the script runs can see it. A pull request
-      # from a fork gets none, and the CodeScene part then reports itself skipped without failing.
+      # from a fork or a Dependabot pull request (which reads Dependabot secrets, not Actions
+      # secrets) gets no token, and the CodeScene part reports itself skipped; any other CodeScene
+      # failure now fails the job.
       - name: Run fast checks
         env:
           CS_ACCESS_TOKEN: ${{ secrets.CS_ACCESS_TOKEN }}
-          CODESCENE_BASE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || github.event.before }}
         run: scripts/prepush-fast.sh
   check:
     permissions:
