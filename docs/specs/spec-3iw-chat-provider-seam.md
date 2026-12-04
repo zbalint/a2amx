@@ -138,3 +138,12 @@ Pin 4 asserts the exact piece count of its message, not a lower bound: a 2050-ch
 
 Acceptance of this amendment: the 54 relay tests and the mutants of the tester's reports still die (the tester re-runs M1, M3, M4, M8, M17, M18, M22 and a `pair`-level mutant on the final snapshot); `cs check src/relay.rs tests/relay/provider_seam.rs` shows no new finding; the whole-tree `cs check --file-list` warn count is at most 768 (the count after spec 3iv).
 
+## 11. Amendment 3 (architect's own mutants: the author-id boundary)
+
+The architect's mutant of the new adapter (`Discord`'s `valid_user_id` accepting 21 digits instead of at most 20) survives all 54 relay tests and the 31 discord tests. `parse_message_event` does not validate the author id, so a 21-digit author reaches `pair`; with the mutant the relay would ask the human to confirm binding it and only then fail in `write_pairing`. At HEAD the same boundary lived in `relay_files::valid_id` and was also unpinned; the adapter line is new in this diff, so the pin belongs here. Scope is widened by exactly this: `tests/relay/pairing_guards.rs` may gain two named tests (no existing assertion changes):
+
+- `pairing_rejects_a_21_digit_author_before_confirmation_or_write`: through the real `Discord` provider and `FakeDiscord`, like `pairing_rejects_invalid_author_before_confirmation_or_write`, with a 21-digit author: the error is `pairing refused: the message author is not a Discord user ID`, `confirm` is never called, `pairing.json` is not written.
+- `pairing_accepts_a_20_digit_author`: a 20-digit author pairs (confirm is called, `pairing.json` is written with that `user_id`), which pins the other side of the boundary against a `<= 19` mutant.
+
+The developer shows both boundary mutants (`<= 21` and `<= 19`) killed in a scratch copy, one test each. Acceptance after this amendment: 56 relay tests (46 existing + 8 `provider_seam` + 2 here). The whole-tree `cs check --file-list` count is at most 769: the 768 after spec 3iv plus the one candidate recorded in `docs/cs-false-positive-candidates.md` (`SeamFixture::start`, Large Method at 72 lines, a linear fixture; the same shape as row 8 of that list).
+
