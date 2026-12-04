@@ -287,3 +287,79 @@ fn feed_until_command_stops_right_after_first_command() {
         (paste.len(), vec![Action::Forward(paste.to_vec())])
     );
 }
+
+#[test]
+fn doubled_prefix_resets_partial_paste_start_marker() {
+    let mut machine = PrefixMachine::new(0x02);
+    assert_eq!(
+        machine.feed(b"\x1b[2\x02\x0200~\x02d"),
+        vec![
+            Action::Forward(b"\x1b[2\x0200~".to_vec()),
+            Action::Command(Command::Detach),
+        ]
+    );
+}
+
+#[test]
+fn swallowed_unknown_key_leaves_partial_paste_start_marker_intact() {
+    let mut machine = PrefixMachine::new(0x02);
+    assert_eq!(
+        machine.feed(b"\x1b[2\x02x00~\x02d"),
+        vec![Action::Forward(b"\x1b[200~\x02d".to_vec())]
+    );
+}
+
+#[test]
+fn reserved_letter_rejections_have_exact_messages() {
+    for (spec, expected) in [
+        (
+            "C-i",
+            "invalid prefix \"C-i\": C-i is Tab, which is reserved and not accepted",
+        ),
+        (
+            "C-j",
+            "invalid prefix \"C-j\": C-j is LF, which is reserved and not accepted",
+        ),
+        (
+            "C-m",
+            "invalid prefix \"C-m\": C-m is CR, which is reserved and not accepted",
+        ),
+        (
+            "C-M",
+            "invalid prefix \"C-M\": C-m is CR, which is reserved and not accepted",
+        ),
+    ] {
+        let message = parse_prefix(spec).unwrap_err().to_string();
+        assert_eq!(message, expected, "{spec}");
+    }
+}
+
+#[test]
+fn out_of_range_and_unsupported_key_rejections_have_exact_messages() {
+    for (spec, expected) in [
+        (
+            "C-@",
+            "invalid prefix \"C-@\": C-@ is not in the accepted control-byte range",
+        ),
+        (
+            "C-?",
+            "invalid prefix \"C-?\": C-? is not in the accepted control-byte range",
+        ),
+        (
+            "C-1",
+            "invalid prefix \"C-1\": unsupported key; accepted controls are C-space, C-a..C-z, C-\\\\, C-], C-^, and C-_",
+        ),
+    ] {
+        let message = parse_prefix(spec).unwrap_err().to_string();
+        assert_eq!(message, expected, "{spec}");
+    }
+}
+
+#[test]
+fn a_spec_without_the_control_notation_names_the_expected_forms() {
+    let message = parse_prefix("ctrl-b").unwrap_err().to_string();
+    assert_eq!(
+        message,
+        "invalid prefix \"ctrl-b\": expected C-space, C-a through C-z, C-\\\\, C-], C-^, or C-_"
+    );
+}

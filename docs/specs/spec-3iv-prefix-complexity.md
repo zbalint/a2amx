@@ -17,10 +17,10 @@ Rejected: a table-driven `parse_prefix` over a `const` array of `(name, byte)` (
 
 Behavior, every error text and every byte of output stay the same.
 
-- `parse_prefix(spec: &str) -> Result<u8>`: same signature. Body, in order: lowercase, the `c-space` shortcut, `strip_prefix("c-")` with the existing expected-form error, the `[` (ESC) rejection, then `if let &[byte @ b'a'..=b'z'] = key.as_bytes()` which rejects `reserved_letter(byte)` (the message names the key with `{key}`, the one-letter lowercase `&str` already in hand, as the old text did through `key_char`; never format the `u8`; message `invalid prefix {spec:?}: C-{key} is {reason}, which is reserved and not accepted`) or returns `byte - b'a' + 1`; then the punctuation controls found by position in `["\\", "]", "^", "_"]` (`0x1c + position as u8`, the index is at most 3; replacing the inner `match` and its `unreachable!()`); then the `@` and `?` rejection and the final unsupported-key error, unchanged.
+- `parse_prefix(spec: &str) -> Result<u8>`: same signature. Body, in order: lowercase, the `c-space` shortcut, `strip_prefix("c-")` with the existing expected-form error, the `[` (ESC) rejection, then `if let &[byte @ b'a'..=b'z'] = key.as_bytes()` which rejects `reserved_letter(byte)` (the message names the key with `{key}`, the one-letter lowercase `&str` already in hand, as the old text did through `key_char`; never format the `u8`; message `invalid prefix {spec:?}: C-{key} is {reason}, which is reserved and not accepted`) or returns `byte & 0x1f`; then the punctuation controls by the same slice pattern, `if let &[byte @ (b'\\' | b']' | b'^' | b'_')]`, returning `byte & 0x1f` (Ctrl clears bits 5 and 6: 0x5c to 0x1c ... 0x5f to 0x1f; amendment 1, replacing the position lookup of the first draft); the letter branch returns `byte & 0x1f` too (`a` 0x61 to 1), so both branches state one rule; then the `@` and `?` rejection and the final unsupported-key error, unchanged.
 - `fn reserved_letter(byte: u8) -> Option<&'static str>` (engineering: names the table of letters that collide with Tab, LF and CR): `i` Tab, `j` LF, `m` CR, else `None`.
 - `fn command_for(byte: u8) -> Option<Command>` (engineering: the one table of command keys, pure and nameable): the existing nine arms moved out of `feed_inner` unchanged.
-- `enum Step { Forward, Swallow, Command(Command) }` (private): what one input byte does.
+- `enum Step { Forward, Swallow, Command(Command) }` (private, with a doc comment): what one input byte does.
 - `PrefixMachine::step(&mut self, byte: u8) -> Step`: classifies one byte and advances the state. Inside a paste: `advance_paste_marker(byte, PASTE_END)`, `Forward`. Outside, no pending prefix: the prefix byte sets `pending_prefix` and is `Swallow`; any other byte is `advance_paste_marker(byte, PASTE_START)` and `Forward`. Outside, pending prefix: clear it; the prefix byte again is `advance_paste_marker(byte, PASTE_START)` and `Forward`; otherwise `command_for(byte)` is `Command(c)`, or `Swallow` for an unknown key.
 - `feed_inner` keeps its signature. Body: the loop over `input.iter().enumerate()` matching `self.step(byte)`: `Forward` pushes the byte, `Swallow` does nothing, `Command(c)` flushes the forwarded bytes, pushes `Action::Command(c)` and returns `(index + 1, actions)` when `stop_on_command`; after the loop it flushes and returns `(input.len(), actions)`.
 
@@ -45,7 +45,7 @@ Mutation plan (tester, scratch snapshot, every mutant under a timeout): `reserve
 - `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test` pass (judge: the architect's fresh run; tester's final checks).
 - `CS_DISABLE_VERSION_CHECK=1 cs check src/prefix.rs`: no Complex Method or Bumpy Road finding in `parse_prefix` or `feed_inner`; the score is reported and not more than 0.2 below the probe's 9.68; the section 2 shape is the contract, the number is not (judge: the architect).
 - Whole-tree `warn:` count: clean `HEAD` baseline minus the findings cleared (the architect measures both on a clean `git archive` copy; expected 774 to 770).
-- Every `"..."` string literal of `parse_prefix` unchanged (byte literals excluded) after normalizing placeholder names (`{name}` to `{}`): the architect diffs the literal sets.
+- Every user-visible message literal of `parse_prefix` unchanged after normalizing placeholder names (`{name}` to `{}`): the architect diffs the message sets. Recognition literals (`"Tab"`, `"LF"`, `"CR"` moved into `reserved_letter`; `"\\"`, `"]"`, `"^"`, `"_"` replaced by the byte pattern of amendment 1) are excluded; amendment 2.
 - `rg -n "unreachable!" src/prefix.rs` has no match.
 - Surviving mutants named and classified in the tester's report; no-seam and gap rows go to `docs/verification-debt.md`.
 - `git status` shows only the scoped files.
@@ -59,3 +59,25 @@ Mutation plan (tester, scratch snapshot, every mutant under a timeout): `reserve
 | the current score is 8.59 with the five findings of section 1 | `cs check src/prefix.rs` | probed |
 | the probe scores 9.68 with one Primitive Obsession finding | `cs check target/scratch/3iv-probe/prefix.rs` | probed |
 | `feed_inner` pushes a byte then advances the marker; the new `step` advances then returns `Forward`, the order is not observable (the marker state does not read `forwarded`) | `src/prefix.rs:141-177` | read |
+
+## 7. Amendment 1 (after the consultant design read)
+
+The design read found the position lookup of the first draft (`0x1c + position as u8` over an ordered array) not clearer than the old `match`: the array order had to match 0x1c to 0x1f and the cast needed an argument. Section 2 now states the real control-key rule (`byte & 0x1f`) for both branches. Also: a doc comment on `Step`, and an uppercase pin (`C-M` gives `C-m is CR`) in `reserved_letter_rejections_have_exact_messages`. Architect-made after the tester pass (tiny change; the tester re-confirms on the final snapshot). Mutants for it: the punctuation mask `0x1e` and the letter mask `0x0f` (killed by `parses_the_complete_accepted_prefix_set` and, for the letter mask, also by the formatting round trip).
+
+## 8. Amendment 2 (after the tester's BLOCKED on the re-confirm)
+
+The tester found that the literal acceptance of section 5 (every string literal of `parse_prefix` unchanged) contradicted section 2 and amendment 1, which move or replace the recognition literals. Section 5 now covers user-visible message literals only. Section 2 also still said the letter branch returns `byte - b'a' + 1`; it now says `byte & 0x1f`, as amendment 1 intended. No code change; behavior and every message text are unchanged. Architect miss: amendment 1 did not re-read the acceptance section against its change. The test `a_spec_without_the_control_notation_names_the_expected_forms` (exact expected-form text, previously pinned only with `is_err`) was added by the developer within section 3's error-text intent; accepted, and it kills the expected-form mutant that survived as a gap in the first pass.
+
+## Review record
+
+Models: architect Claude Sonnet 5.5; consultant Claude (design read m_10681 and pre-lock review m_10667; model not confirmed); developer (senior) Gemini via agy (planning and working models not reported); tester opencode-go/deepseek-v4.1-flash. BLOCKED/amend cycles: 1 BLOCKED (acceptance literal vs section 2) and 2 amendments.
+
+| Found at | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| draft review | consultant | the `{key}` placeholder, the paste-marker rule and its pins, the introduced finding and the score gate were missing or wrong | applied before lock |
+| tester pass 1 | tester | 3 survivors (letter-arithmetic, clear-late and inside/pending order) and the expected-form text gap | the three are equivalent; the gap closed by the exact-text pin |
+| architect review | consultant (design read) | punctuation keys by `0x1c + position` over an ordered array read worse than the old `match`; `Step` lacked a doc comment; no uppercase pin | amendment 1: `byte & 0x1f` by slice pattern for both branches, doc comment, `C-M` pin (engineering) |
+| re-confirm | tester | acceptance of section 5 (every string literal of `parse_prefix` unchanged) contradicted section 2; section 2 still named `byte - b'a' + 1` | amendment 2: acceptance scoped to user-visible message literals; stale sentence removed. Architect miss: amendment 1 did not re-read the acceptance section |
+| architect review | architect | the tester reported a 21st test not named in amendment 1 | accepted as within section 3 (error text pin) |
+
+Tester re-confirm on the final snapshot: 22 mutants, 18 killed, 4 equivalent (letter `byte - b'a' + 1`, punctuation `byte - 0x40`, clear `pending_prefix` late, inside/pending order), no gap or no-seam entry. Architect fresh checks: fmt, clippy, `cargo test` (1656 passed, 66 suites), 3 own mutants killed (drop `\\` from the punctuation pattern, `"Tab"` to `"TAB"`, `j` to `k`), whole-tree cs warn count 768 (HEAD 770, `tests/prefix.rs` drops 2 duplication warns), `src/prefix.rs` 8.59 to 9.68 with the one recorded Primitive Obsession finding. Changes tagged `engineering`; the Primitive Obsession finding is accepted as a false positive for a byte-level state machine.

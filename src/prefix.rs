@@ -47,34 +47,17 @@ pub fn parse_prefix(spec: &str) -> Result<u8> {
         bail!("invalid prefix {spec:?}: C-[ is ESC, which is reserved and not accepted");
     }
 
-    if key.len() == 1 {
-        let byte = key.as_bytes()[0];
-        if byte.is_ascii_lowercase() {
-            let control = byte - b'a' + 1;
-            let reason = match byte {
-                b'i' => Some("Tab"),
-                b'j' => Some("LF"),
-                b'm' => Some("CR"),
-                _ => None,
-            };
-            if let Some(reason) = reason {
-                let key_char = char::from(byte);
-                bail!(
-                    "invalid prefix {spec:?}: C-{key_char} is {reason}, which is reserved and not accepted"
-                );
-            }
-            return Ok(control);
+    if let &[byte @ b'a'..=b'z'] = key.as_bytes() {
+        if let Some(reason) = reserved_letter(byte) {
+            bail!(
+                "invalid prefix {spec:?}: C-{key} is {reason}, which is reserved and not accepted"
+            );
         }
+        return Ok(byte & 0x1f);
     }
 
-    if matches!(key, "\\" | "]" | "^" | "_") {
-        return Ok(match key.as_bytes()[0] {
-            b'\\' => 0x1c,
-            b']' => 0x1d,
-            b'^' => 0x1e,
-            b'_' => 0x1f,
-            _ => unreachable!(),
-        });
+    if let &[byte @ (b'\\' | b']' | b'^' | b'_')] = key.as_bytes() {
+        return Ok(byte & 0x1f);
     }
 
     if matches!(key, "@" | "?") {
@@ -84,6 +67,15 @@ pub fn parse_prefix(spec: &str) -> Result<u8> {
     bail!(
         "invalid prefix {spec:?}: unsupported key; accepted controls are C-space, C-a..C-z, C-\\\\, C-], C-^, and C-_"
     );
+}
+
+fn reserved_letter(byte: u8) -> Option<&'static str> {
+    match byte {
+        b'i' => Some("Tab"),
+        b'j' => Some("LF"),
+        b'm' => Some("CR"),
+        _ => None,
+    }
 }
 
 /// Format a prefix byte using the canonical control-key notation.
@@ -99,10 +91,32 @@ pub fn format_prefix(byte: u8) -> String {
     }
 }
 
+fn command_for(byte: u8) -> Option<Command> {
+    match byte {
+        b'd' => Some(Command::Detach),
+        b'w' => Some(Command::SessionPicker),
+        b'[' => Some(Command::ScrollMode),
+        b's' => Some(Command::StatusLine),
+        b'v' => Some(Command::ViewerMode),
+        b'r' => Some(Command::Release),
+        b'1'..=b'9' => Some(Command::TeamMember(byte - b'0')),
+        b'n' => Some(Command::TeamNext),
+        b'p' => Some(Command::TeamPrev),
+        _ => None,
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum PasteState {
     Outside { matched: usize },
     Inside { matched: usize },
+}
+
+/// What one input byte does: forwarded, consumed with no output, or a command.
+enum Step {
+    Forward,
+    Swallow,
+    Command(Command),
 }
 
 pub struct PrefixMachine {
@@ -137,43 +151,14 @@ impl PrefixMachine {
         let mut forwarded = Vec::new();
 
         for (index, &byte) in input.iter().enumerate() {
-            match self.paste {
-                PasteState::Inside { .. } => {
-                    forwarded.push(byte);
-                    self.advance_paste_marker(byte, PASTE_END);
-                }
-                PasteState::Outside { .. } => {
-                    if self.pending_prefix {
-                        self.pending_prefix = false;
-                        if byte == self.prefix {
-                            forwarded.push(byte);
-                            self.advance_paste_marker(byte, PASTE_START);
-                        } else {
-                            let command = match byte {
-                                b'd' => Some(Command::Detach),
-                                b'w' => Some(Command::SessionPicker),
-                                b'[' => Some(Command::ScrollMode),
-                                b's' => Some(Command::StatusLine),
-                                b'v' => Some(Command::ViewerMode),
-                                b'r' => Some(Command::Release),
-                                b'1'..=b'9' => Some(Command::TeamMember(byte - b'0')),
-                                b'n' => Some(Command::TeamNext),
-                                b'p' => Some(Command::TeamPrev),
-                                _ => None,
-                            };
-                            if let Some(command) = command {
-                                Self::flush_forward(&mut actions, &mut forwarded);
-                                actions.push(Action::Command(command));
-                                if stop_on_command {
-                                    return (index + 1, actions);
-                                }
-                            }
-                        }
-                    } else if byte == self.prefix {
-                        self.pending_prefix = true;
-                    } else {
-                        forwarded.push(byte);
-                        self.advance_paste_marker(byte, PASTE_START);
+            match self.step(byte) {
+                Step::Forward => forwarded.push(byte),
+                Step::Swallow => {}
+                Step::Command(command) => {
+                    Self::flush_forward(&mut actions, &mut forwarded);
+                    actions.push(Action::Command(command));
+                    if stop_on_command {
+                        return (index + 1, actions);
                     }
                 }
             }
@@ -181,6 +166,27 @@ impl PrefixMachine {
 
         Self::flush_forward(&mut actions, &mut forwarded);
         (input.len(), actions)
+    }
+
+    fn step(&mut self, byte: u8) -> Step {
+        if matches!(self.paste, PasteState::Inside { .. }) {
+            self.advance_paste_marker(byte, PASTE_END);
+            return Step::Forward;
+        }
+        if self.pending_prefix {
+            self.pending_prefix = false;
+            if byte == self.prefix {
+                self.advance_paste_marker(byte, PASTE_START);
+                return Step::Forward;
+            }
+            return command_for(byte).map_or(Step::Swallow, Step::Command);
+        }
+        if byte == self.prefix {
+            self.pending_prefix = true;
+            return Step::Swallow;
+        }
+        self.advance_paste_marker(byte, PASTE_START);
+        Step::Forward
     }
 
     fn flush_forward(actions: &mut Vec<Action>, forwarded: &mut Vec<u8>) {
