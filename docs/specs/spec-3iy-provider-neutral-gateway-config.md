@@ -6,7 +6,7 @@ LOCKED. Location: main checkout `/home/zbalint/workspace/a2amx`, branch `develop
 Developer: senior (it changes two public file formats and moves a validation rule; the design is settled by the owner, the risk is compatibility).
 
 **Scope (may be edited):** `src/config.rs` and `src/config/gateway_file.rs` (the `provider` key, the `workspace_id` key with the legacy `guild_id`, the `Provider` type), `src/relay_files.rs` (`Loaded`, `Pairing`, `write_pairing`, `validate_pairing`, the id rule), `src/discord.rs` (`valid_id` becomes the one copy of the Discord id rule), `src/relay.rs` and `src/commands/gateway.rs` (field renames only), the tests named in section 6, `docs/configuration.md`, `docs/remote-messaging.md`, `docs/architecture.md` (the config row names `guild_id` at lines 401 and 404, so it changes) and `AGENTS.md` (the `config` row of the module table: it owns the `Provider` type).
-**Does not touch:** `src/gateway.rs`, `src/commands/gateway.rs` beyond the one field rename,, `src/chat.rs`, `src/discord/watch.rs`, the Discord client behavior, `layout.rs` (`discord.token` stays), `gateway_launch.rs`, `gateway_proc.rs`, `docs/specs/` other than this file, `CHANGELOG.md` (the architect adds the line), `Cargo.toml`.
+**Does not touch:** `src/gateway.rs`, `src/commands/gateway.rs` beyond the one field rename, `src/chat.rs`, `src/discord/watch.rs`, the Discord client behavior, `layout.rs` (`discord.token` stays), `gateway_launch.rs`, `gateway_proc.rs`, `docs/specs/` other than this file, `CHANGELOG.md` (the architect adds the line), `Cargo.toml`.
 Public test seams: `a2amx::config::{load_gateway, show_gateway, Provider}`, `a2amx::relay_files::{load, write_pairing, Pairing, Loaded}` and the `a2amx gateway` commands.
 
 ## 1. Why
