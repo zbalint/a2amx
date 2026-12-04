@@ -438,3 +438,35 @@ fn parse_channel(value: &Value) -> Option<ChannelInfo> {
 fn valid_id(id: &str) -> bool {
     !id.is_empty() && id.len() <= 20 && id.bytes().all(|byte| byte.is_ascii_digit())
 }
+
+impl crate::chat::ChatProvider for Discord {
+    type Watch = Watch;
+
+    fn name(&self) -> &'static str {
+        "Discord"
+    }
+
+    fn valid_user_id(&self, id: &str) -> bool {
+        valid_id(id)
+    }
+
+    async fn member_count(&self) -> anyhow::Result<u64> {
+        Ok(Discord::member_count(self).await?)
+    }
+
+    async fn ensure_category(&self, name: &str) -> anyhow::Result<String> {
+        Ok(Discord::ensure_category(self, name).await?)
+    }
+
+    async fn ensure_text_channel(&self, category: &str, name: &str) -> anyhow::Result<String> {
+        Ok(Discord::ensure_text_channel(self, category, name).await?)
+    }
+
+    async fn send(&self, channel: &str, text: &str) -> anyhow::Result<()> {
+        Ok(Discord::send(self, channel, text).await?)
+    }
+
+    fn watch(&self) -> Self::Watch {
+        Discord::watch(self)
+    }
+}

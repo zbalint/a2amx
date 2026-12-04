@@ -11,6 +11,7 @@ pub mod agy;
 pub mod attach;
 pub mod bridge;
 mod channel;
+pub mod chat;
 pub mod cli;
 pub mod client;
 pub mod codex;

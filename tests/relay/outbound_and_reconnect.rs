@@ -1,3 +1,5 @@
+use a2amx::discord::Discord;
+
 use super::*;
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -34,7 +36,7 @@ async fn failed_outbound_post_reports_undeliverable() {
     let loaded = relay_files::load(home.path()).unwrap();
     let task = tokio::spawn(run(
         loaded,
-        discord.discord_config(),
+        Discord::new(discord.discord_config()),
         Io {
             stop: Box::pin(std::future::pending()),
             pair: None,
@@ -124,7 +126,7 @@ async fn failed_channel_creation_reports_undeliverable() {
     let loaded = relay_files::load(home.path()).unwrap();
     let task = tokio::spawn(run(
         loaded,
-        discord.discord_config(),
+        Discord::new(discord.discord_config()),
         Io {
             stop: Box::pin(std::future::pending()),
             pair: None,
@@ -221,7 +223,7 @@ async fn daemon_down_answers_only_the_paired_author_and_reconnects_after_restart
     let (stop_tx, stop_rx) = tokio::sync::oneshot::channel();
     let task = tokio::spawn(run(
         loaded,
-        config,
+        Discord::new(config),
         Io {
             stop: Box::pin(async move {
                 let _ = stop_rx.await;
@@ -312,7 +314,7 @@ async fn reconnect_waits_for_configured_interval() {
     let (stop_tx, stop_rx) = tokio::sync::oneshot::channel();
     let task = tokio::spawn(run(
         loaded,
-        discord.discord_config(),
+        Discord::new(discord.discord_config()),
         Io {
             stop: Box::pin(async move {
                 let _ = stop_rx.await;
@@ -512,7 +514,7 @@ async fn relay_end_to_end_confined_both_and_send_agents() {
     let (stop_tx, stop_rx) = tokio::sync::oneshot::channel();
     let task = tokio::spawn(run(
         loaded,
-        discord_config,
+        Discord::new(discord_config),
         Io {
             stop: Box::pin(async move {
                 let _ = stop_rx.await;

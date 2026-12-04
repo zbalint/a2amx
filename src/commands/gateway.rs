@@ -1,6 +1,6 @@
 //! Gateway run, up, status, stop, and token commands.
 
-use crate::discord::DiscordConfig;
+use crate::discord::{Discord, DiscordConfig};
 use crate::relay::{Io as RelayIo, PairIo};
 use crate::relay_files;
 use crate::terminal::{EchoGuard, stdin_is_terminal, write_stdout};
@@ -127,7 +127,7 @@ pub(super) async fn run_gateway(home: PathBuf, pair: bool, pair_only: bool) -> a
     if pair_only {
         return crate::relay::pair_only(
             loaded,
-            discord,
+            Discord::new(discord),
             pair_io.ok_or_else(|| anyhow!("pair-only mode requires pairing"))?,
         )
         .await;
@@ -148,7 +148,7 @@ pub(super) async fn run_gateway(home: PathBuf, pair: bool, pair_only: bool) -> a
     });
     crate::relay::run(
         loaded,
-        discord,
+        Discord::new(discord),
         RelayIo {
             stop,
             pair: pair_io,

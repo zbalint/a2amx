@@ -1,3 +1,5 @@
+use a2amx::discord::Discord;
+
 use super::*;
 
 fn announced_pairing_code(lines: &std::sync::Arc<std::sync::Mutex<Vec<String>>>) -> Option<String> {
@@ -27,7 +29,7 @@ async fn pairing_existing_record_warns_replaces_and_announces_after_write() {
     let home_for_io = home.path().to_owned();
     let task = tokio::spawn(run(
         loaded,
-        discord.discord_config(),
+        Discord::new(discord.discord_config()),
         Io {
             stop: Box::pin(std::future::pending()),
             pair: Some(a2amx::relay::PairIo {
@@ -126,7 +128,7 @@ async fn pairing_without_record_announces_after_write() {
     let home_for_io = home.path().to_owned();
     let task = tokio::spawn(run(
         loaded,
-        discord.discord_config(),
+        Discord::new(discord.discord_config()),
         Io {
             stop: Box::pin(std::future::pending()),
             pair: Some(a2amx::relay::PairIo {
@@ -199,7 +201,7 @@ async fn pair_only_pairs_without_sync_or_ready_line() {
     let announcements_for_io = std::sync::Arc::clone(&announcements);
     let mut task = tokio::spawn(pair_only(
         loaded,
-        discord.discord_config(),
+        Discord::new(discord.discord_config()),
         a2amx::relay::PairIo {
             announce: Box::new(move |line| {
                 announcements_for_io.lock().unwrap().push(line.to_owned());
@@ -255,7 +257,7 @@ async fn pair_only_decline_does_not_write_pairing() {
     let announcements_for_io = std::sync::Arc::clone(&announcements);
     let task = tokio::spawn(pair_only(
         loaded,
-        discord.discord_config(),
+        Discord::new(discord.discord_config()),
         a2amx::relay::PairIo {
             announce: Box::new(move |line| {
                 announcements_for_io.lock().unwrap().push(line.to_owned());
@@ -297,7 +299,7 @@ async fn pair_only_refuses_before_pairing_when_daemon_is_stopped() {
         std::time::Duration::from_secs(15),
         pair_only(
             loaded,
-            discord.discord_config(),
+            Discord::new(discord.discord_config()),
             a2amx::relay::PairIo {
                 announce: Box::new(move |line| {
                     announcements_for_io.lock().unwrap().push(line.to_owned());
@@ -331,7 +333,7 @@ async fn pairing_decline_preserves_existing_record_and_has_no_success_announceme
     let announcements_for_io = std::sync::Arc::clone(&announcements);
     let task = tokio::spawn(run(
         loaded,
-        discord.discord_config(),
+        Discord::new(discord.discord_config()),
         Io {
             stop: Box::pin(std::future::pending()),
             pair: Some(a2amx::relay::PairIo {
@@ -376,7 +378,7 @@ async fn pairing_rejects_invalid_author_before_confirmation_or_write() {
     let confirm_called_for_io = std::sync::Arc::clone(&confirm_called);
     let task = tokio::spawn(run(
         loaded,
-        discord.discord_config(),
+        Discord::new(discord.discord_config()),
         Io {
             stop: Box::pin(std::future::pending()),
             pair: Some(a2amx::relay::PairIo {
@@ -424,7 +426,7 @@ async fn pairing_true_confirmation_writes_record_with_ids() {
     let prompt_for_io = std::sync::Arc::clone(&prompt);
     let task = tokio::spawn(run(
         loaded,
-        config,
+        Discord::new(config),
         Io {
             stop: Box::pin(std::future::pending()),
             pair: Some(a2amx::relay::PairIo {
@@ -495,7 +497,7 @@ async fn pairing_false_confirmation_writes_no_record() {
     let prompt_for_io = std::sync::Arc::clone(&prompt);
     let task = tokio::spawn(run(
         loaded,
-        config,
+        Discord::new(config),
         Io {
             stop: Box::pin(std::future::pending()),
             pair: Some(a2amx::relay::PairIo {
@@ -732,7 +734,7 @@ async fn a_fatal_discord_close_ends_pairing() {
     let loaded = relay_files::load(home.path()).unwrap();
     let task = tokio::spawn(pair_only(
         loaded,
-        config,
+        Discord::new(config),
         a2amx::relay::PairIo {
             announce: Box::new(|_| {}),
             confirm: Box::new(|_| true),
@@ -756,7 +758,7 @@ async fn pairing_accepts_the_code_with_surrounding_whitespace() {
     let code_tx = std::sync::Mutex::new(Some(code_tx));
     let task = tokio::spawn(pair_only(
         loaded,
-        discord.discord_config(),
+        Discord::new(discord.discord_config()),
         a2amx::relay::PairIo {
             announce: Box::new(move |line| {
                 if let Some(code) = line.strip_prefix("post this code in the control channel: ")

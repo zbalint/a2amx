@@ -3,6 +3,7 @@
 #[path = "../common/mod.rs"]
 mod common;
 
+use a2amx::discord::Discord;
 use a2amx::messaging::RemoteMode;
 use a2amx::relay::{Io, pair_only, run};
 use a2amx::relay_files::{self, Loaded};
@@ -93,7 +94,7 @@ fn spawn_relay(
     let loaded = relay_files::load(home).unwrap();
     let task = tokio::spawn(run(
         loaded,
-        discord.discord_config(),
+        Discord::new(discord.discord_config()),
         Io {
             stop: Box::pin(async move {
                 let _ = stop_rx.await;
@@ -118,7 +119,11 @@ fn spawn_relay_on_thread(
             .enable_all()
             .build()
             .expect("relay test runtime");
-        let result = runtime.block_on(run(loaded, discord_config, Io { stop, pair: None }));
+        let result = runtime.block_on(run(
+            loaded,
+            Discord::new(discord_config),
+            Io { stop, pair: None },
+        ));
         let _ = done_tx.send(result);
     });
     done_rx
@@ -136,5 +141,6 @@ mod gateway_token_and_client;
 mod outbound_and_reconnect;
 mod pairing;
 mod pairing_guards;
+mod provider_seam;
 mod startup_failures;
 mod sync_and_members;

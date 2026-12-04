@@ -496,12 +496,14 @@ machine; there is no central-versus-host split yet.
   The launcher keeps `<root>/run/gateway.lock` and `<root>/run/gateway.pid` outside the sandbox bind; it
   opens `<root>/log/gateway.log` as a hardened regular owner-only file and passes that
   descriptor into the sandbox so path replacement cannot redirect startup reads. The daemon never
-  exposes `admin.token` there. The relay (`gateway run`) relays between the daemon and Discord: the
-  `relay` module drives the `gateway` core (author check, channel mapping, message splitting) and
-  `discord` client, with config under `<root>/config/gateway.toml`, the Discord token under
-  `<root>/config/secrets/discord.token`, and pairing under `<root>/state/gateway/`
-  (`relay_files`). It talks to the daemon only with `gateway.token`, replies to the paired Discord
-  account only, and pauses when the server has more members than `max_members`.
+  exposes `admin.token` there. The relay (`gateway run`) relays between the daemon and a chat
+  provider (currently Discord): the `relay` module drives the `gateway` core (author check,
+  channel mapping, message splitting) through the `chat` seam (`ChatProvider` / `ChatWatch`),
+  implemented by the `discord` client, with config under `<root>/config/gateway.toml`, the
+  Discord token under `<root>/config/secrets/discord.token`, and pairing under
+  `<root>/state/gateway/` (`relay_files`). It talks to the daemon only with `gateway.token`,
+  replies to the paired account only, and pauses when the server has more members than
+  `max_members`.
 - **Addresses.** A session is `<name>@<host>` (`a2amx new --name`, daemon
   `--host-name`) or `<id>@<host>` when unnamed. Names match `[a-z0-9][a-z0-9-]{0,62}`,
   may not look like a session id (`s12`), and are unique among all sessions still in

@@ -6,9 +6,9 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, anyhow, bail};
 use tokio::time::{self, MissedTickBehavior};
 
+use crate::chat::{ChatProvider, ChatWatch};
 use crate::client::Client;
 use crate::daemon::random_hex;
-use crate::discord::{Discord, DiscordConfig, Watch};
 use crate::gateway::{Event, Gateway, Next, UNREACHABLE_LINE};
 use crate::relay_files::{self, Loaded, Pairing};
 use crate::wire::GatewayAgent;
@@ -26,15 +26,15 @@ pub fn load(home: &std::path::Path) -> anyhow::Result<Loaded> {
     relay_files::load(home)
 }
 
-pub async fn run(loaded: Loaded, discord_config: DiscordConfig, mut io: Io) -> anyhow::Result<()> {
+pub async fn run<P: ChatProvider>(loaded: Loaded, chat: P, mut io: Io) -> anyhow::Result<()> {
     let daemon = Client::connect_gateway(&loaded.layout).await?;
-    let discord = Discord::new(discord_config);
-    let (control_channel, mut watch) = connect_control(&loaded, &discord).await?;
+    let mut control = connect_control(&loaded, &chat).await?;
     let paired_author = match io.pair.take() {
         Some(mut pair_io) => {
-            let pairing = pair(&loaded, &control_channel, &mut watch, &mut pair_io).await?;
+            let pairing = pair(&loaded, &chat, &mut control, &mut pair_io).await?;
             (pair_io.announce)(&format!(
-                "paired with Discord account {}; starting the gateway (Ctrl-C stops it)",
+                "paired with {} account {}; starting the gateway (Ctrl-C stops it)",
+                chat.name(),
                 pairing.user_id
             ));
             pairing.user_id
@@ -47,8 +47,8 @@ pub async fn run(loaded: Loaded, discord_config: DiscordConfig, mut io: Io) -> a
         layout: loaded.layout.clone(),
         paired_author: paired_author.clone(),
         daemon,
-        discord,
-        gateway: Gateway::new(state_path, paired_author, control_channel)?,
+        chat,
+        gateway: Gateway::new(state_path, paired_author, control.id)?,
         config: loaded.config,
         category_ids: HashMap::new(),
         channel_ids: HashMap::new(),
@@ -59,7 +59,7 @@ pub async fn run(loaded: Loaded, discord_config: DiscordConfig, mut io: Io) -> a
     relay.initial_sync().await;
     // The launcher waits for this exact plain line before reporting a background gateway ready.
     eprintln!("gateway ready");
-    relay.serve(watch, io.stop).await
+    relay.serve(control.watch, io.stop).await
 }
 
 fn stored_author(loaded: &Loaded) -> anyhow::Result<String> {
@@ -70,24 +70,32 @@ fn stored_author(loaded: &Loaded) -> anyhow::Result<String> {
         .ok_or_else(|| anyhow!("not paired; run with --pair"))
 }
 
-pub async fn pair_only(
+pub async fn pair_only<P: ChatProvider>(
     loaded: Loaded,
-    discord_config: DiscordConfig,
+    chat: P,
     mut io: PairIo,
 ) -> anyhow::Result<()> {
     let _ = Client::connect_gateway(&loaded.layout).await?;
-    let discord = Discord::new(discord_config);
-    let (control_channel, mut watch) = connect_control(&loaded, &discord).await?;
-    let pairing = pair(&loaded, &control_channel, &mut watch, &mut io).await?;
+    let mut control = connect_control(&loaded, &chat).await?;
+    let pairing = pair(&loaded, &chat, &mut control, &mut io).await?;
     (io.announce)(&format!(
-        "paired with Discord account {}; starting the gateway in the background",
+        "paired with {} account {}; starting the gateway in the background",
+        chat.name(),
         pairing.user_id
     ));
     Ok(())
 }
 
-async fn connect_control(loaded: &Loaded, discord: &Discord) -> anyhow::Result<(String, Watch)> {
-    let members = discord.member_count().await?;
+struct ControlChannel<W> {
+    id: String,
+    watch: W,
+}
+
+async fn connect_control<P: ChatProvider>(
+    loaded: &Loaded,
+    chat: &P,
+) -> anyhow::Result<ControlChannel<P::Watch>> {
+    let members = chat.member_count().await?;
     if members > loaded.config.max_members {
         bail!(
             "server has {} members, the limit is {}",
@@ -95,23 +103,26 @@ async fn connect_control(loaded: &Loaded, discord: &Discord) -> anyhow::Result<(
             loaded.config.max_members
         );
     }
-    let control_category = discord
+    let control_category = chat
         .ensure_category(&loaded.config.control_category)
         .await
         .context("ensure control category")?;
-    let control_channel = discord
+    let control_channel = chat
         .ensure_text_channel(&control_category, &loaded.config.control_channel)
         .await
         .context("ensure control channel")?;
-    let watch = discord.watch();
-    Ok((control_channel, watch))
+    let watch = chat.watch();
+    Ok(ControlChannel {
+        id: control_channel,
+        watch,
+    })
 }
 
-struct Relay {
+struct Relay<P: ChatProvider> {
     layout: crate::layout::Layout,
     paired_author: String,
     daemon: Client,
-    discord: Discord,
+    chat: P,
     gateway: Gateway,
     config: crate::config::GatewaySettings,
     category_ids: HashMap<String, String>,
@@ -121,7 +132,7 @@ struct Relay {
     next_reconnect: Instant,
 }
 
-impl Relay {
+impl<P: ChatProvider> Relay<P> {
     async fn initial_sync(&mut self) {
         if let Err(error) = self.sync().await {
             // Section 2.5: a daemon outage during startup leaves the relay alive and broken,
@@ -134,7 +145,7 @@ impl Relay {
 
     async fn serve(
         &mut self,
-        mut watch: Watch,
+        mut watch: P::Watch,
         mut stop: Pin<Box<dyn Future<Output = ()> + Send>>,
     ) -> anyhow::Result<()> {
         let mut sync_tick = time::interval(self.config.sync);
@@ -148,7 +159,7 @@ impl Relay {
             tokio::select! {
                 result = watch.recv() => match result {
                     Ok(event) => self.event(event).await,
-                    Err(error) => bail!("Discord gateway stopped: {error}"),
+                    Err(error) => bail!("{} gateway stopped: {error}", self.chat.name()),
                 },
                 _ = sync_tick.tick() => self.sync_tick().await,
                 _ = idle_tick.tick() => self.idle_tick().await,
@@ -230,8 +241,8 @@ impl Relay {
     }
 
     async fn post_line(&self, channel: &str, line: &str) {
-        if let Err(error) = self.discord.send(channel, line).await {
-            tracing::warn!(%error, "Discord reply failed");
+        if let Err(error) = self.chat.send(channel, line).await {
+            tracing::warn!(%error, provider = self.chat.name(), "chat reply failed");
         }
     }
 
@@ -262,7 +273,7 @@ impl Relay {
         if let Some(id) = self.category_ids.get(team) {
             return Ok(id.clone());
         }
-        let id = self.discord.ensure_category(team).await?;
+        let id = self.chat.ensure_category(team).await?;
         self.category_ids.insert(team.to_owned(), id.clone());
         Ok(id)
     }
@@ -275,10 +286,7 @@ impl Relay {
         if let Some(id) = self.channel_ids.get(&agent.address) {
             return Ok(id.clone());
         }
-        let id = self
-            .discord
-            .ensure_text_channel(category, &agent.name)
-            .await?;
+        let id = self.chat.ensure_text_channel(category, &agent.name).await?;
         self.channel_ids.insert(agent.address.clone(), id.clone());
         Ok(id)
     }
@@ -313,8 +321,8 @@ impl Relay {
 
     async fn send_pieces(&self, channel: &str, pieces: &[String]) -> bool {
         for piece in pieces {
-            if let Err(error) = self.discord.send(channel, piece).await {
-                tracing::warn!(%error, "Discord outbound post failed");
+            if let Err(error) = self.chat.send(channel, piece).await {
+                tracing::warn!(%error, provider = self.chat.name(), "chat outbound post failed");
                 return false;
             }
         }
@@ -322,7 +330,7 @@ impl Relay {
     }
 
     async fn member_check(&mut self) {
-        let Ok(count) = self.discord.member_count().await else {
+        let Ok(count) = self.chat.member_count().await else {
             return;
         };
         if count > self.config.max_members {
@@ -339,30 +347,31 @@ impl Relay {
     }
 }
 
-async fn pair(
+async fn pair<P: ChatProvider>(
     loaded: &Loaded,
-    control_channel: &str,
-    watch: &mut Watch,
+    chat: &P,
+    control: &mut ControlChannel<P::Watch>,
     io: &mut PairIo,
 ) -> anyhow::Result<Pairing> {
+    let name = chat.name();
     if let Some(old) = &loaded.pairing {
         (io.announce)(&format!(
-            "warning: this gateway is already paired with Discord account {} in server {}; confirming a new pairing replaces it, and the old account can no longer message your agents",
+            "warning: this gateway is already paired with {name} account {} in server {}; confirming a new pairing replaces it, and the old account can no longer message your agents",
             old.user_id, old.guild_id
         ));
     }
     let code = random_hex::<6>()?;
     (io.announce)(&format!("post this code in the control channel: {code}"));
-    let author = await_code(watch, control_channel, &code).await?;
-    if !relay_files::valid_id(&author) {
-        bail!("pairing refused: the message author is not a Discord user ID");
+    let author = await_code(name, control, &code).await?;
+    if !chat.valid_user_id(&author) {
+        bail!("pairing refused: the message author is not a {name} user ID");
     }
     let prompt = match &loaded.pairing {
         Some(old) => format!(
-            "replace Discord account {} with {}? [y/N]",
+            "replace {name} account {} with {}? [y/N]",
             old.user_id, author
         ),
-        None => format!("bind Discord account {author}? [y/N]"),
+        None => format!("bind {name} account {author}? [y/N]"),
     };
     let mut confirm = std::mem::replace(&mut io.confirm, Box::new(|_| false));
     let accepted = tokio::task::spawn_blocking(move || confirm(&prompt)).await?;
@@ -377,19 +386,19 @@ async fn pair(
     Ok(pairing)
 }
 
-async fn await_code(
-    watch: &mut Watch,
-    control_channel: &str,
+async fn await_code<W: ChatWatch>(
+    name: &str,
+    control: &mut ControlChannel<W>,
     code: &str,
 ) -> anyhow::Result<String> {
     time::timeout(Duration::from_secs(10 * 60), async {
         loop {
-            match watch.recv().await {
-                Ok(event) if event.channel == control_channel && event.text.trim() == code => {
+            match control.watch.recv().await {
+                Ok(event) if event.channel == control.id && event.text.trim() == code => {
                     break Ok(event.author);
                 }
                 Ok(_) => continue,
-                Err(error) => break Err(anyhow!("Discord gateway stopped: {error}")),
+                Err(error) => break Err(anyhow!("{name} gateway stopped: {error}")),
             }
         }
     })

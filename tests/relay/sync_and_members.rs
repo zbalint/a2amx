@@ -1,3 +1,5 @@
+use a2amx::discord::Discord;
+
 use super::*;
 
 #[tokio::test]
@@ -17,7 +19,7 @@ async fn relay_starts_syncs_control_channel_and_stops() {
     let (stop_tx, stop_rx) = tokio::sync::oneshot::channel();
     let task = tokio::spawn(run(
         loaded,
-        config,
+        Discord::new(config),
         Io {
             stop: Box::pin(async move {
                 let _ = stop_rx.await;
@@ -58,7 +60,7 @@ async fn member_limit_above_max_fails_the_strict_start() {
         std::time::Duration::from_secs(10),
         run(
             loaded,
-            discord.discord_config(),
+            Discord::new(discord.discord_config()),
             Io {
                 stop: Box::pin(std::future::pending()),
                 pair: None,
@@ -107,7 +109,7 @@ async fn member_limit_pauses_inbound_and_resumes_at_limit() {
     let loaded = relay_files::load(home.path()).unwrap();
     let task = tokio::spawn(run(
         loaded,
-        discord.discord_config(),
+        Discord::new(discord.discord_config()),
         Io {
             stop: Box::pin(std::future::pending()),
             pair: None,
@@ -180,7 +182,7 @@ async fn member_pause_holds_agent_delivery_and_channels() {
     let loaded = relay_files::load(home.path()).unwrap();
     let task = tokio::spawn(run(
         loaded,
-        discord.discord_config(),
+        Discord::new(discord.discord_config()),
         Io {
             stop: Box::pin(std::future::pending()),
             pair: None,
@@ -390,7 +392,7 @@ async fn unlisted_agent_channel_is_unbound() {
     let loaded = relay_files::load(home.path()).unwrap();
     let task = tokio::spawn(run(
         loaded,
-        discord.discord_config(),
+        Discord::new(discord.discord_config()),
         Io {
             stop: Box::pin(std::future::pending()),
             pair: None,

@@ -62,6 +62,12 @@ impl Watch {
     }
 }
 
+impl crate::chat::ChatWatch for Watch {
+    async fn recv(&mut self) -> anyhow::Result<Event> {
+        Ok(Watch::recv(self).await?)
+    }
+}
+
 impl Drop for Watch {
     fn drop(&mut self) {
         if let Some(handle) = self.handle.take() {
