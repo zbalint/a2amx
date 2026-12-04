@@ -46,7 +46,7 @@ What stays: `discord.token`, the Discord-specific keys (`control_category`, `con
 5. `GATEWAY_KEYS` becomes `provider` first (description `Chat provider the gateway talks to; only "discord" is supported.`, example `"discord"`: the template test uncomments every example and loads it, so the example must be valid), then `workspace_id` (description `ID of the chat workspace: the Discord server ID (required to run the gateway).`, example unchanged), then the rest unchanged. The block `docs/configuration.md` copies from `gateway_template()` changes the same way, byte for byte. `config show` prints `provider = "discord"  (default)` and `workspace_id = (unset)  (default)` or `workspace_id = "123"  (file)`. The written template contains `provider` and `workspace_id`, not `guild_id`. User-visible changes: the `config show` text, the written template and the `not set; add workspace_id = ...` error.
 6. `sources` uses the names `provider` and `workspace_id`.
 
-Order of effects: parse the TOML, check both-keys, parse the provider, then validate the id with that provider's rule. `load_gateway` and `relay_files::load` write nothing, so a rejected file leaves nothing behind; `gateway up` writes the template (`ensure_gateway_file`, unchanged, out of scope) before it loads, so an old install keeps its file and a new one gets the new template.
+Order of effects: parse the TOML, parse the provider, then resolve the id in one place: both keys present is the both-keys error (so an unknown provider is reported before it), otherwise the id is validated with that provider's rule. `load_gateway` and `relay_files::load` write nothing, so a rejected file leaves nothing behind; `gateway up` writes the template (`ensure_gateway_file`, unchanged, out of scope) before it loads, so an old install keeps its file and a new one gets the new template.
 
 ## 4. `src/relay_files.rs`
 
@@ -102,3 +102,8 @@ On the final tree:
 7. Mutation check of section 6, each mutant with its killing test (tester reruns the list and adds its own).
 
 Known flaky tests: none known; a flaky relay test is rerun once and recorded.
+
+## 10. Amendment 1 (architect review of the first diff)
+
+The first diff checks both-keys before the provider parse and then reaches an `unreachable!` arm in `resolve_workspace_id`, whose contract relies on the caller's earlier check. Replace that with the both-keys error inside the match arm of `resolve_workspace_id` (one place decides what the two keys mean) and delete the early check in `load_gateway`; the only visible effect is the order in section 3, which this amendment states (an invalid provider is reported before the both-keys error). Section 3.4's text and every pin stay the same. Scope: `src/config/gateway_file.rs` only, plus one assertion in `tests/config.rs` that a file with both keys and `provider = "slack"` reports the provider error (so the order is pinned).
+
