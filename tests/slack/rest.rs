@@ -59,7 +59,11 @@ async fn api_base_trailing_slash_is_trimmed() {
         200,
         json!({"ok": true, "team_id": "T12345678", "user_id": "U12345678"}),
     )]);
-    let mut config = SlackConfig::new("test-token".into(), "T12345678".into());
+    let mut config = SlackConfig::new(
+        "test-token".into(),
+        "xapp-test-token".into(),
+        "T12345678".into(),
+    );
     config.api_base = format!("{}/", fake.base);
     config.request_timeout = Duration::from_secs(1);
     let slack = Slack::new(config);
@@ -447,7 +451,11 @@ async fn rate_limit_429_waits_the_retry_after_header_and_succeeds() {
         },
         HttpReply::json(200, json!({"ok": true})),
     ]);
-    let mut config = SlackConfig::new("test-token".into(), "T12345678".into());
+    let mut config = SlackConfig::new(
+        "test-token".into(),
+        "xapp-test-token".into(),
+        "T12345678".into(),
+    );
     config.api_base = fake.base.clone();
     config.max_retry_wait = Duration::from_secs(2);
     let slack = Slack::new(config);
@@ -468,7 +476,11 @@ async fn rate_limit_wait_is_capped_by_max_retry_wait() {
         },
         HttpReply::json(200, json!({"ok": true})),
     ]);
-    let mut config = SlackConfig::new("test-token".into(), "T12345678".into());
+    let mut config = SlackConfig::new(
+        "test-token".into(),
+        "xapp-test-token".into(),
+        "T12345678".into(),
+    );
     config.api_base = fake.base.clone();
     config.max_retry_wait = Duration::from_millis(20);
     let slack = Slack::new(config);
@@ -485,7 +497,11 @@ async fn rate_limit_gives_up_after_three_retries() {
         HttpReply::text(429, ""),
         HttpReply::text(429, ""),
     ]);
-    let mut config = SlackConfig::new("test-token".into(), "T12345678".into());
+    let mut config = SlackConfig::new(
+        "test-token".into(),
+        "xapp-test-token".into(),
+        "T12345678".into(),
+    );
     config.api_base = fake.base.clone();
     config.max_retry_wait = Duration::from_millis(10);
     let slack = Slack::new(config);
@@ -507,7 +523,11 @@ async fn rate_limit_infinite_retry_after_falls_back_to_one_second() {
         },
         HttpReply::json(200, json!({"ok": true})),
     ]);
-    let mut config = SlackConfig::new("test-token".into(), "T12345678".into());
+    let mut config = SlackConfig::new(
+        "test-token".into(),
+        "xapp-test-token".into(),
+        "T12345678".into(),
+    );
     config.api_base = fake.base.clone();
     config.max_retry_wait = Duration::from_secs(3);
     let slack = Slack::new(config);
@@ -558,7 +578,11 @@ async fn timeout_and_oversize_response_are_transport_errors() {
         headers: Vec::new(),
         silent: true,
     }]);
-    let mut config = SlackConfig::new("test-token".into(), "T12345678".into());
+    let mut config = SlackConfig::new(
+        "test-token".into(),
+        "xapp-test-token".into(),
+        "T12345678".into(),
+    );
     config.api_base = silent.base.clone();
     config.request_timeout = Duration::from_millis(100);
     let slack = Slack::new(config);
@@ -610,7 +634,11 @@ fn valid_ids_reject_lower_case_letters_after_the_prefix() {
 
 #[test]
 fn debug_output_redacts_the_token() {
-    let config = SlackConfig::new("xoxb-secret-token".into(), "T12345678".into());
+    let config = SlackConfig::new(
+        "xoxb-secret-token".into(),
+        "xapp-secret-token".into(),
+        "T12345678".into(),
+    );
     let debug = format!("{config:?}");
     assert!(!debug.contains("xoxb-secret-token"));
     assert!(debug.contains("<redacted>"));

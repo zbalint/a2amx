@@ -6,25 +6,40 @@ use serde_json::Value;
 
 use crate::chat_http::{self, Call, Failure};
 
+mod watch;
+pub use watch::{Watch, valid_socket_url};
+
 const MAX_LIST_PAGES: usize = 50;
 
 #[derive(Clone)]
 pub struct SlackConfig {
     pub bot_token: String,
+    pub app_token: String,
     pub workspace_id: String,
     pub api_base: String,
     pub request_timeout: Duration,
     pub max_retry_wait: Duration,
+    pub reconnect_base: Duration,
+    pub reconnect_max: Duration,
+    pub stable_after: Duration,
+    pub ping_every: Duration,
+    pub queue: usize,
 }
 
 impl SlackConfig {
-    pub fn new(bot_token: String, workspace_id: String) -> Self {
+    pub fn new(bot_token: String, app_token: String, workspace_id: String) -> Self {
         Self {
             bot_token,
+            app_token,
             workspace_id,
             api_base: "https://slack.com/api".into(),
             request_timeout: Duration::from_secs(30),
             max_retry_wait: Duration::from_secs(30),
+            reconnect_base: Duration::from_secs(1),
+            reconnect_max: Duration::from_secs(30),
+            stable_after: Duration::from_secs(60),
+            ping_every: Duration::from_secs(30),
+            queue: 1024,
         }
     }
 }
@@ -33,10 +48,16 @@ impl fmt::Debug for SlackConfig {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("SlackConfig")
             .field("bot_token", &"<redacted>")
+            .field("app_token", &"<redacted>")
             .field("workspace_id", &self.workspace_id)
             .field("api_base", &self.api_base)
             .field("request_timeout", &self.request_timeout)
             .field("max_retry_wait", &self.max_retry_wait)
+            .field("reconnect_base", &self.reconnect_base)
+            .field("reconnect_max", &self.reconnect_max)
+            .field("stable_after", &self.stable_after)
+            .field("ping_every", &self.ping_every)
+            .field("queue", &self.queue)
             .finish()
     }
 }
@@ -127,8 +148,19 @@ impl Slack {
             .map_err(|_| SlackError::Transport("task"))?
     }
 
+    pub fn watch(&self) -> Watch {
+        Watch::start(self.clone())
+    }
+
+    pub(crate) async fn open_connection(&self) -> Result<String, SlackError> {
+        let this = self.clone();
+        tokio::task::spawn_blocking(move || this.open_connection_blocking())
+            .await
+            .map_err(|_| SlackError::Transport("task"))?
+    }
+
     fn auth_test_blocking(&self) -> Result<Identity, SlackError> {
-        let value = self.call("auth.test", &[])?;
+        let value = self.call(&self.config.bot_token, "auth.test", &[])?;
         let team_id = value
             .get("team_id")
             .and_then(Value::as_str)
@@ -172,7 +204,7 @@ impl Slack {
             if let Some(ref next) = cursor {
                 form.push(("cursor", next.as_str()));
             }
-            let value = self.call("conversations.list", &form)?;
+            let value = self.call(&self.config.bot_token, "conversations.list", &form)?;
             let channels = value
                 .get("channels")
                 .and_then(Value::as_array)
@@ -197,6 +229,7 @@ impl Slack {
 
     fn create_channel_blocking(&self, name: &str) -> Result<String, SlackError> {
         let value = self.call(
+            &self.config.bot_token,
             "conversations.create",
             &[("name", name), ("is_private", "false")],
         )?;
@@ -212,6 +245,7 @@ impl Slack {
     fn send_blocking(&self, channel_id: &str, text: &str) -> Result<(), SlackError> {
         let escaped = escape_text(text);
         let _ = self.call(
+            &self.config.bot_token,
             "chat.postMessage",
             &[
                 ("channel", channel_id),
@@ -226,9 +260,19 @@ impl Slack {
         Ok(())
     }
 
-    fn call(&self, method: &str, form: &[(&str, &str)]) -> Result<Value, SlackError> {
+    fn open_connection_blocking(&self) -> Result<String, SlackError> {
+        let value = self.call(&self.config.app_token, "apps.connections.open", &[])?;
+        let url = value
+            .get("url")
+            .and_then(Value::as_str)
+            .filter(|url| valid_socket_url(url, &self.config.api_base))
+            .ok_or(SlackError::Invalid("response"))?;
+        Ok(url.to_owned())
+    }
+
+    fn call(&self, token: &str, method: &str, form: &[(&str, &str)]) -> Result<Value, SlackError> {
         let url = format!("{}/{method}", self.config.api_base.trim_end_matches('/'));
-        let authorization = format!("Bearer {}", self.config.bot_token);
+        let authorization = format!("Bearer {token}");
         let user_agent = concat!("a2amx/", env!("CARGO_PKG_VERSION"));
         let headers = [
             ("Authorization", authorization.as_str()),

@@ -2,17 +2,16 @@ use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use crate::chat_ws;
 use crate::gateway::Event;
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
-use tokio_tungstenite::MaybeTlsStream;
-use tokio_tungstenite::tungstenite::{Message, client::IntoClientRequest, protocol::CloseFrame};
-use tokio_tungstenite::{Connector, WebSocketStream, client_async_tls_with_config};
+use tokio_tungstenite::WebSocketStream;
+use tokio_tungstenite::tungstenite::{Message, protocol::CloseFrame};
 
-use super::{DiscordConfig, DiscordError, Fatal};
+use super::{DiscordConfig, Fatal};
 
-const FRAME_LIMIT: usize = 1024 * 1024;
 const INTENTS: u64 = 1 | 512 | 32_768;
 
 pub struct Watch {
@@ -152,7 +151,8 @@ async fn run_watch(
                 }
             }
         };
-        let wait = backoff_duration(config.reconnect_base, wait_exponent, config.reconnect_max);
+        let wait =
+            chat_ws::backoff_duration(config.reconnect_base, wait_exponent, config.reconnect_max);
         tokio::time::sleep(wait).await;
     }
 }
@@ -162,8 +162,6 @@ fn set_fatal(state: &WatchState, fatal: Fatal) {
         *slot = Some(fatal);
     }
 }
-
-type GatewaySocket = WebSocketStream<MaybeTlsStream<tokio::net::TcpStream>>;
 
 async fn run_connection(
     config: &DiscordConfig,
@@ -189,23 +187,10 @@ async fn run_connection(
     connection_loop(config, sender, connection, &mut socket, interval).await
 }
 
-async fn connect_and_hello(target: &str) -> Result<(GatewaySocket, Duration), Outcome> {
-    let host_port = url_host_port(target).ok_or(Outcome::Transient)?;
-    let request = target
-        .to_owned()
-        .into_client_request()
-        .map_err(|_| Outcome::Transient)?;
-    let ws_config = tokio_tungstenite::tungstenite::protocol::WebSocketConfig::default()
-        .max_message_size(Some(FRAME_LIMIT))
-        .max_frame_size(Some(FRAME_LIMIT));
-    let connector = rustls_connector().map_err(|_| Outcome::Transient)?;
-    let stream = tokio::net::TcpStream::connect((host_port.0.as_str(), host_port.1))
+async fn connect_and_hello(target: &str) -> Result<(chat_ws::Socket, Duration), Outcome> {
+    let mut socket = chat_ws::connect(target)
         .await
         .map_err(|_| Outcome::Transient)?;
-    let (mut socket, _) =
-        client_async_tls_with_config(request, stream, Some(ws_config), Some(connector))
-            .await
-            .map_err(|_| Outcome::Transient)?;
     let interval = receive_hello(&mut socket).await?;
     Ok((socket, interval))
 }
@@ -521,12 +506,6 @@ fn classify_close(code: Option<u16>) -> Outcome {
     }
 }
 
-fn backoff_duration(base: Duration, exponent: u32, cap: Duration) -> Duration {
-    let factor = 1_u32.checked_shl(exponent.min(30)).unwrap_or(u32::MAX);
-    let value = base.checked_mul(factor).unwrap_or(cap);
-    value.min(cap)
-}
-
 fn gateway_url(base: &str) -> String {
     if base.contains('?') {
         format!("{base}&v=10&encoding=json")
@@ -538,64 +517,16 @@ fn gateway_url(base: &str) -> String {
 }
 
 fn valid_resume_url(base: &str, candidate: &str) -> bool {
-    let Some((base_scheme, base_host)) = url_parts(base) else {
+    let Some((base_scheme, base_host)) = chat_ws::url_parts(base) else {
         return false;
     };
-    let Some((candidate_scheme, candidate_host)) = url_parts(candidate) else {
+    let Some((candidate_scheme, candidate_host)) = chat_ws::url_parts(candidate) else {
         return false;
     };
     candidate_scheme == base_scheme
         && (candidate_host == base_host || candidate_host.ends_with(".discord.gg"))
 }
 
-fn url_parts(url: &str) -> Option<(&str, &str)> {
-    let (scheme, rest) = url.split_once("://")?;
-    let authority = rest.split(['/', '?', '#']).next()?;
-    let authority = authority.rsplit('@').next()?;
-    let host = if authority.starts_with('[') {
-        authority.split(']').next()?.trim_start_matches('[')
-    } else {
-        authority.split(':').next()?
-    };
-    (!scheme.is_empty() && !host.is_empty()).then_some((scheme, host))
-}
-fn url_host_port(url: &str) -> Option<(String, u16)> {
-    let (scheme, rest) = url.split_once("://")?;
-    let authority = rest.split(['/', '?', '#']).next()?.rsplit('@').next()?;
-    let (host, port) = if authority.starts_with('[') {
-        let end = authority.find(']')?;
-        let host = authority[1..end].to_owned();
-        let port = authority
-            .get(end + 1..)?
-            .strip_prefix(':')
-            .and_then(|value| value.parse::<u16>().ok());
-        (host, port)
-    } else {
-        let (host, port) = authority.rsplit_once(':').unwrap_or((authority, ""));
-        let port = (!port.is_empty())
-            .then(|| port.parse::<u16>().ok())
-            .flatten();
-        (host.to_owned(), port)
-    };
-    let port = port.unwrap_or(match scheme {
-        "ws" => 80,
-        "wss" => 443,
-        _ => return None,
-    });
-    (!host.is_empty()).then_some((host, port))
-}
-
-fn rustls_connector() -> Result<Connector, DiscordError> {
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
-    let mut roots = rustls::RootCertStore::empty();
-    roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
-    let config = rustls::ClientConfig::builder_with_provider(provider)
-        .with_safe_default_protocol_versions()
-        .map_err(|_| DiscordError::Transport("tls config"))?
-        .with_root_certificates(roots)
-        .with_no_client_auth();
-    Ok(Connector::Rustls(Arc::new(config)))
-}
 fn tungstenite_close_code(
     code: u16,
 ) -> tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode {

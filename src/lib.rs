@@ -13,6 +13,7 @@ pub mod bridge;
 mod channel;
 pub mod chat;
 mod chat_http;
+mod chat_ws;
 pub mod cli;
 pub mod client;
 pub mod codex;

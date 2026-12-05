@@ -259,6 +259,13 @@ where
     None
 }
 
+pub async fn next_raw_frame<S>(socket: &mut WebSocketStream<S>) -> Option<Message>
+where
+    S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
+{
+    socket.next().await?.ok()
+}
+
 pub fn discord_for_ws(url: &str, guild: &str) -> Discord {
     let mut config = DiscordConfig::new("bot-token".into(), guild.into());
     config.gateway_url = url.into();

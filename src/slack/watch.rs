@@ -1,0 +1,368 @@
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use futures_util::{SinkExt, StreamExt};
+use serde_json::{Value, json};
+use tokio::sync::mpsc;
+use tokio_tungstenite::tungstenite::Message;
+
+use crate::chat_ws;
+use crate::gateway::Event;
+
+use super::{Slack, SlackError, valid_channel_id, valid_id};
+
+pub struct Watch {
+    receiver: mpsc::Receiver<Event>,
+    state: Arc<WatchState>,
+    handle: Option<tokio::task::JoinHandle<()>>,
+    terminal: Option<String>,
+}
+
+impl Watch {
+    pub(super) fn start(slack: Slack) -> Self {
+        let capacity = slack.config.queue.max(1);
+        let (sender, receiver) = mpsc::channel(capacity);
+        let state = Arc::new(WatchState {
+            fatal: Mutex::new(None),
+        });
+        let task_state = Arc::clone(&state);
+        let handle = tokio::spawn(async move {
+            run_watch(slack, sender, task_state).await;
+        });
+        Self {
+            receiver,
+            state,
+            handle: Some(handle),
+            terminal: None,
+        }
+    }
+
+    pub async fn recv(&mut self) -> anyhow::Result<Event> {
+        if let Some(message) = &self.terminal {
+            return Err(anyhow::anyhow!("{message}"));
+        }
+        match self.receiver.recv().await {
+            Some(event) => Ok(event),
+            None => {
+                let message = self
+                    .state
+                    .fatal
+                    .lock()
+                    .ok()
+                    .and_then(|value| value.clone())
+                    .unwrap_or_else(|| "Slack gateway task ended".into());
+                self.terminal = Some(message.clone());
+                Err(anyhow::anyhow!("{message}"))
+            }
+        }
+    }
+}
+
+impl crate::chat::ChatWatch for Watch {
+    async fn recv(&mut self) -> anyhow::Result<Event> {
+        Watch::recv(self).await
+    }
+}
+
+impl Drop for Watch {
+    fn drop(&mut self) {
+        if let Some(handle) = self.handle.take() {
+            handle.abort();
+        }
+    }
+}
+
+struct WatchState {
+    fatal: Mutex<Option<String>>,
+}
+
+enum Outcome {
+    Fatal(String),
+    Transient,
+    Closed,
+}
+
+pub fn valid_socket_url(url: &str, api_base: &str) -> bool {
+    let Some((scheme, _)) = chat_ws::url_parts(url) else {
+        return false;
+    };
+    let Some((host, _)) = chat_ws::url_host_port(url) else {
+        return false;
+    };
+    match scheme {
+        "wss" => host == "slack.com" || host.ends_with(".slack.com"),
+        "ws" => {
+            api_base.starts_with("http://")
+                && chat_ws::url_parts(api_base).is_some_and(|(base_scheme, base_host)| {
+                    base_scheme == "http" && host == base_host
+                })
+        }
+        _ => false,
+    }
+}
+
+async fn run_watch(slack: Slack, sender: mpsc::Sender<Event>, state: Arc<WatchState>) {
+    let mut bot_user_id: Option<String> = None;
+    let mut backoff: u32 = 0;
+    loop {
+        let started = Instant::now();
+        match run_pass(&slack, &sender, &mut bot_user_id).await {
+            Outcome::Fatal(message) => {
+                set_fatal(&state, message);
+                return;
+            }
+            Outcome::Closed => return,
+            Outcome::Transient => {
+                let stable = started.elapsed() >= slack.config.stable_after;
+                let exponent = if stable {
+                    backoff = 0;
+                    0
+                } else {
+                    let current = backoff;
+                    backoff = current.saturating_add(1);
+                    current
+                };
+                let wait = chat_ws::backoff_duration(
+                    slack.config.reconnect_base,
+                    exponent,
+                    slack.config.reconnect_max,
+                );
+                tokio::time::sleep(wait).await;
+            }
+        }
+    }
+}
+
+fn set_fatal(state: &WatchState, message: String) {
+    if let Ok(mut slot) = state.fatal.lock() {
+        *slot = Some(message);
+    }
+}
+
+async fn run_pass(
+    slack: &Slack,
+    sender: &mpsc::Sender<Event>,
+    bot_user_id: &mut Option<String>,
+) -> Outcome {
+    if bot_user_id.is_none() {
+        match slack.auth_test().await {
+            Ok(identity) => *bot_user_id = Some(identity.user_id),
+            Err(SlackError::Api(code)) if is_fatal_api_code(&code) => {
+                return Outcome::Fatal(format!("Slack rejected the token: {code}"));
+            }
+            Err(_) => return Outcome::Transient,
+        }
+    }
+    let Some(own_user_id) = bot_user_id.as_deref() else {
+        return Outcome::Transient;
+    };
+    let url = match slack.open_connection().await {
+        Ok(url) => url,
+        Err(SlackError::Api(code)) if is_fatal_api_code(&code) => {
+            return Outcome::Fatal(format!("Slack rejected the token: {code}"));
+        }
+        Err(_) => return Outcome::Transient,
+    };
+    let mut socket =
+        match tokio::time::timeout(slack.config.request_timeout, connect_and_hello(&url)).await {
+            Ok(Ok(socket)) => socket,
+            Ok(Err(outcome)) => return outcome,
+            Err(_) => return Outcome::Transient,
+        };
+    frame_loop(slack, sender, own_user_id, &mut socket).await
+}
+
+async fn connect_and_hello(url: &str) -> Result<chat_ws::Socket, Outcome> {
+    let mut socket = chat_ws::connect(url)
+        .await
+        .map_err(|_| Outcome::Transient)?;
+    while let Some(message) = socket.next().await {
+        match message {
+            Ok(Message::Text(text)) => {
+                let Ok(value) = serde_json::from_str::<Value>(&text) else {
+                    return Err(Outcome::Transient);
+                };
+                if value.is_object() && value.get("type").and_then(Value::as_str) == Some("hello") {
+                    return Ok(socket);
+                }
+                return Err(Outcome::Transient);
+            }
+            Ok(Message::Ping(_) | Message::Pong(_)) => {}
+            Ok(_) | Err(_) => return Err(Outcome::Transient),
+        }
+    }
+    Err(Outcome::Transient)
+}
+
+async fn frame_loop(
+    slack: &Slack,
+    sender: &mpsc::Sender<Event>,
+    own_user_id: &str,
+    socket: &mut chat_ws::Socket,
+) -> Outcome {
+    let ping_every = slack.config.ping_every.max(Duration::from_millis(1));
+    let stale_limit = ping_every.saturating_mul(3);
+    let mut last_activity = tokio::time::Instant::now();
+    let mut ping_interval =
+        tokio::time::interval_at(tokio::time::Instant::now() + ping_every, ping_every);
+    ping_interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+
+    loop {
+        let stale_sleep = tokio::time::sleep_until(last_activity + stale_limit);
+        tokio::select! {
+            _ = stale_sleep => return Outcome::Transient,
+            _ = ping_interval.tick() => {
+                if socket.send(Message::Ping(Vec::new().into())).await.is_err() {
+                    return Outcome::Transient;
+                }
+            }
+            message = socket.next() => {
+                match message {
+                    Some(Ok(frame)) => {
+                        last_activity = tokio::time::Instant::now();
+                        if let Some(outcome) = handle_frame(sender, own_user_id, socket, frame).await {
+                            return outcome;
+                        }
+                    }
+                    Some(Err(_)) | None => return Outcome::Transient,
+                }
+            }
+        }
+    }
+}
+
+async fn handle_frame(
+    sender: &mpsc::Sender<Event>,
+    own_user_id: &str,
+    socket: &mut chat_ws::Socket,
+    frame: Message,
+) -> Option<Outcome> {
+    match frame {
+        Message::Text(text) => {
+            let Ok(value) = serde_json::from_str::<Value>(&text) else {
+                return None;
+            };
+            if !value.is_object() {
+                return None;
+            }
+            if value.get("type").and_then(Value::as_str) == Some("disconnect") {
+                if value.get("reason").and_then(Value::as_str) == Some("link_disabled") {
+                    return Some(Outcome::Fatal(
+                        "Slack Socket Mode is disabled for this app".into(),
+                    ));
+                }
+                return Some(Outcome::Transient);
+            }
+            if let Some(envelope_id) = value.get("envelope_id").and_then(Value::as_str) {
+                if let Some(event) = decode_envelope(&value, own_user_id) {
+                    // shortcut: G19 — gateway dedup keeps only the last id per channel, so out-of-order redelivery after reconnect or queued events at stop can drop; upgrade if lossless redelivery is needed.
+                    if sender.send(event).await.is_err() {
+                        return Some(Outcome::Closed);
+                    }
+                }
+                let ack = json!({"envelope_id": envelope_id}).to_string();
+                if socket.send(Message::Text(ack.into())).await.is_err() {
+                    return Some(Outcome::Transient);
+                }
+            }
+            None
+        }
+        Message::Close(_) => Some(Outcome::Transient),
+        _ => None,
+    }
+}
+
+fn is_fatal_api_code(code: &str) -> bool {
+    matches!(
+        code,
+        "invalid_auth"
+            | "not_authed"
+            | "account_inactive"
+            | "token_revoked"
+            | "token_expired"
+            | "missing_scope"
+            | "not_allowed_token_type"
+            | "invalid_app_token"
+            | "no_permission"
+    )
+}
+
+fn decode_envelope(value: &Value, own_user_id: &str) -> Option<Event> {
+    if value.get("type").and_then(Value::as_str) != Some("events_api") {
+        return None;
+    }
+    let event = value.get("payload")?.get("event")?.as_object()?;
+    if event.get("type").and_then(Value::as_str) != Some("message") {
+        return None;
+    }
+    if event.contains_key("subtype") || event.contains_key("bot_id") {
+        return None;
+    }
+    if let Some(channel_type) = event.get("channel_type")
+        && channel_type.as_str() != Some("channel")
+    {
+        return None;
+    }
+    let ts_raw = event.get("ts").and_then(Value::as_str)?;
+    if let Some(thread_ts) = event.get("thread_ts")
+        && thread_ts.as_str() != Some(ts_raw)
+    {
+        return None;
+    }
+    let user = event.get("user").and_then(Value::as_str)?;
+    if !valid_id(user) || user == own_user_id {
+        return None;
+    }
+    let channel = event.get("channel").and_then(Value::as_str)?;
+    if !valid_channel_id(channel) {
+        return None;
+    }
+    let text = event
+        .get("text")
+        .and_then(Value::as_str)
+        .filter(|text| !text.is_empty())?;
+    let message_id = parse_ts(ts_raw)?;
+    Some(Event {
+        channel: channel.to_owned(),
+        message_id,
+        author: user.to_owned(),
+        text: unescape(text),
+    })
+}
+
+fn parse_ts(raw: &str) -> Option<u64> {
+    let (secs_str, micros_str) = raw.split_once('.')?;
+    if secs_str.is_empty() || secs_str.len() > 11 || !secs_str.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    if micros_str.len() != 6 || !micros_str.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let secs = secs_str.parse::<u64>().ok()?;
+    let micros = micros_str.parse::<u64>().ok()?;
+    secs.checked_mul(1_000_000)?.checked_add(micros)
+}
+
+fn unescape(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(amp) = rest.find('&') {
+        out.push_str(&rest[..amp]);
+        let after = &rest[amp..];
+        if let Some(stripped) = after.strip_prefix("&lt;") {
+            out.push('<');
+            rest = stripped;
+        } else if let Some(stripped) = after.strip_prefix("&gt;") {
+            out.push('>');
+            rest = stripped;
+        } else if let Some(stripped) = after.strip_prefix("&amp;") {
+            out.push('&');
+            rest = stripped;
+        } else {
+            out.push('&');
+            rest = &after[1..];
+        }
+    }
+    out.push_str(rest);
+    out
+}

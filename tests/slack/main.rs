@@ -13,9 +13,14 @@ use common::fake_discord::{HttpFake, HttpReply, http_fake};
 use serde_json::json;
 
 mod rest;
+mod watch;
 
 fn slack_for_http(fake: &HttpFake) -> Slack {
-    let mut config = SlackConfig::new("test-token".into(), "T12345678".into());
+    let mut config = SlackConfig::new(
+        "test-token".into(),
+        "xapp-test-token".into(),
+        "T12345678".into(),
+    );
     config.api_base = fake.base.clone();
     config.request_timeout = Duration::from_secs(1);
     Slack::new(config)
