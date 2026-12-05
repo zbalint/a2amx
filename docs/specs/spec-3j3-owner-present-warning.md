@@ -69,3 +69,7 @@ Mutants for the tester: drop the `Some` assignment; swap Attached and Grace text
 ## Amendment 1 (developer BLOCKED on scope, 2026-12-05)
 
 The scope entry `src/daemon/admission.rs (send_to_human, owner_present_message)` names the whole file as editable; the parenthesis lists the main functions, not a limit. Section 3.3 also edits `agent_accepted` (the `Accepted` constructor at line 122) and `remote_inbound` (line 282) to set `owner_present: None`, and any other exhaustive `Response::Accepted { .. }` constructor or pattern in `src/` that stops compiling. Edits to other functions in that file are not allowed. No acceptance criterion changes.
+
+## Amendment 2 (developer question on the docs grep, 2026-12-05)
+
+The section 5 grep `rg -n 'refuses an agent' docs` matches locked specs (this spec's own command literal and `spec-3dq-viewer-mode.md`), which stay unedited. The criterion is `rg -n 'refuses an agent' docs --glob '!docs/specs/**'` and it must print nothing. The same exclusion applies to any other grep over `docs` in section 5.
