@@ -311,8 +311,82 @@ pub fn valid_id(id: &str) -> bool {
     valid_prefixed_id(id, b"TUW")
 }
 
+pub fn valid_workspace_id(id: &str) -> bool {
+    valid_prefixed_id(id, b"T")
+}
+
+pub fn valid_user_id(id: &str) -> bool {
+    valid_prefixed_id(id, b"UW")
+}
+
 pub fn valid_channel_id(id: &str) -> bool {
     valid_prefixed_id(id, b"C")
+}
+
+fn valid_channel_part(part: &str) -> bool {
+    !part.is_empty()
+        && part
+            .bytes()
+            .all(|byte| matches!(byte, b'a'..=b'z' | b'0'..=b'9' | b'-'))
+}
+
+impl crate::chat::ChatProvider for Slack {
+    type Watch = Watch;
+
+    fn name(&self) -> &'static str {
+        "Slack"
+    }
+
+    fn valid_user_id(&self, id: &str) -> bool {
+        valid_user_id(id)
+    }
+
+    async fn member_count(&self) -> anyhow::Result<u64> {
+        let identity = self.auth_test().await?;
+        if identity.team_id != self.config.workspace_id {
+            anyhow::bail!(
+                "the Slack token belongs to workspace {}, not {}",
+                identity.team_id,
+                self.config.workspace_id
+            );
+        }
+        // shortcut: the headcount needs users:read; deferred (backlog G18)
+        Ok(0)
+    }
+
+    async fn ensure_category(&self, name: &str) -> anyhow::Result<String> {
+        if name.is_empty() || name.contains('_') {
+            anyhow::bail!("invalid category name");
+        }
+        Ok(name.to_owned())
+    }
+
+    async fn ensure_text_channel(&self, category: &str, name: &str) -> anyhow::Result<String> {
+        let joined = format!("{category}_{name}");
+        if !valid_channel_part(category) || !valid_channel_part(name) || joined.len() > 80 {
+            anyhow::bail!(
+                "Slack channel name too long or invalid: {joined} (Slack limit is 80 characters)"
+            );
+        }
+        self.ensure_channel(&joined)
+            .await
+            .map_err(|error| match error {
+                SlackError::Channel(ChannelProblem::Archived | ChannelProblem::NotMember) => {
+                    anyhow::anyhow!(
+                        "channel {joined}: {error}; unarchive it, or invite the bot with /invite @a2amx"
+                    )
+                }
+                other => anyhow::Error::new(other),
+            })
+    }
+
+    async fn send(&self, channel: &str, text: &str) -> anyhow::Result<()> {
+        Ok(self.send(channel, text).await?)
+    }
+
+    fn watch(&self) -> Self::Watch {
+        self.watch()
+    }
 }
 
 fn check_channel_entry(entry: &Value, name: &str) -> Result<Option<String>, SlackError> {

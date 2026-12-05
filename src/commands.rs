@@ -97,7 +97,7 @@ pub async fn run(cli: Cli) -> anyhow::Result<std::process::ExitCode> {
     };
     let result = match cli.command {
         Command::Gateway { action } => match action {
-            GatewayAction::Token => run_gateway_token(&home).await,
+            GatewayAction::Token { app } => run_gateway_token(&home, app).await,
             GatewayAction::Up { pair, foreground } => run_gateway_up(home, pair, foreground).await,
             GatewayAction::Stop => return run_gateway_stop(&home).await,
             GatewayAction::Status => return run_gateway_status(&home).await,

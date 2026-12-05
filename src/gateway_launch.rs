@@ -22,6 +22,7 @@ pub struct LaunchPlan {
     pub rust_log: Option<String>,
     pub resolv_target: Option<PathBuf>,
     pub die_with_parent: bool,
+    pub provider: crate::config::Provider,
 }
 
 pub fn sandbox_argv(layout: &LaunchPlan, inner: &[String]) -> Vec<String> {
@@ -59,11 +60,10 @@ pub fn sandbox_argv(layout: &LaunchPlan, inner: &[String]) -> Vec<String> {
     let link = layout.layout.link_dir();
     let gateway = layout.layout.gateway_state_dir();
     let gateway_config = layout.layout.gateway_config();
-    let discord_token = layout.layout.discord_token();
+    let token_files = crate::relay_files::token_files(&layout.layout, layout.provider);
     let link = path_string(&link);
     let gateway = path_string(&gateway);
     let gateway_config = path_string(&gateway_config);
-    let discord_token = path_string(&discord_token);
     argv.extend([
         "--ro-bind".into(),
         link.clone(),
@@ -71,9 +71,12 @@ pub fn sandbox_argv(layout: &LaunchPlan, inner: &[String]) -> Vec<String> {
         "--ro-bind".into(),
         gateway_config.clone(),
         gateway_config,
-        "--ro-bind".into(),
-        discord_token.clone(),
-        discord_token,
+    ]);
+    for token_file in token_files {
+        let token_file = path_string(&token_file);
+        argv.extend(["--ro-bind".into(), token_file.clone(), token_file]);
+    }
+    argv.extend([
         "--bind".into(),
         gateway.clone(),
         gateway.clone(),
@@ -124,6 +127,7 @@ pub fn up(home: &Path, pair: bool, foreground: bool) -> Result<()> {
             rust_log: env::var("RUST_LOG").ok(),
             resolv_target: resolv_target.clone(),
             die_with_parent: true,
+            provider: loaded.provider,
         };
         let pair_argv = sandbox_argv(&layout, &inner);
         run_pair_step(&pair_argv, &root)?;
@@ -136,6 +140,7 @@ pub fn up(home: &Path, pair: bool, foreground: bool) -> Result<()> {
             rust_log: Some(env::var("RUST_LOG").unwrap_or_else(|_| "warn".into())),
             resolv_target,
             die_with_parent: false,
+            provider: loaded.provider,
         };
         let argv = sandbox_argv(&background, &inner);
         return start_background(lock, &root, &argv).map_err(|error| {
@@ -159,6 +164,7 @@ pub fn up(home: &Path, pair: bool, foreground: bool) -> Result<()> {
         },
         resolv_target,
         die_with_parent: !background,
+        provider: loaded.provider,
     };
     let argv = sandbox_argv(&layout, &inner);
     if foreground || pair {

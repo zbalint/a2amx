@@ -387,7 +387,13 @@ async fn gateway_run_with_trace_logs_leak_no_token() {
         r#"{"guild_id":"123","user_id":"456"}"#,
         0o600,
     );
-    a2amx::relay_files::write_token(home.path(), "fake-token").unwrap();
+    a2amx::relay_files::write_token(
+        home.path(),
+        a2amx::config::Provider::Discord,
+        a2amx::relay_files::TokenKind::Bot,
+        "fake-token",
+    )
+    .unwrap();
     write_file(
         &home.path().join("config/gateway.toml"),
         &format!(

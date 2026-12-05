@@ -101,9 +101,9 @@ never rewrite it. Set `workspace_id`, then restart the gateway to apply changes.
 
 ```toml
 # A2AMX gateway settings. Restart the gateway to apply changes. a2amx writes this file once and never rewrites it.
-# provider: Chat provider the gateway talks to; only "discord" is supported.
+# provider: Chat provider the gateway talks to: "discord" or "slack".
 # provider = "discord"
-# workspace_id: ID of the chat workspace: the Discord server ID (required to run the gateway).
+# workspace_id: ID of the chat workspace: the Discord server ID or the Slack workspace ID (required to run the gateway).
 # workspace_id = "123456789012345678"
 # control_category: Discord category for the control channel.
 # control_category = "a2amx"
@@ -123,8 +123,8 @@ never rewrite it. Set `workspace_id`, then restart the gateway to apply changes.
 
 | Key | Default | Rule |
 | --- | --- | --- |
-| `provider` | `discord` | `discord` |
-| `workspace_id` | unset | 1–20 ASCII digits; required by `gateway up` (`guild_id` is accepted as the old name of this key) |
+| `provider` | `discord` | `discord` or `slack` |
+| `workspace_id` | unset | Discord server ID (1–20 ASCII digits) or Slack workspace ID (`T` plus 8 to 19 uppercase ASCII letters or digits, 9–20 characters total); required by `gateway up` (`guild_id` is accepted as the old name of this key) |
 | `control_category` | `a2amx` | 1–100 lowercase letters, digits, or `-` |
 | `control_channel` | `control` | 1–100 lowercase letters, digits, or `-` |
 | `max_members` | `2` | At least 1 |

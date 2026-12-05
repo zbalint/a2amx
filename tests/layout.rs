@@ -55,6 +55,14 @@ fn accessors_match_root_table() {
         (layout.daemon_config(), "/r/config/daemon.toml"),
         (layout.client_config(), "/r/config/client.toml"),
         (layout.discord_token(), "/r/config/secrets/discord.token"),
+        (
+            layout.slack_bot_token(),
+            "/r/config/secrets/slack-bot.token",
+        ),
+        (
+            layout.slack_app_token(),
+            "/r/config/secrets/slack-app.token",
+        ),
         (layout.daemon_log(), "/r/log/daemon.log"),
         (layout.gateway_log(), "/r/log/gateway.log"),
     ];

@@ -14,19 +14,34 @@ use crate::layout::Layout;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Provider {
     Discord,
+    Slack,
 }
 
 impl Provider {
-    pub fn parse(value: &str) -> Option<Self> {
-        match value {
-            "discord" => Some(Self::Discord),
-            _ => None,
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Discord => "discord",
+            Self::Slack => "slack",
         }
     }
 
-    pub fn valid_id(self, id: &str) -> bool {
+    pub fn parse(value: &str) -> Option<Self> {
+        [Self::Discord, Self::Slack]
+            .into_iter()
+            .find(|provider| provider.label() == value)
+    }
+
+    pub fn valid_workspace_id(self, id: &str) -> bool {
         match self {
             Self::Discord => crate::discord::valid_id(id),
+            Self::Slack => crate::slack::valid_workspace_id(id),
+        }
+    }
+
+    pub fn valid_user_id(self, id: &str) -> bool {
+        match self {
+            Self::Discord => crate::discord::valid_id(id),
+            Self::Slack => crate::slack::valid_user_id(id),
         }
     }
 }
@@ -78,9 +93,7 @@ struct GatewayKey {
 }
 
 fn gateway_display_provider(loaded: &LoadedGateway) -> String {
-    match loaded.provider {
-        Provider::Discord => "\"discord\"".into(),
-    }
+    format!("\"{}\"", loaded.provider.label())
 }
 fn gateway_display_workspace(loaded: &LoadedGateway) -> String {
     loaded
@@ -114,13 +127,13 @@ fn gateway_display_reconnect(loaded: &LoadedGateway) -> String {
 const GATEWAY_KEYS: &[GatewayKey] = &[
     GatewayKey {
         name: "provider",
-        description: "Chat provider the gateway talks to; only \"discord\" is supported.",
+        description: "Chat provider the gateway talks to: \"discord\" or \"slack\".",
         example: "\"discord\"",
         display: gateway_display_provider,
     },
     GatewayKey {
         name: "workspace_id",
-        description: "ID of the chat workspace: the Discord server ID (required to run the gateway).",
+        description: "ID of the chat workspace: the Discord server ID or the Slack workspace ID (required to run the gateway).",
         example: "\"123456789012345678\"",
         display: gateway_display_workspace,
     },
@@ -175,7 +188,7 @@ fn parse_provider(path: &Path, raw: Option<&str>) -> anyhow::Result<(Provider, S
     let Some(provider) = Provider::parse(raw) else {
         bail!(
             "{}",
-            file_error(path, "provider", "must be one of: discord")
+            file_error(path, "provider", "must be one of: discord, slack")
         );
     };
     Ok((provider, Source::File))
@@ -200,8 +213,14 @@ fn resolve_workspace_id(
             )
         ),
     };
-    if !provider.valid_id(&value) {
-        bail!("{}", file_error(path, key, "must be 1 to 20 digits"));
+    if !provider.valid_workspace_id(&value) {
+        let expected = match provider {
+            Provider::Discord => "must be 1 to 20 digits",
+            Provider::Slack => {
+                "must be a Slack workspace ID (T followed by capital letters and digits)"
+            }
+        };
+        bail!("{}", file_error(path, key, expected));
     }
     Ok((Some(value), Source::File))
 }

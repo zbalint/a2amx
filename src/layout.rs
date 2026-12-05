@@ -122,6 +122,12 @@ impl Layout {
     pub fn discord_token(&self) -> PathBuf {
         self.secrets_dir().join("discord.token")
     }
+    pub fn slack_bot_token(&self) -> PathBuf {
+        self.secrets_dir().join("slack-bot.token")
+    }
+    pub fn slack_app_token(&self) -> PathBuf {
+        self.secrets_dir().join("slack-app.token")
+    }
     pub fn daemon_log(&self) -> PathBuf {
         self.log_dir().join("daemon.log")
     }

@@ -556,7 +556,13 @@ async fn gateway_run_pair_binary_prompts_and_writes_record() {
     let (home, _daemon) = start_daemon().await;
     let discord = FakeDiscord::new("123", 2).await;
     valid_gateway(home.path());
-    a2amx::relay_files::write_token(home.path(), "fake-token").unwrap();
+    a2amx::relay_files::write_token(
+        home.path(),
+        a2amx::config::Provider::Discord,
+        a2amx::relay_files::TokenKind::Bot,
+        "fake-token",
+    )
+    .unwrap();
     write_file(
         &home.path().join("config/gateway.toml"),
         &format!(

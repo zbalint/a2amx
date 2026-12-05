@@ -1,12 +1,12 @@
 # Remote messaging
 
-> **Status:** The maintainers have tested remote messaging live against a real Discord server: pairing, the lease code, messages in both directions, the background gateway and the status line. Not yet tested live: a well-formed wrong lease code, an unpaired Discord account, and a daemon outage while the gateway runs.
+> **Status:** The maintainers have tested remote messaging live against a real Discord server: pairing, the lease code, messages in both directions, the background gateway and the status line. Not yet tested live: Slack (not yet run against a real workspace), a well-formed wrong lease code, an unpaired account, and a daemon outage while the gateway runs.
 
-Remote messaging lets an agent on a long task message its paired human in Discord. With the
+Remote messaging lets an agent on a long task message its paired human in Discord or Slack (one provider at a time, selected in `gateway.toml`). With the
 `both` mode, the human can write back to that agent. It is messaging only: it does not stream
 terminal output, provide remote control, carry attachments, or support direct messages with
-agents. Discord text is not end-to-end encrypted; Discord and everyone with access to the server
-can read it.
+agents. Chat text is not end-to-end encrypted; the provider and everyone with access to the
+server or workspace can read it.
 
 ## When you are at the computer
 
@@ -72,6 +72,75 @@ differs, follow Discord's own documentation:
 The gateway accepts messages only from the paired account in the configured server. It ignores
 other authors, other servers, and direct messages.
 
+## Set up Slack
+
+Slack uses the same relay as Discord, with flat public channels instead of categories:
+`#a2amx_control` (from `control_category` and `control_channel`) and `#<team>_<agent>` per
+remote-enabled agent. One provider runs at a time.
+
+1. Create a Slack app from the manifest below:
+
+```yaml
+display_information:
+  name: a2amx
+features:
+  bot_user:
+    display_name: a2amx
+    always_online: false
+oauth_config:
+  scopes:
+    bot:
+      - channels:manage
+      - channels:read
+      - channels:history
+      - chat:write
+settings:
+  event_subscriptions:
+    bot_events:
+      - message.channels
+  org_deploy_enabled: false
+  socket_mode_enabled: true
+  token_rotation_enabled: false
+```
+
+2. Generate an app-level token with the `connections:write` scope (`xapp-...`) and install the app to
+   your workspace to get the bot token (`xoxb-...`).
+3. Find your Slack workspace ID (`T...`, visible in the workspace URL in a browser or under
+   Workspace settings).
+4. Write `<root>/config/gateway.toml` (mode `0600`) **before** storing tokens, because
+   `a2amx gateway token` reads `provider` from `gateway.toml`:
+
+```toml
+provider = "slack"
+workspace_id = "T0123456789"
+```
+
+5. Store both tokens (mode `0600`, no echo):
+
+```sh
+a2amx gateway token        # paste the xoxb-... bot token -> config/secrets/slack-bot.token
+a2amx gateway token --app  # paste the xapp-... app-level token -> config/secrets/slack-app.token
+```
+
+6. Pair your Slack account with `a2amx gateway up --pair`. A2AMX posts the pairing code in
+   `#a2amx_control`. (If you previously paired with Discord, delete
+   `<root>/state/gateway/pairing.json` before running `a2amx gateway up --pair`.)
+
+**Slack notes and limits:**
+
+- The bot must be a member of every channel it uses. It automatically joins channels it creates; if
+  a channel with a clashing name already exists, invite the bot with `/invite @a2amx` or rename the
+  channel.
+- Public channels are visible to everyone in the workspace.
+- `max_members` is not enforced on Slack (deferred as backlog G18); the gateway prints a startup
+  warning and reports `0`.
+- One workspace per gateway; message edits and thread replies are ignored; links and mentions arrive
+  in Slack's `<...>` form.
+- Agent messages over 2000 characters are split by the gateway, and long agent output may also be
+  split by Slack around 4000 characters.
+- Known limitation (backlog G20): a permanent per-agent channel error (such as an archived channel or
+  missing membership) stalls agents listed after it until fixed.
+
 ## Configure the gateway
 
 The a2amx root directory is selected in this order: `--home`, `A2AMX_HOME`, then `$HOME/.a2amx`.
@@ -97,8 +166,8 @@ owner-only file no larger than 64 KiB; symlinks and broad permissions are refuse
 
 | Key | Default | Meaning |
 | --- | --- | --- |
-| `provider` | `discord` | Chat provider (`discord`) |
-| `workspace_id` | required | Discord server ID: 1–20 ASCII digits (`guild_id` is accepted as the old name) |
+| `provider` | `discord` | Chat provider (`discord` or `slack`) |
+| `workspace_id` | required | Discord server ID (1–20 ASCII digits; `guild_id` is accepted as the old name) or Slack workspace ID (`T` plus 8 to 19 uppercase ASCII letters or digits, 9–20 characters total) |
 | `control_category` | `a2amx` | Category containing the control channel |
 | `control_channel` | `control` | Channel for pairing and lease codes |
 | `max_members` | `2` | Maximum approximate Discord member count; at least 1 |
@@ -253,12 +322,12 @@ whether Discord is reachable or whether messages are currently relaying.
 ## What the sandbox does
 
 `a2amx gateway up` runs the gateway relay inside bubblewrap. The sandbox shares the host network
-so it can reach Discord and the daemon's loopback address; A2AMX does not filter its network
-traffic.
+so it can reach the configured provider (Discord or Slack) and the daemon's loopback address;
+A2AMX does not filter its network traffic.
 
 | The gateway can see | The gateway cannot see |
 | --- | --- |
-| Read and write `<root>/config/gateway.toml`, `<root>/config/secrets/discord.token`, and `<root>/state/gateway/` | `<root>/run/admin.token` |
+| Read `<root>/config/gateway.toml` and the active provider's token file(s) (`<root>/config/secrets/discord.token`, or `<root>/config/secrets/slack-bot.token` and `slack-app.token`), and read and write `<root>/state/gateway/` | `<root>/run/admin.token` |
 | Read `<root>/run/link/` (the daemon address and gateway token) | The rest of the a2amx directory |
 | A 1 GiB temporary `/tmp` | The a2amx directory, `/var`, `/opt`, and the rest of `/run` |
 | Read-only `/usr`, `/bin`, `/sbin`, `/lib`, `/lib64`, `/etc`, and its own executable | Other users' files |
@@ -266,9 +335,10 @@ traffic.
 | A minimal `/dev` and its own processes | Environment variables other than the configured `PATH` and optional `RUST_LOG` (bubblewrap also supplies `PWD` for the gateway working directory) |
 
 The sandbox's network namespace is shared. If a host firewall or proxy is in use, allow the
-Discord REST host `discord.com` and `gateway.discord.gg`; Discord may redirect the websocket to
-another `*.discord.gg` host. That redirect behavior is from Discord's documentation and is not
-yet tested with A2AMX.
+active provider's hosts: for Discord, the REST host `discord.com` and `gateway.discord.gg` (Discord
+may redirect the websocket to another `*.discord.gg` host; that redirect behavior is from Discord's
+documentation and is not yet tested with A2AMX); for Slack, `slack.com` for REST and the Socket
+Mode WSS host returned by `apps.connections.open` (for example `wss-primary.slack.com`).
 
 ## Limits and residual risks
 
@@ -322,10 +392,11 @@ yet tested with A2AMX.
 
 ## Files
 
-The gateway reads `discord.token`, `gateway.toml`, and `pairing.json` only when each is a regular
-file, not a symlink, owned by the current user, with no group or other permission bits, and no
-larger than 64 KiB. This `read_secure` check applies to all three files. The gateway token and
-pairing writes use mode `0600`; the daemon's state files and dedup file use the same mode.
+The gateway reads the active provider's token file(s) (`discord.token`, or `slack-bot.token` and
+`slack-app.token`), `gateway.toml`, and `pairing.json` only when each is a regular file, not a
+symlink, owned by the current user, with no group or other permission bits, and no larger than
+64 KiB. This `read_secure` check applies to all of them. The gateway token and pairing writes use
+mode `0600`; the daemon's state files and dedup file use the same mode.
 
 | Path | Owner and mode | Purpose |
 | --- | --- | --- |
@@ -333,6 +404,8 @@ pairing writes use mode `0600`; the daemon's state files and dedup file use the 
 | `<root>/run/gateway.pid` | Current user, `0600` | Launcher-owned pid target for `gateway stop`; outside the sandbox bind |
 | `<root>/log/gateway.log` | Current user, `0600` | Background startup and relay log; opened hardened by the launcher |
 | `<root>/config/secrets/discord.token` | Checked by `read_secure` above | Discord bot token entered with `gateway token` |
+| `<root>/config/secrets/slack-bot.token` | Checked by `read_secure` above | Slack bot token (`xoxb-...`) entered with `gateway token` |
+| `<root>/config/secrets/slack-app.token` | Checked by `read_secure` above | Slack app-level token (`xapp-...`) entered with `gateway token --app` |
 | `<root>/config/gateway.toml` | Checked by `read_secure` above | Gateway configuration |
 | `<root>/state/gateway/pairing.json` | Checked by `read_secure` above | Paired `workspace_id` and `user_id` (`guild_id` is accepted when loading older files) |
 | `<root>/state/gateway/seen.json` | Current user, `0600` | Last handled Discord message ID per channel for deduplication |

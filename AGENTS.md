@@ -201,10 +201,10 @@ specs showing it found nothing.
 | `chat_http` | Blocking HTTP transport shared by the chat clients: agent, size limit, 429 retry, error kinds; no provider names |
 | `chat_ws` | WebSocket helpers shared by the chat clients: TLS connect with size limits, backoff, URL parts; no provider names or protocol |
 | `discord` | The Discord side of the gateway: REST calls (channels, messages) using `chat_http`, the gateway websocket connection and its reconnect rules (`discord/watch.rs`, behind `Watch`), and the `ChatProvider` / `ChatWatch` impls; names no a2amx policy |
-| `slack` | The Slack REST client and the Socket Mode watch (`slack/watch.rs`, behind `Watch`); not yet wired into the gateway |
+| `slack` | The Slack REST client, `ChatProvider` implementation (flat `<category>_<name>` public channels, workspace check in `member_count`), and the Socket Mode watch (`slack/watch.rs`, behind `Watch`); names no a2amx policy |
 | `gateway` | The chat-independent core of the remote messaging gateway: author check, channel mapping, dedup file, fixed reply lines, message splitting |
 | `relay` | The `a2amx gateway run` loop: pairing, channel sync from the daemon, relay of inbound and outbound messages, member-count pause, reconnect to the daemon; uses `gateway` and `chat` (`ChatProvider` / `ChatWatch`) |
-| `relay_files` | The gateway's secure files (`config/gateway.toml`, `config/secrets/discord.token`, `state/gateway/pairing.json`): the strict owner-only read, the token and pairing writes, atomic writes; it creates no directory |
+| `relay_files` | The gateway's secure files (`config/gateway.toml`, provider tokens under `config/secrets/`, `state/gateway/pairing.json`): the strict owner-only read, `TokenKind` / `token_files` / `write_token` with prefix checks, pairing validation, and atomic writes; it creates no directory |
 | `gateway_proc` | The background gateway's lock (`gateway.lock`), pid file, hardened log open and readiness scan, and `gateway stop` / `status` (verified signalling) |
 | `gateway_launch` | The `a2amx gateway up` launch: pre-checks (config, token, link files, `bwrap` preflight), the sandbox argument vector (`sandbox_argv`, pure over a `Layout`) and the confined re-exec of `gateway run` |
 | `harness` | Harness profiles, command wiring, readiness, and peer authorization |
@@ -218,8 +218,8 @@ specs showing it found nothing.
 | `quota` | Harness quota extraction from screen, conversation state, and `omp usage` command output |
 | `status` | Attach status-line formatting and status frames |
 | `statusline` | The `a2amx statusline` command that Claude Code runs as its status line: it reports quota to the daemon and prints the short quota line |
-| `layout` | The a2amx root directory (`~/.a2amx`, `A2AMX_HOME` or `--home`) and every path below it: `bin/ config/ state/ run/ log/`; the only place that names them and the only code that creates directories under the root (`Layout::ensure`) |
-| `config` | The policy files `config/daemon.toml`, `config/gateway.toml` and `config/client.toml`, plus the `Provider` type: the key tables, defaults-file-override resolution (flag, environment, file, default), value validation, duration parsing and formatting, the commented templates written once, and the text of `a2amx config show` |
+| `layout` | The a2amx root directory (`~/.a2amx`, `A2AMX_HOME` or `--home`) and every path below it: `bin/ config/ state/ run/ log/`; the only place that names them (`discord_token`, `slack_bot_token`, `slack_app_token`) and the only code that creates directories under the root (`Layout::ensure`) |
+| `config` | The policy files `config/daemon.toml`, `config/gateway.toml` and `config/client.toml`, plus the `Provider` type (`Discord`, `Slack`, workspace and user ID rules): the key tables, defaults-file-override resolution (flag, environment, file, default), value validation, duration parsing and formatting, the commented templates written once, and the text of `a2amx config show` |
 | `store` | SQLite message and delivery-attempt persistence |
 | `codex` | A session's private Codex app-server, its JSON-RPC client, and the poller behind the Codex channel |
 | `cli` | Command-line shape |

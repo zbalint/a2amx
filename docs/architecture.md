@@ -392,6 +392,8 @@ The resolved a2amx root is `<root>` (`--home`, then `A2AMX_HOME`, then `$HOME/.a
 | `gateway_config()` | `<root>/config/gateway.toml` |
 | `daemon_config()` | `<root>/config/daemon.toml` |
 | `discord_token()` | `<root>/config/secrets/discord.token` |
+| `slack_bot_token()` | `<root>/config/secrets/slack-bot.token` |
+| `slack_app_token()` | `<root>/config/secrets/slack-app.token` |
 | `daemon_log()` | `<root>/log/daemon.log` |
 | `gateway_log()` | `<root>/log/gateway.log` |
 
@@ -497,14 +499,15 @@ machine; there is no central-versus-host split yet.
   opens `<root>/log/gateway.log` as a hardened regular owner-only file and passes that
   descriptor into the sandbox so path replacement cannot redirect startup reads. The daemon never
   exposes `admin.token` there. The relay (`gateway run`) relays between the daemon and a chat
-  provider (currently Discord): the `relay` module drives the `gateway` core (author check,
+  provider (Discord or Slack): the `relay` module drives the `gateway` core (author check,
   channel mapping, message splitting) through the `chat` seam (`ChatProvider` / `ChatWatch`),
-  implemented by the `discord` client, with config under `<root>/config/gateway.toml`, the
-  Discord token under `<root>/config/secrets/discord.token`, and pairing under
+  implemented by the `discord` and `slack` clients, with config under `<root>/config/gateway.toml`,
+  tokens under `<root>/config/secrets/` (`discord.token` for Discord; `slack-bot.token` and
+  `slack-app.token` for Slack), and pairing under
   `<root>/state/gateway/` (`relay_files`). The `discord` and `slack` REST clients share the
   blocking `chat_http` transport. It talks to the daemon only with `gateway.token`,
-  replies to the paired account only, and pauses when the server has more members than
-  `max_members`.
+  replies to the paired account only, and on Discord pauses when the server has more members than
+  `max_members` (Slack reports no headcount and logs a startup warning; backlog G18).
 - **Addresses.** A session is `<name>@<host>` (`a2amx new --name`, daemon
   `--host-name`) or `<id>@<host>` when unnamed. Names match `[a-z0-9][a-z0-9-]{0,62}`,
   may not look like a session id (`s12`), and are unique among all sessions still in

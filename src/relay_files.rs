@@ -1,24 +1,56 @@
 use std::fs::{self, OpenOptions};
 use std::io::{Read, Write};
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use anyhow::{Context, bail};
 use rustix::fs::OFlags;
 use serde::{Deserialize, Serialize};
 
 use crate::config::Provider;
+use crate::layout::Layout;
 
 const MAX_FILE_BYTES: usize = 64 * 1024;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TokenKind {
+    Bot,
+    App,
+}
+
 #[derive(Debug, Clone)]
 pub struct Loaded {
-    pub layout: crate::layout::Layout,
+    pub layout: Layout,
     pub provider: Provider,
     pub token: String,
+    pub app_token: Option<String>,
     pub workspace_id: String,
     pub config: crate::config::GatewaySettings,
     pub pairing: Option<Pairing>,
+}
+
+pub fn token_files(layout: &Layout, provider: Provider) -> Vec<PathBuf> {
+    match provider {
+        Provider::Discord => vec![layout.discord_token()],
+        Provider::Slack => vec![layout.slack_bot_token(), layout.slack_app_token()],
+    }
+}
+
+fn read_token_file(path: &Path, expected_prefix: Option<&str>) -> anyhow::Result<String> {
+    let bytes = read_secure(path)?;
+    let token = String::from_utf8(bytes)
+        .with_context(|| format!("{} is not UTF-8", path.display()))?
+        .trim()
+        .to_owned();
+    if token.is_empty() {
+        bail!("{} is empty", path.display());
+    }
+    if let Some(prefix) = expected_prefix
+        && !token.starts_with(prefix)
+    {
+        bail!("{} must start with {prefix}", path.display());
+    }
+    Ok(token)
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -40,23 +72,22 @@ pub fn load(home: &Path) -> anyhow::Result<Loaded> {
             gateway_dir.display()
         );
     }
-    let token_path = layout.discord_token();
-    let token = read_secure(&token_path)?;
-    let token = String::from_utf8(token)
-        .with_context(|| format!("{} is not UTF-8", token_path.display()))?
-        .trim()
-        .to_owned();
-    if token.is_empty() {
-        bail!("{} is empty", token_path.display());
-    }
     let loaded_config = crate::config::load_gateway(&layout)?;
+    let paths = token_files(&layout, loaded_config.provider);
+    let (token, app_token) = match loaded_config.provider {
+        Provider::Discord => (read_token_file(&paths[0], None)?, None),
+        Provider::Slack => (
+            read_token_file(&paths[0], Some("xoxb-"))?,
+            Some(read_token_file(&paths[1], Some("xapp-"))?),
+        ),
+    };
     let config_path = layout.gateway_config();
     let workspace_id = loaded_config.workspace_id.clone().ok_or_else(|| {
-        crate::config::file_error(
-            &config_path,
-            "workspace_id",
-            "not set; add workspace_id = \"<your Discord server id>\"",
-        )
+        let hint = match loaded_config.provider {
+            Provider::Discord => "not set; add workspace_id = \"<your Discord server id>\"",
+            Provider::Slack => "not set; add workspace_id = \"<your Slack workspace id>\"",
+        };
+        crate::config::file_error(&config_path, "workspace_id", hint)
     })?;
 
     let pairing_path = layout.pairing();
@@ -83,25 +114,58 @@ pub fn load(home: &Path) -> anyhow::Result<Loaded> {
         layout,
         provider: loaded_config.provider,
         token,
+        app_token,
         workspace_id,
         config: loaded_config.settings,
         pairing,
     })
 }
 
-pub fn write_token(home: &Path, token: &str) -> anyhow::Result<()> {
+pub fn write_token(
+    home: &Path,
+    provider: Provider,
+    kind: TokenKind,
+    token: &str,
+) -> anyhow::Result<()> {
     if token.is_empty() {
         bail!("gateway token is empty");
     }
-    let layout = crate::layout::Layout::new(home.to_owned());
-    atomic_write(&layout.discord_token(), token.as_bytes(), 0o600)
+    let layout = Layout::new(home.to_owned());
+    let path = match (provider, kind) {
+        (Provider::Discord, TokenKind::Bot) => {
+            if token.starts_with("xoxb-") || token.starts_with("xapp-") {
+                bail!(
+                    "that looks like a Slack token, but gateway.toml selects discord: set provider = \"slack\" first"
+                );
+            }
+            layout.discord_token()
+        }
+        (Provider::Discord, TokenKind::App) => {
+            bail!("the Discord provider has no app token");
+        }
+        (Provider::Slack, TokenKind::Bot) => {
+            if !token.starts_with("xoxb-") {
+                bail!("Slack bot token must start with xoxb-");
+            }
+            layout.slack_bot_token()
+        }
+        (Provider::Slack, TokenKind::App) => {
+            if !token.starts_with("xapp-") {
+                bail!("Slack app token must start with xapp-");
+            }
+            layout.slack_app_token()
+        }
+    };
+    atomic_write(&path, token.as_bytes(), 0o600)
 }
 
 pub fn write_pairing(home: &Path, provider: Provider, pairing: &Pairing) -> anyhow::Result<()> {
-    if !provider.valid_id(&pairing.workspace_id) || !provider.valid_id(&pairing.user_id) {
-        bail!("pairing ids must be digit strings");
+    if !provider.valid_workspace_id(&pairing.workspace_id)
+        || !provider.valid_user_id(&pairing.user_id)
+    {
+        bail!("invalid pairing ids for the {} provider", provider.label());
     }
-    let layout = crate::layout::Layout::new(home.to_owned());
+    let layout = Layout::new(home.to_owned());
     let payload = serde_json::to_vec(pairing)?;
     atomic_write(&layout.pairing(), &payload, 0o600)
 }
@@ -112,11 +176,20 @@ fn validate_pairing(
     workspace_id: &str,
     path: &Path,
 ) -> anyhow::Result<()> {
-    if !provider.valid_id(&pairing.workspace_id) || !provider.valid_id(&pairing.user_id) {
-        bail!("invalid ids in {}", path.display());
+    if !provider.valid_workspace_id(&pairing.workspace_id)
+        || !provider.valid_user_id(&pairing.user_id)
+    {
+        bail!(
+            "{} was not made for the {} provider; delete it and run `a2amx gateway up --pair`",
+            path.display(),
+            provider.label()
+        );
     }
     if pairing.workspace_id != workspace_id {
-        bail!("pairing workspace_id differs from config workspace_id");
+        bail!(
+            "{} belongs to another workspace than workspace_id in gateway.toml; delete it and run `a2amx gateway up --pair`",
+            path.display()
+        );
     }
     Ok(())
 }

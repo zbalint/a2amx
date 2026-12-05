@@ -20,6 +20,7 @@ fn sandbox_argv_matches_worked_vector_with_external_resolv_target() {
         rust_log: Some("debug".into()),
         resolv_target: Some(PathBuf::from("/mnt/wsl/resolv.conf")),
         die_with_parent: true,
+        provider: a2amx::config::Provider::Discord,
     };
     let argv = sandbox_argv(&layout, &[]);
     let joined = argv.join("\n");
@@ -44,6 +45,7 @@ fn sandbox_argv_matches_worked_vector_without_external_resolv_target() {
         rust_log: None,
         resolv_target: None,
         die_with_parent: true,
+        provider: a2amx::config::Provider::Discord,
     };
     let argv = sandbox_argv(&layout, &[]);
     let bind_paths: Vec<_> = argv
@@ -118,6 +120,7 @@ fn sandbox_argv_background_omits_die_with_parent() {
         rust_log: None,
         resolv_target: None,
         die_with_parent: false,
+        provider: a2amx::config::Provider::Discord,
     };
     let argv = sandbox_argv(
         &layout,
@@ -192,6 +195,7 @@ fn shell_layout(home: &Path, bwrap: &Path, rust_log: Option<&str>) -> (LaunchPla
             rust_log: rust_log.map(str::to_owned),
             resolv_target: None,
             die_with_parent: true,
+            provider: a2amx::config::Provider::Discord,
         },
         fs::canonicalize("/bin/sh")
             .unwrap()
@@ -327,6 +331,7 @@ for path in sys.argv[1:]:
         rust_log: None,
         resolv_target: None,
         die_with_parent: true,
+        provider: a2amx::config::Provider::Discord,
     };
     let mut inner = vec![
         python.to_string_lossy().into_owned(),
@@ -364,6 +369,7 @@ fn sandbox_clears_environment_except_path_pwd_and_rust_log() {
         rust_log: Some("trace".into()),
         resolv_target: None,
         die_with_parent: true,
+        provider: a2amx::config::Provider::Discord,
     };
     let inner = vec![env_exe.to_string_lossy().into_owned()];
     let output = run_sandbox(
@@ -399,6 +405,7 @@ fn sandbox_keeps_inner_arguments_after_separator() {
         rust_log: None,
         resolv_target: None,
         die_with_parent: true,
+        provider: a2amx::config::Provider::Discord,
     };
     let inner = vec![
         "/opt/a2amx".into(),
@@ -721,4 +728,156 @@ cat "$1/run/link/addr"
     };
     assert_eq!(status.code(), Some(0));
     restarted.shutdown().await.unwrap();
+}
+
+#[test]
+fn gateway_run_prints_the_slack_warning_once_and_discord_does_not() {
+    let bin = env!("CARGO_BIN_EXE_a2amx");
+    let expected_warning = "warning: the Slack provider does not check the workspace size; max_members is not enforced (backlog G18)";
+
+    // Slack `gateway run`: daemon unreachable, warning printed once before connect_gateway fails.
+    let slack_home = tempfile::tempdir().unwrap();
+    let slack_layout = a2amx::layout::Layout::new(slack_home.path().to_path_buf());
+    slack_layout.ensure().unwrap();
+    fs::write(
+        slack_layout.gateway_config(),
+        "provider = \"slack\"\nworkspace_id = \"T12345678\"\n",
+    )
+    .unwrap();
+    fs::set_permissions(
+        slack_layout.gateway_config(),
+        fs::Permissions::from_mode(0o600),
+    )
+    .unwrap();
+    fs::write(slack_layout.slack_bot_token(), "xoxb-bot\n").unwrap();
+    fs::set_permissions(
+        slack_layout.slack_bot_token(),
+        fs::Permissions::from_mode(0o600),
+    )
+    .unwrap();
+    fs::write(slack_layout.slack_app_token(), "xapp-app\n").unwrap();
+    fs::set_permissions(
+        slack_layout.slack_app_token(),
+        fs::Permissions::from_mode(0o600),
+    )
+    .unwrap();
+    fs::write(
+        slack_layout.pairing(),
+        r#"{"workspace_id":"T12345678","user_id":"U12345678"}"#,
+    )
+    .unwrap();
+    fs::set_permissions(slack_layout.pairing(), fs::Permissions::from_mode(0o600)).unwrap();
+
+    let out_slack = Command::new(bin)
+        .args([
+            "--home",
+            slack_home.path().to_str().unwrap(),
+            "gateway",
+            "run",
+        ])
+        .output()
+        .unwrap();
+    assert!(!out_slack.status.success());
+    let stderr_slack = String::from_utf8_lossy(&out_slack.stderr);
+    assert_eq!(
+        stderr_slack.matches(expected_warning).count(),
+        1,
+        "{stderr_slack}"
+    );
+
+    // Slack `gateway run --pair-only`: no warning.
+    let out_pair_only = Command::new(bin)
+        .args([
+            "--home",
+            slack_home.path().to_str().unwrap(),
+            "gateway",
+            "run",
+            "--pair-only",
+        ])
+        .output()
+        .unwrap();
+    assert!(!out_pair_only.status.success());
+    let stderr_pair_only = String::from_utf8_lossy(&out_pair_only.stderr);
+    assert!(
+        !stderr_pair_only.contains(expected_warning),
+        "{stderr_pair_only}"
+    );
+
+    // Discord `gateway run`: no warning.
+    let discord_home = tempfile::tempdir().unwrap();
+    prepare_state(discord_home.path());
+    let out_discord = Command::new(bin)
+        .args([
+            "--home",
+            discord_home.path().to_str().unwrap(),
+            "gateway",
+            "run",
+        ])
+        .output()
+        .unwrap();
+    assert!(!out_discord.status.success());
+    let stderr_discord = String::from_utf8_lossy(&out_discord.stderr);
+    assert!(
+        !stderr_discord.contains(expected_warning),
+        "{stderr_discord}"
+    );
+}
+
+#[test]
+fn sandbox_for_slack_binds_both_slack_token_files_and_not_discord_token() {
+    let plan = LaunchPlan {
+        bwrap: PathBuf::from("/usr/bin/bwrap"),
+        layout: a2amx::layout::Layout::new(PathBuf::from("/home/me/state")),
+        exe: PathBuf::from("/opt/a2amx"),
+        rust_log: None,
+        resolv_target: None,
+        die_with_parent: true,
+        provider: a2amx::config::Provider::Slack,
+    };
+    let argv = sandbox_argv(&plan, &[]);
+    let joined = argv.join("\n");
+    assert!(
+        joined.contains("config/secrets/slack-bot.token"),
+        "{joined}"
+    );
+    assert!(
+        joined.contains("config/secrets/slack-app.token"),
+        "{joined}"
+    );
+    assert!(!joined.contains("config/secrets/discord.token"), "{joined}");
+}
+
+#[test]
+fn sandbox_for_discord_is_unchanged() {
+    let plan = LaunchPlan {
+        bwrap: PathBuf::from("/usr/bin/bwrap"),
+        layout: a2amx::layout::Layout::new(PathBuf::from("/home/me/state")),
+        exe: PathBuf::from("/opt/a2amx"),
+        rust_log: None,
+        resolv_target: None,
+        die_with_parent: true,
+        provider: a2amx::config::Provider::Discord,
+    };
+    let argv = sandbox_argv(&plan, &[]);
+    let joined = argv.join("\n");
+    assert!(joined.contains("config/secrets/discord.token"), "{joined}");
+    assert!(!joined.contains("slack-bot.token"), "{joined}");
+    assert!(!joined.contains("slack-app.token"), "{joined}");
+}
+
+#[test]
+fn up_for_slack_fails_before_bwrap_naming_a_missing_app_token_file() {
+    let home = tempfile::tempdir().unwrap();
+    let layout = a2amx::layout::Layout::new(home.path().to_path_buf());
+    layout.ensure().unwrap();
+    fs::write(
+        layout.gateway_config(),
+        "provider = \"slack\"\nworkspace_id = \"T12345678\"\n",
+    )
+    .unwrap();
+    fs::set_permissions(layout.gateway_config(), fs::Permissions::from_mode(0o600)).unwrap();
+    fs::write(layout.slack_bot_token(), "xoxb-bot\n").unwrap();
+    fs::set_permissions(layout.slack_bot_token(), fs::Permissions::from_mode(0o600)).unwrap();
+    let output = run_gateway_up(home.path(), false, "");
+    assert_error_contains(output, "slack-app.token");
 }

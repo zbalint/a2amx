@@ -304,7 +304,13 @@ async fn the_initial_sync_failure_is_logged_before_the_ready_line() {
         r#"{"guild_id":"123","user_id":"456"}"#,
         0o600,
     );
-    a2amx::relay_files::write_token(home.path(), "fake-token").unwrap();
+    a2amx::relay_files::write_token(
+        home.path(),
+        a2amx::config::Provider::Discord,
+        a2amx::relay_files::TokenKind::Bot,
+        "fake-token",
+    )
+    .unwrap();
     write_file(
         &home.path().join("config/gateway.toml"),
         &format!(

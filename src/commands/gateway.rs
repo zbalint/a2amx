@@ -1,8 +1,10 @@
 //! Gateway run, up, status, stop, and token commands.
 
+use crate::config::Provider;
 use crate::discord::{Discord, DiscordConfig};
 use crate::relay::{Io as RelayIo, PairIo};
-use crate::relay_files;
+use crate::relay_files::{self, TokenKind};
+use crate::slack::{Slack, SlackConfig};
 use crate::terminal::{EchoGuard, stdin_is_terminal, write_stdout};
 use anyhow::{anyhow, bail};
 use std::io::{self, BufRead, Read, Write};
@@ -10,13 +12,23 @@ use std::path::{Path, PathBuf};
 
 const MAX_GATEWAY_TOKEN_BYTES: usize = 64 * 1024;
 
-pub(super) async fn run_gateway_token(home: &Path) -> anyhow::Result<()> {
+pub(super) async fn run_gateway_token(home: &Path, app: bool) -> anyhow::Result<()> {
     let layout = crate::layout::Layout::new(home.to_owned());
     layout.ensure()?;
+    let loaded_config = tokio::task::spawn_blocking({
+        let layout = layout.clone();
+        move || crate::config::load_gateway(&layout)
+    })
+    .await??;
+    let provider = loaded_config.provider;
+    if app && provider == Provider::Discord {
+        bail!("the Discord provider has no app token");
+    }
+    let kind = if app { TokenKind::App } else { TokenKind::Bot };
     let token = tokio::task::spawn_blocking(read_gateway_token).await??;
     let home = home.to_owned();
     tokio::task::spawn_blocking(move || {
-        relay_files::write_token(&home, &token)?;
+        relay_files::write_token(&home, provider, kind, &token)?;
         crate::config::ensure_gateway_file(&crate::layout::Layout::new(home))?;
         Ok::<_, anyhow::Error>(())
     })
@@ -109,9 +121,39 @@ pub(super) async fn run_gateway_stop(home: &Path) -> anyhow::Result<std::process
 
 pub(super) async fn run_gateway(home: PathBuf, pair: bool, pair_only: bool) -> anyhow::Result<()> {
     let loaded = crate::relay::load(&home)?;
-    let mut discord = DiscordConfig::new(loaded.token.clone(), loaded.workspace_id.clone());
-    discord.api_base = loaded.config.api_base.clone();
-    discord.gateway_url = loaded.config.gateway_url.clone();
+    match loaded.provider {
+        Provider::Discord => {
+            let mut discord = DiscordConfig::new(loaded.token.clone(), loaded.workspace_id.clone());
+            discord.api_base = loaded.config.api_base.clone();
+            discord.gateway_url = loaded.config.gateway_url.clone();
+            run_with_provider(loaded, Discord::new(discord), pair, pair_only).await
+        }
+        Provider::Slack => {
+            let app_token = loaded
+                .app_token
+                .clone()
+                .ok_or_else(|| anyhow!("internal error: missing Slack app token"))?;
+            let chat = Slack::new(SlackConfig::new(
+                loaded.token.clone(),
+                app_token,
+                loaded.workspace_id.clone(),
+            ));
+            if !pair_only {
+                eprintln!(
+                    "warning: the Slack provider does not check the workspace size; max_members is not enforced (backlog G18)"
+                );
+            }
+            run_with_provider(loaded, chat, pair, pair_only).await
+        }
+    }
+}
+
+async fn run_with_provider<P: crate::chat::ChatProvider>(
+    loaded: relay_files::Loaded,
+    chat: P,
+    pair: bool,
+    pair_only: bool,
+) -> anyhow::Result<()> {
     let pair_io = (pair || pair_only).then(|| PairIo {
         announce: Box::new(|line| eprintln!("{line}")),
         confirm: Box::new(|prompt| {
@@ -127,7 +169,7 @@ pub(super) async fn run_gateway(home: PathBuf, pair: bool, pair_only: bool) -> a
     if pair_only {
         return crate::relay::pair_only(
             loaded,
-            Discord::new(discord),
+            chat,
             pair_io.ok_or_else(|| anyhow!("pair-only mode requires pairing"))?,
         )
         .await;
@@ -148,7 +190,7 @@ pub(super) async fn run_gateway(home: PathBuf, pair: bool, pair_only: bool) -> a
     });
     crate::relay::run(
         loaded,
-        Discord::new(discord),
+        chat,
         RelayIo {
             stop,
             pair: pair_io,

@@ -264,7 +264,13 @@ async fn prepare_real_gateway(home: &Path, discord: &common::fake_discord::FakeD
         ),
     );
     write_file(&layout.pairing(), r#"{"guild_id":"123","user_id":"456"}"#);
-    a2amx::relay_files::write_token(home, "fake-token").unwrap();
+    a2amx::relay_files::write_token(
+        home,
+        a2amx::config::Provider::Discord,
+        a2amx::relay_files::TokenKind::Bot,
+        "fake-token",
+    )
+    .unwrap();
 }
 
 #[tokio::test]

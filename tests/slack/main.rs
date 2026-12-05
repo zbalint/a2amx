@@ -12,6 +12,7 @@ use a2amx::slack::{
 use common::fake_discord::{HttpFake, HttpReply, http_fake};
 use serde_json::json;
 
+mod provider;
 mod rest;
 mod watch;
 

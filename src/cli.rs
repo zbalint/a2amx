@@ -35,7 +35,7 @@ pub struct Cli {
 // The parsed command line is built once at startup; boxing `New` would only add indirection.
 #[allow(clippy::large_enum_variant)]
 pub enum Command {
-    /// Manage the Discord gateway relay.
+    /// Manage the remote messaging gateway relay (Discord or Slack).
     Gateway {
         #[command(subcommand)]
         action: GatewayAction,
@@ -265,7 +265,7 @@ pub enum DaemonAction {
 pub enum GatewayAction {
     /// Start the confined gateway relay.
     Up {
-        /// Pair the Discord account before starting message delivery.
+        /// Pair your chat account before starting message delivery.
         #[arg(long)]
         pair: bool,
         /// Run the confined gateway in this terminal until Ctrl-C instead of in the background.
@@ -276,12 +276,16 @@ pub enum GatewayAction {
     Stop,
     /// Show whether the gateway is running.
     Status,
-    /// Read a bot token from standard input and store it securely.
-    Token,
+    /// Read a bot token (or, with --app, a Slack app-level token) from standard input and store it securely.
+    Token {
+        /// Store a Slack app-level token instead of a bot token.
+        #[arg(long)]
+        app: bool,
+    },
     /// Internal: the unconfined relay that `up` starts inside the sandbox.
     #[command(hide = true)]
     Run {
-        /// Pair the Discord account before starting message delivery.
+        /// Pair your chat account before starting message delivery.
         #[arg(long)]
         pair: bool,
         /// Internal pairing step used by `gateway up --pair`.
