@@ -279,7 +279,8 @@ async fn messages_cli_prints_submitted_and_undeliverable_rows() -> anyhow::Resul
         Response::Accepted {
             id: "m_1".into(),
             recipient_hold: None,
-            recipient_quota: None
+            recipient_quota: None,
+            owner_present: None,
         }
     );
     wait_for_message_state(dir.path(), "m_1", "submitted").await;
@@ -305,7 +306,8 @@ async fn messages_cli_prints_submitted_and_undeliverable_rows() -> anyhow::Resul
         Response::Accepted {
             id: "m_2".into(),
             recipient_hold: Some("deliver_hold".into()),
-            recipient_quota: None
+            recipient_quota: None,
+            owner_present: None,
         }
     );
     let accepted = sender
@@ -320,7 +322,8 @@ async fn messages_cli_prints_submitted_and_undeliverable_rows() -> anyhow::Resul
         Response::Accepted {
             id: "m_3".into(),
             recipient_hold: Some("deliver_hold".into()),
-            recipient_quota: None
+            recipient_quota: None,
+            owner_present: None,
         }
     );
     assert_eq!(
@@ -383,7 +386,8 @@ async fn cancel_is_silent_on_success_and_reports_errors() -> anyhow::Result<()> 
         Response::Accepted {
             id: "m_1".into(),
             recipient_hold: Some("deliver_hold".into()),
-            recipient_quota: None
+            recipient_quota: None,
+            owner_present: None,
         }
     );
 

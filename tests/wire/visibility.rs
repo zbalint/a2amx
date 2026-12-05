@@ -6,16 +6,36 @@ fn additive_visibility_fields_round_trip() {
         id: "m_2".into(),
         recipient_hold: Some("deliver_hold".into()),
         recipient_quota: None,
+        owner_present: Some("owner is present".into()),
     };
     let accepted_json = serde_json::json!({
         "type": "accepted",
         "id": "m_2",
         "recipient_hold": "deliver_hold",
+        "owner_present": "owner is present",
     });
     assert_eq!(serde_json::to_value(&accepted).unwrap(), accepted_json);
     assert_eq!(
         serde_json::from_value::<Response>(accepted_json).unwrap(),
         accepted
+    );
+    let accepted_without_owner = Response::Accepted {
+        id: "m_3".into(),
+        recipient_hold: None,
+        recipient_quota: None,
+        owner_present: None,
+    };
+    let accepted_without_owner_json = serde_json::json!({
+        "type": "accepted",
+        "id": "m_3",
+    });
+    assert_eq!(
+        serde_json::to_value(&accepted_without_owner).unwrap(),
+        accepted_without_owner_json
+    );
+    assert_eq!(
+        serde_json::from_value::<Response>(accepted_without_owner_json).unwrap(),
+        accepted_without_owner
     );
 
     let sessions = Response::Sessions {

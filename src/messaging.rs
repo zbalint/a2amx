@@ -312,7 +312,6 @@ pub mod code {
     pub const INVALID_CONTENT: &str = "invalid_content";
     pub const UNKNOWN_MESSAGE: &str = "unknown_message";
     pub const INTERNAL: &str = "internal";
-    pub const OWNER_PRESENT: &str = "owner_present";
     pub const NOT_PERMITTED: &str = "not_permitted";
     pub const UNKNOWN_SESSION: &str = "unknown_session";
     pub const EXITED: &str = "exited";

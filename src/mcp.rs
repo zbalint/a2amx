@@ -399,6 +399,7 @@ impl McpServer {
                 id,
                 recipient_hold,
                 recipient_quota,
+                owner_present,
             } => {
                 let mut result = json!({"id": id, "status": "accepted"});
                 if let Some(recipient_hold) = recipient_hold {
@@ -406,6 +407,9 @@ impl McpServer {
                 }
                 if let Some(recipient_quota) = recipient_quota {
                     result["recipient_quota"] = json!(recipient_quota);
+                }
+                if let Some(owner_present) = owner_present {
+                    result["owner_present"] = json!(owner_present);
                 }
                 Ok(result)
             }
@@ -658,7 +662,7 @@ pub(crate) fn tool_schemas() -> Value {
         },
         {
             "name": "send_message",
-            "description": "Send a message to another agent session or to the operator at human:owner. Returns a message id once the message is accepted; acceptance does not mean it was delivered, read, or acted on. Check message_status when the reply matters. If recipient_hold is present, the recipient is held and a person may need to act. If recipient_quota is present, the recipient's harness reports that quota is used up and it may not answer until the quota resets. Plain text; do not write the text of a paste-wrapper tag in a body. This works only for an agent the operator enabled for remote messaging. Sending to human:owner is refused with owner_present while the owner is attached to your session.",
+            "description": "Send a message to another agent session or to the operator at human:owner. Returns a message id once the message is accepted; acceptance does not mean it was delivered, read, or acted on. Check message_status when the reply matters. If recipient_hold is present, the recipient is held and a person may need to act. If recipient_quota is present, the recipient's harness reports that quota is used up and it may not answer until the quota resets. Plain text; do not write the text of a paste-wrapper tag in a body. This works only for an agent the operator enabled for remote messaging. Sending to human:owner while the owner is attached to your session still succeeds, and the result carries an owner_present warning.",
             "inputSchema": {
                 "type": "object",
                 "properties": {

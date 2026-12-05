@@ -1,7 +1,7 @@
 use super::*;
 
 #[tokio::test]
-async fn interactive_presence_refuses_human_send_then_allows_it_after_grace() {
+async fn interactive_presence_accepts_human_send_with_warning_then_allows_grace() {
     let limits = Limits {
         away_secs: 3,
         ..Limits::default()
@@ -40,20 +40,28 @@ async fn interactive_presence_refuses_human_send_then_allows_it_after_grace() {
         .await
         .unwrap();
     assert_eq!(owner_state(&mut sender).await.as_deref(), Some("present"));
-    assert_eq!(
-        sender
-            .request(Request::SendMessage {
-                to: messaging::HUMAN_SESSION.into(),
-                subject: "while present".into(),
-                message: "refused".into(),
-            })
-            .await
-            .unwrap(),
-        Response::Failed {
-            code: code::OWNER_PRESENT.into(),
-            message: "the owner is attached to this session in the terminal (viewer mode does not count); write to them there instead".into(),
+    let present_id = match sender
+        .request(Request::SendMessage {
+            to: messaging::HUMAN_SESSION.into(),
+            subject: "while present".into(),
+            message: "accepted with warning".into(),
+        })
+        .await
+        .unwrap()
+    {
+        Response::Accepted {
+            id,
+            owner_present: Some(warning),
+            ..
+        } => {
+            assert_eq!(
+                warning,
+                "the owner is attached to this session in the terminal and may read this there; it was also queued for chat"
+            );
+            id
         }
-    );
+        response => panic!("unexpected present send response: {response:?}"),
+    };
     drop(attachment);
     tokio::time::sleep(Duration::from_millis(3_500)).await;
     assert_eq!(owner_state(&mut sender).await.as_deref(), Some("away"));
@@ -85,6 +93,28 @@ async fn interactive_presence_refuses_human_send_then_allows_it_after_grace() {
         outbound,
         Response::HumanOutbound {
             message: Some(a2amx::wire::HumanOutboundMessage {
+                id: present_id.clone(),
+                from: "presence-sender@host-a".into(),
+                subject: "while present".into(),
+                body: "accepted with warning".into(),
+            }),
+        }
+    );
+    assert_eq!(
+        gateway
+            .request(Request::HumanOutboundDone {
+                id: present_id,
+                sent: true,
+            })
+            .await
+            .unwrap(),
+        Response::Ok
+    );
+    let outbound = gateway.request(Request::HumanOutboundNext).await.unwrap();
+    assert_eq!(
+        outbound,
+        Response::HumanOutbound {
+            message: Some(a2amx::wire::HumanOutboundMessage {
                 id: accepted_id.clone(),
                 from: "presence-sender@host-a".into(),
                 subject: "while away".into(),
@@ -105,6 +135,77 @@ async fn interactive_presence_refuses_human_send_then_allows_it_after_grace() {
     drop(attachment);
     daemon.shutdown().await.unwrap();
 }
+#[tokio::test]
+async fn rate_limited_send_during_presence_is_failed_without_warning() {
+    let limits = Limits {
+        rate_per_minute: 1,
+        ..Limits::default()
+    };
+    let Some((dir, daemon)) = start_confined_daemon_with_limits(limits).await else {
+        return;
+    };
+    let mut admin = Client::connect(dir.path()).await.unwrap();
+    let fixture = tempfile::tempdir().unwrap();
+    let team = team_scope("presence-rate-limit");
+    let (session_id, token) = create_confined_with_token(
+        &mut admin,
+        fixture.path(),
+        "presence-rate-limit",
+        Some(RemoteMode::Both),
+        Some(team),
+        Harness::Generic,
+        Some(Deliver::Hold),
+    )
+    .await;
+    let mut gateway = gateway(dir.path(), daemon.addrs()[0]).await;
+    issue_and_redeem(&mut admin, &mut gateway, "presence-rate-limit").await;
+    let mut sender = Client::connect_addr(daemon.addrs()[0], &token)
+        .await
+        .unwrap();
+    let attachment = Client::connect(dir.path())
+        .await
+        .unwrap()
+        .attach(
+            &session_id,
+            false,
+            Size { cols: 80, rows: 24 },
+            AttachMode::Plain,
+        )
+        .await
+        .unwrap();
+    assert_eq!(owner_state(&mut sender).await.as_deref(), Some("present"));
+    assert!(matches!(
+        sender
+            .request(Request::SendMessage {
+                to: messaging::HUMAN_SESSION.into(),
+                subject: "first".into(),
+                message: "accepted".into(),
+            })
+            .await
+            .unwrap(),
+        Response::Accepted {
+            owner_present: Some(_),
+            ..
+        }
+    ));
+    assert!(matches!(
+        sender
+            .request(Request::SendMessage {
+                to: messaging::HUMAN_SESSION.into(),
+                subject: "second".into(),
+                message: "rate limited".into(),
+            })
+            .await
+            .unwrap(),
+        Response::Failed {
+            code,
+            message: _,
+        } if code == code::RATE_LIMITED
+    ));
+    drop(attachment);
+    daemon.shutdown().await.unwrap();
+}
+
 #[tokio::test]
 async fn attached_owner_presence_is_scoped_to_the_sending_session() {
     let Some((dir, daemon)) = start_confined_daemon_with_limits(Limits::default()).await else {
@@ -164,22 +265,96 @@ async fn attached_owner_presence_is_scoped_to_the_sending_session() {
             })
             .await
             .unwrap(),
-        Response::Accepted { .. }
-    ));
-    assert_eq!(
-        sender_a
-            .request(Request::SendMessage {
-                to: messaging::HUMAN_SESSION.into(),
-                subject: "attached sender".into(),
-                message: "refused".into(),
-            })
-            .await
-            .unwrap(),
-        Response::Failed {
-            code: code::OWNER_PRESENT.into(),
-            message: "the owner is attached to this session in the terminal (viewer mode does not count); write to them there instead".into(),
+        Response::Accepted {
+            owner_present: None,
+            ..
         }
-    );
+    ));
+    match sender_a
+        .request(Request::SendMessage {
+            to: messaging::HUMAN_SESSION.into(),
+            subject: "attached sender".into(),
+            message: "accepted with warning".into(),
+        })
+        .await
+        .unwrap()
+    {
+        Response::Accepted {
+            owner_present: Some(warning),
+            ..
+        } => assert_eq!(
+            warning,
+            "the owner is attached to this session in the terminal and may read this there; it was also queued for chat"
+        ),
+        response => panic!("unexpected attached send response: {response:?}"),
+    }
+    drop(attachment);
+    daemon.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn grace_presence_warning_uses_configured_away_window() {
+    let limits = Limits {
+        away_secs: 5,
+        ..Limits::default()
+    };
+    let Some((dir, daemon)) = start_confined_daemon_with_limits(limits).await else {
+        return;
+    };
+    let mut admin = Client::connect(dir.path()).await.unwrap();
+    let fixture = tempfile::tempdir().unwrap();
+    let team = team_scope("presence-grace-window");
+    let (session_id, token) = create_confined_with_token(
+        &mut admin,
+        fixture.path(),
+        "presence-grace-window",
+        Some(RemoteMode::Both),
+        Some(team),
+        Harness::Generic,
+        Some(Deliver::Hold),
+    )
+    .await;
+    let mut gateway = gateway(dir.path(), daemon.addrs()[0]).await;
+    issue_and_redeem(&mut admin, &mut gateway, "presence-grace-window").await;
+    let mut sender = Client::connect_addr(daemon.addrs()[0], &token)
+        .await
+        .unwrap();
+    let mut attachment = Client::connect(dir.path())
+        .await
+        .unwrap()
+        .attach(
+            &session_id,
+            false,
+            Size { cols: 80, rows: 24 },
+            AttachMode::Plain,
+        )
+        .await
+        .unwrap();
+    attachment
+        .send(ClientFrame::Mode { viewer: true })
+        .await
+        .unwrap();
+    attachment.send(ClientFrame::Redraw).await.unwrap();
+    receive_data(&mut attachment).await;
+    assert_eq!(owner_state(&mut sender).await.as_deref(), Some("present"));
+    match sender
+        .request(Request::SendMessage {
+            to: messaging::HUMAN_SESSION.into(),
+            subject: "grace window".into(),
+            message: "accepted".into(),
+        })
+        .await
+        .unwrap()
+    {
+        Response::Accepted {
+            owner_present: Some(warning),
+            ..
+        } => assert_eq!(
+            warning,
+            "the owner left this session less than 5 seconds ago and may still be at the terminal; it was also queued for chat"
+        ),
+        response => panic!("unexpected grace-window response: {response:?}"),
+    }
     drop(attachment);
     daemon.shutdown().await.unwrap();
 }
@@ -244,20 +419,24 @@ async fn grace_presence_is_scoped_and_reports_its_cause() {
     receive_data(&mut attachment).await;
     assert_eq!(owner_state(&mut sender_a).await.as_deref(), Some("present"));
     assert_eq!(owner_state(&mut sender_b).await.as_deref(), Some("away"));
-    assert_eq!(
-        sender_a
-            .request(Request::SendMessage {
-                to: messaging::HUMAN_SESSION.into(),
-                subject: "grace".into(),
-                message: "refused".into(),
-            })
-            .await
-            .unwrap(),
-        Response::Failed {
-            code: code::OWNER_PRESENT.into(),
-            message: "the owner left this session less than 30 seconds ago; try again later or write to them in the terminal".into(),
-        }
-    );
+    match sender_a
+        .request(Request::SendMessage {
+            to: messaging::HUMAN_SESSION.into(),
+            subject: "grace".into(),
+            message: "accepted with warning".into(),
+        })
+        .await
+        .unwrap()
+    {
+        Response::Accepted {
+            owner_present: Some(warning),
+            ..
+        } => assert_eq!(
+            warning,
+            "the owner left this session less than 30 seconds ago and may still be at the terminal; it was also queued for chat"
+        ),
+        response => panic!("unexpected grace send response: {response:?}"),
+    }
     assert!(matches!(
         sender_b
             .request(Request::SendMessage {
@@ -267,7 +446,10 @@ async fn grace_presence_is_scoped_and_reports_its_cause() {
             })
             .await
             .unwrap(),
-        Response::Accepted { .. }
+        Response::Accepted {
+            owner_present: None,
+            ..
+        }
     ));
     drop(attachment);
     daemon.shutdown().await.unwrap();
@@ -315,7 +497,10 @@ async fn viewer_only_remote_session_can_message_owner() {
             })
             .await
             .unwrap(),
-        Response::Accepted { .. }
+        Response::Accepted {
+            owner_present: None,
+            ..
+        }
     ));
     drop(attachment);
     daemon.shutdown().await.unwrap();

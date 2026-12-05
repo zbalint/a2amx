@@ -227,7 +227,7 @@ async fn attach_status_reports_expiry_and_nonmember_and_nonremote_states() {
 }
 
 #[tokio::test]
-async fn remote_ineligible_refusal_precedes_owner_presence() {
+async fn remote_ineligible_sender_is_refused_during_owner_presence() {
     let Some((dir, daemon)) = start_confined_daemon().await else {
         return;
     };

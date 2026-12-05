@@ -524,7 +524,7 @@ machine; there is no central-versus-host split yet.
   inbound messages to 6 per minute and 60 per hour per bot (with a 10-minute per-bot, per-channel
   `bot_notice` limiter in `gateway.rs`), and human/bot bodies to 8000 bytes. Errors carry a code: `unknown_recipient`, `recipient_exited`,
   `too_large`, `queue_full`, `rate_limited`, `invalid_content`, `unknown_message`, `internal`,
-  `owner_present`, `not_permitted`.
+  `not_permitted`.
 - **Delivery.** One task per session delivers its pending messages in acceptance
   order. See [delivery](delivery.md#implemented-pty-delivery) for the transaction and
   the hold reasons. Without a hook delivery ends at "submitted, outcome unknown"

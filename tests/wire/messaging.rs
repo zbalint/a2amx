@@ -66,6 +66,7 @@ fn messaging_control_variants_round_trip() {
             id: "m_1".into(),
             recipient_hold: None,
             recipient_quota: None,
+            owner_present: None,
         },
         Response::Failed {
             code: "queue_full".into(),

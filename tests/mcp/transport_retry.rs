@@ -107,6 +107,7 @@ fn mcp_send_never_retries_after_transport_loss() {
                             id: "m_retry".to_owned(),
                             recipient_hold: None,
                             recipient_quota: None,
+                            owner_present: None,
                         },
                     );
                     return;

@@ -424,6 +424,7 @@ async fn gateway_inbound_is_stored_as_a_human_message_for_a_confined_session() {
             id,
             recipient_hold: None,
             recipient_quota: None,
+            owner_present: None,
         } => id,
         response => panic!("unexpected inbound response: {response:?}"),
     };

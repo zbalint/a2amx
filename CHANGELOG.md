@@ -14,6 +14,7 @@ All notable user-visible changes are listed here. The format follows
 
 ### Changed
 
+- **Breaking:** a message to `human:owner` is no longer refused with `owner_present` while the owner is attached to the sender's session or inside the `owner_away` grace period. The message is accepted and queued, and the `send_message` result carries an `owner_present` warning text instead. The error code `owner_present` is removed.
 - The gateway config names its workspace `workspace_id` and has a new `provider` key (`discord`, the default, or `slack`). The old key `guild_id` still loads in `gateway.toml` and `pairing.json`, so an existing setup needs no change. **Breaking in one direction:** a `pairing.json` written by this version uses `workspace_id`, which an older a2amx cannot read. A file that sets both `workspace_id` and `guild_id` is refused. `a2amx config show`, the written `gateway.toml` template and the `gateway up` "not set" error use the new key.
 
 - The CodeScene step of `scripts/prepush-fast.sh` now compares against the merge-base with `origin/master`, so a finding that was already pushed stays listed until it is fixed (it used to compare against the previous push and hide it). `CODESCENE_BASE` overrides the base. A failure of `cs` or of its output is now an error; findings stay advisory and never fail the script or CI. CI no longer sets `CODESCENE_BASE`.

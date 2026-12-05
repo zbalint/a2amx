@@ -353,6 +353,8 @@ pub enum Response {
         recipient_hold: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         recipient_quota: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        owner_present: Option<String>,
     },
     HumanOutbound {
         message: Option<HumanOutboundMessage>,

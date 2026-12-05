@@ -73,3 +73,20 @@ The scope entry `src/daemon/admission.rs (send_to_human, owner_present_message)`
 ## Amendment 2 (developer question on the docs grep, 2026-12-05)
 
 The section 5 grep `rg -n 'refuses an agent' docs` matches locked specs (this spec's own command literal and `spec-3dq-viewer-mode.md`), which stay unedited. The criterion is `rg -n 'refuses an agent' docs --glob '!docs/specs/**'` and it must print nothing. The same exclusion applies to any other grep over `docs` in section 5.
+
+## Review record
+
+Models: architect Claude Sonnet 5.5; consultant, harness claude (its model is not stated in its reports; consulted for specs 3j3 to 3j5 together); junior developer, planning and working openai-codex/gpt-5.6-luna with the OMP Advisor (model not exposed); tester, planning, working and advisor opencode-go/deepseek-v4.1-flash (OMP advisor automatic). BLOCKED/amend cycles: 2 (Amendments 1 and 2).
+
+| Found at | By (model) | Problem | Resolution |
+| --- | --- | --- | --- |
+| draft review | consultant | scope omitted seven test files with exhaustive `Response::Accepted` literals (compile break) and the `HumanOutboundMessage` literals | scope list extended, grep rule added (engineering) |
+| draft review | consultant | no wire pin for the new field; the interactive presence test changes shape (queue order); the first acceptance grep could not hold; one test name described a removed order | pins and wording added, test renamed |
+| implementation | junior developer | BLOCKED: scope named two functions in `admission.rs` but section 3.3 edits two others | Amendment 1 (architect miss: the scope line read as a limit) |
+| implementation | junior developer | acceptance grep `rg 'refuses an agent' docs` matches locked specs, which stay unedited | Amendment 2, grep excludes `docs/specs/**` (architect miss: the grep was not run against the tree before locking) |
+| tester pass | tester | survivor M15: hardcoding the Grace text to 30 seconds passes every test (the only Grace case uses 30) | gap closed: `grace_presence_warning_uses_configured_away_window` with a 5 second window, shown red on the mutant |
+| tester pass | tester | survivor M5 (presence lookup before the rate limit) has no observable difference without a hook between insert and lookup | no seam, recorded in `docs/verification-debt.md` |
+| tester pass | tester | survivor M11 (no `serde(default)` on an `Option`) | equivalent: serde already reads a missing `Option` as `None` |
+| architect review | architect | spot-check mutants (always the Grace text, a mistyped MCP key) | both killed by the converted tests; no finding |
+
+Engineering versus cs-driven: all changes are `engineering`; none was made to satisfy CodeScene. The red phase the developer reports is a compile failure on the missing field, not a behavioural failure; the tester did not reproduce it and the mutation kills stand in for it.

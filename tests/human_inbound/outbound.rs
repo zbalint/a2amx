@@ -78,6 +78,7 @@ async fn enabled_agent_can_send_to_human_and_gateway_reports_outcome() {
             id,
             recipient_hold: None,
             recipient_quota: None,
+            owner_present: None,
         } => id,
         response => panic!("unexpected send response: {response:?}"),
     };

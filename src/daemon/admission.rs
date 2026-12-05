@@ -33,10 +33,10 @@ fn insert_outcome(
 fn owner_present_message(cause: messaging::PresenceCause, away_secs: u64) -> String {
     match cause {
         messaging::PresenceCause::Attached => {
-            "the owner is attached to this session in the terminal (viewer mode does not count); write to them there instead".to_owned()
+            "the owner is attached to this session in the terminal and may read this there; it was also queued for chat".to_owned()
         }
         messaging::PresenceCause::Grace => format!(
-            "the owner left this session less than {away_secs} seconds ago; try again later or write to them in the terminal"
+            "the owner left this session less than {away_secs} seconds ago and may still be at the terminal; it was also queued for chat"
         ),
     }
 }
@@ -58,12 +58,6 @@ impl Runtime {
             return failed(error_code, message);
         }
         let sender_id = &sender.id().0;
-        if let Some((cause, away_secs)) = self.owner_cause(sender_id, Instant::now()) {
-            return failed(
-                code::OWNER_PRESENT,
-                &owner_present_message(cause, away_secs),
-            );
-        }
         let new = NewMessage {
             boot: self.boot.clone(),
             sender_session: sender_id.into(),
@@ -92,6 +86,9 @@ impl Runtime {
                 id: format!("m_{seq}"),
                 recipient_hold: None,
                 recipient_quota: None,
+                owner_present: self
+                    .owner_cause(sender_id, Instant::now())
+                    .map(|(cause, away_secs)| owner_present_message(cause, away_secs)),
             },
             Err((error_code, message)) => failed(error_code, message),
         }
@@ -131,6 +128,7 @@ impl Runtime {
             recipient_quota: session_quota(recipient, self.omp_usage.current().as_ref())
                 .and_then(|quota| quota.exhausted())
                 .map(|window| format!("{window} quota exhausted")),
+            owner_present: None,
         }
     }
 
@@ -283,6 +281,7 @@ impl Runtime {
                     id: format!("m_{seq}"),
                     recipient_hold: None,
                     recipient_quota: None,
+                    owner_present: None,
                 }
             }
             Err((error_code, message)) => failed(error_code, message),
