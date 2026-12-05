@@ -392,6 +392,10 @@ pub struct HumanOutboundMessage {
     pub to: String,
     pub subject: String,
     pub body: String,
+    #[serde(default)]
+    pub owner_away: bool,
+    #[serde(default)]
+    pub sender_receives: bool,
 }
 
 fn default_human_outbound_to() -> String {

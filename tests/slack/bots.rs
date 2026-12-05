@@ -278,18 +278,18 @@ async fn send_tagged_prepends_mention_and_escapes_body_and_rejects_invalid_user_
     let fake_http = http_fake(vec![HttpReply::json(200, json!({"ok": true}))]);
     let slack = slack_for_http(&fake_http);
 
-    assert!(
+    assert_eq!(
         slack
-            .send_tagged("C12345678", "bad-id", "hello")
-            .await
-            .is_err()
+            .send_tagged("C12345678", &["bad-id".into()], "hello")
+            .await,
+        Err(a2amx::slack::SlackError::Invalid("user_id"))
     );
     assert!(fake_http.requests.lock().unwrap().is_empty());
 
     a2amx::chat::ChatProvider::send_tagged(
         &slack,
         "C12345678",
-        "UASSIST99",
+        &["UASSIST99".into()],
         "hi <@UOTHER111> <!channel> & more",
     )
     .await
@@ -301,6 +301,41 @@ async fn send_tagged_prepends_mention_and_escapes_body_and_rejects_invalid_user_
     assert_eq!(
         field(&fields, "text"),
         Some("<@UASSIST99> hi &lt;@UOTHER111&gt; &lt;!channel&gt; &amp; more")
+    );
+}
+
+#[tokio::test]
+async fn send_tagged_formats_multiple_tags_in_order_and_rejects_empty_or_invalid_id() {
+    let fake_http = http_fake(vec![HttpReply::json(200, json!({"ok": true}))]);
+    let slack = slack_for_http(&fake_http);
+
+    assert_eq!(
+        slack.send_tagged("C12345678", &[], "hello").await,
+        Err(a2amx::slack::SlackError::Invalid("user_id"))
+    );
+    assert_eq!(
+        slack
+            .send_tagged("C12345678", &["UOWNER123".into(), "bad-id".into()], "hello")
+            .await,
+        Err(a2amx::slack::SlackError::Invalid("user_id"))
+    );
+    assert!(fake_http.requests.lock().unwrap().is_empty());
+
+    a2amx::chat::ChatProvider::send_tagged(
+        &slack,
+        "C12345678",
+        &["UOWNER123".into(), "UASSIST99".into()],
+        "hi <@UOTHER111> & more",
+    )
+    .await
+    .unwrap();
+    let requests = fake_http.requests.lock().unwrap();
+    assert_eq!(requests.len(), 1);
+    let fields = form_fields(&requests[0].body);
+    assert_eq!(field(&fields, "channel"), Some("C12345678"));
+    assert_eq!(
+        field(&fields, "text"),
+        Some("<@UOWNER123> <@UASSIST99> hi &lt;@UOTHER111&gt; &amp; more")
     );
 }
 

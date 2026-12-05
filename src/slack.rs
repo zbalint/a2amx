@@ -154,16 +154,18 @@ impl Slack {
     pub async fn send_tagged(
         &self,
         channel_id: &str,
-        user_id: &str,
+        user_ids: &[String],
         text: &str,
     ) -> Result<(), SlackError> {
         let this = self.clone();
         let channel_id = channel_id.to_owned();
-        let user_id = user_id.to_owned();
+        let user_ids = user_ids.to_vec();
         let text = text.to_owned();
-        tokio::task::spawn_blocking(move || this.send_tagged_blocking(&channel_id, &user_id, &text))
-            .await
-            .map_err(|_| SlackError::Transport("task"))?
+        tokio::task::spawn_blocking(move || {
+            this.send_tagged_blocking(&channel_id, &user_ids, &text)
+        })
+        .await
+        .map_err(|_| SlackError::Transport("task"))?
     }
 
     pub fn watch(&self) -> Watch {
@@ -267,13 +269,14 @@ impl Slack {
     fn send_tagged_blocking(
         &self,
         channel_id: &str,
-        user_id: &str,
+        user_ids: &[String],
         text: &str,
     ) -> Result<(), SlackError> {
-        if !valid_user_id(user_id) {
+        if user_ids.is_empty() || user_ids.iter().any(|user_id| !valid_user_id(user_id)) {
             return Err(SlackError::Invalid("user_id"));
         }
-        let tagged = format!("<@{user_id}> {}", escape_text(text));
+        let mentions: Vec<String> = user_ids.iter().map(|id| format!("<@{id}>")).collect();
+        let tagged = format!("{} {}", mentions.join(" "), escape_text(text));
         self.post_message(channel_id, &tagged)
     }
 
@@ -418,8 +421,13 @@ impl crate::chat::ChatProvider for Slack {
         Ok(self.send(channel, text).await?)
     }
 
-    async fn send_tagged(&self, channel: &str, user_id: &str, text: &str) -> anyhow::Result<()> {
-        Ok(self.send_tagged(channel, user_id, text).await?)
+    async fn send_tagged(
+        &self,
+        channel: &str,
+        user_ids: &[String],
+        text: &str,
+    ) -> anyhow::Result<()> {
+        Ok(self.send_tagged(channel, user_ids, text).await?)
     }
 
     fn watch(&self) -> Self::Watch {

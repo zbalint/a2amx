@@ -35,7 +35,7 @@ pub struct Outbound {
     pub id: String,
     pub channel: String,
     pub pieces: Vec<String>,
-    pub tag: Option<String>,
+    pub tags: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -53,6 +53,8 @@ pub struct Gateway {
     seen: BTreeMap<String, u64>,
     held: Option<HumanOutboundMessage>,
     allowed_bots: HashMap<String, String>,
+    away_tag: bool,
+    away_tag_bots: Vec<String>,
     bot_notices: HashMap<(String, String), Instant>,
     notice_interval: Duration,
 }
@@ -72,6 +74,8 @@ impl Gateway {
             seen,
             held: None,
             allowed_bots: HashMap::new(),
+            away_tag: false,
+            away_tag_bots: Vec::new(),
             bot_notices: HashMap::new(),
             notice_interval: DEFAULT_BOT_NOTICE_INTERVAL,
         })
@@ -79,6 +83,16 @@ impl Gateway {
 
     pub fn with_allowed_bots(mut self, bots: impl IntoIterator<Item = (String, String)>) -> Self {
         self.allowed_bots = bots.into_iter().collect();
+        self
+    }
+
+    pub fn with_away_tags(
+        mut self,
+        enabled: bool,
+        bot_user_ids: impl IntoIterator<Item = String>,
+    ) -> Self {
+        self.away_tag = enabled;
+        self.away_tag_bots = bot_user_ids.into_iter().collect();
         self
     }
 
@@ -192,14 +206,20 @@ impl Gateway {
                 self.held = Some(message);
             }
             if let Some(message) = self.held.as_ref() {
-                let Ok(tag) = resolve_outbound_tag(&message.to, &self.allowed_bots) else {
+                let Some(tags) = resolve_outbound_tags(
+                    message,
+                    &self.paired_author,
+                    &self.allowed_bots,
+                    self.away_tag,
+                    &self.away_tag_bots,
+                ) else {
                     let id = message.id.clone();
                     report_done(daemon, &id, false).await?;
                     self.held = None;
                     continue;
                 };
                 if let Some(channel) = self.channel_for(&message.from) {
-                    return Ok(Next::Send(render_outbound(message, channel, tag)));
+                    return Ok(Next::Send(render_outbound(message, channel, tags)));
                 }
                 let agents = self.agents(daemon).await?;
                 if let Some(agent) = agents
@@ -325,20 +345,30 @@ impl Gateway {
     }
 }
 
-fn resolve_outbound_tag(
-    to: &str,
+fn resolve_outbound_tags(
+    message: &HumanOutboundMessage,
+    paired_author: &str,
     allowed_bots: &HashMap<String, String>,
-) -> Result<Option<String>, ()> {
-    if to == messaging::HUMAN_SESSION {
-        return Ok(None);
+    away_tag: bool,
+    away_tag_bots: &[String],
+) -> Option<Vec<String>> {
+    if message.to == messaging::HUMAN_SESSION {
+        if !away_tag || !message.owner_away {
+            return Some(Vec::new());
+        }
+        let mut tags = Vec::with_capacity(1 + away_tag_bots.len());
+        tags.push(paired_author.to_owned());
+        if message.sender_receives {
+            tags.extend(away_tag_bots.iter().cloned());
+        }
+        return Some(tags);
     }
-    let Some(name) = messaging::parse_bot_address(to) else {
-        return Err(());
-    };
-    allowed_bots.get(name).cloned().map(Some).ok_or(())
+    let name = messaging::parse_bot_address(&message.to)?;
+    let user_id = allowed_bots.get(name)?;
+    Some(vec![user_id.clone()])
 }
 
-fn render_outbound(message: &HumanOutboundMessage, channel: &str, tag: Option<String>) -> Outbound {
+fn render_outbound(message: &HumanOutboundMessage, channel: &str, tags: Vec<String>) -> Outbound {
     let text = if message.subject.is_empty() || message.subject == messaging::HUMAN_SUBJECT {
         message.body.clone()
     } else {
@@ -348,7 +378,7 @@ fn render_outbound(message: &HumanOutboundMessage, channel: &str, tag: Option<St
         id: message.id.clone(),
         channel: channel.to_owned(),
         pieces: split_message(&text, MAX_CHAT_CHARS),
-        tag,
+        tags,
     }
 }
 

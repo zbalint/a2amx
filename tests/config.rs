@@ -403,6 +403,8 @@ member_check = "3m"
 reconnect = "4h"
 api_base = "http://fake.invalid/api"
 gateway_url = "ws://fake.invalid/gateway"
+away_tag = false
+away_tag_bots = []
 "#,
     )
     .unwrap();
@@ -418,6 +420,8 @@ gateway_url = "ws://fake.invalid/gateway"
     assert_eq!(loaded.settings.reconnect, Duration::from_secs(4 * 3600));
     assert_eq!(loaded.settings.api_base, "http://fake.invalid/api");
     assert_eq!(loaded.settings.gateway_url, "ws://fake.invalid/gateway");
+    assert!(!loaded.settings.away_tag);
+    assert!(loaded.settings.away_tag_bots.is_empty());
     assert!(
         loaded
             .sources
@@ -569,6 +573,8 @@ sync = \"15s\"  (default)\n\
 idle = \"1s\"  (default)\n\
 member_check = \"1m\"  (default)\n\
 reconnect = \"5s\"  (default)\n\
+away_tag = false  (default)\n\
+away_tag_bots = []  (default)\n\
 allowed_bots = []  (default)\n",
         layout.gateway_config().display()
     );
@@ -592,6 +598,8 @@ sync = \"10ms\"  (file)\n\
 idle = \"1s\"  (default)\n\
 member_check = \"1m\"  (default)\n\
 reconnect = \"5s\"  (default)\n\
+away_tag = false  (default)\n\
+away_tag_bots = []  (default)\n\
 allowed_bots = []  (default)\n",
         layout.gateway_config().display()
     );
@@ -611,6 +619,8 @@ fn gateway_sources_have_exact_table_order_and_values() {
         ("idle", Source::Default),
         ("member_check", Source::Default),
         ("reconnect", Source::Default),
+        ("away_tag", Source::Default),
+        ("away_tag_bots", Source::Default),
         ("allowed_bots", Source::Default),
     ];
     assert_eq!(config::load_gateway(&layout).unwrap().sources, expected);
@@ -626,6 +636,8 @@ fn gateway_sources_have_exact_table_order_and_values() {
         ("idle", Source::Default),
         ("member_check", Source::Default),
         ("reconnect", Source::Default),
+        ("away_tag", Source::Default),
+        ("away_tag_bots", Source::Default),
         ("allowed_bots", Source::Default),
     ];
     assert_eq!(
@@ -1269,4 +1281,59 @@ fn daemon_bot_limits_validate_and_load_from_file() {
             "{bad}"
         );
     }
+}
+
+#[test]
+fn away_tag_and_away_tag_bots_rules_and_show_output() {
+    let (_dir, cfg_layout) = self::layout();
+    let defaults = config::load_gateway(&cfg_layout).unwrap();
+    assert!(!defaults.settings.away_tag);
+    assert!(defaults.settings.away_tag_bots.is_empty());
+
+    // Valid Slack config with two allowlisted bots in order.
+    write_gateway_config(
+        &cfg_layout,
+        "provider = \"slack\"\nworkspace_id = \"T12345678\"\naway_tag = true\naway_tag_bots = [\"other\", \"majel\"]\n\n[[allowed_bots]]\nname = \"majel\"\nuser_id = \"U0123456789\"\n\n[[allowed_bots]]\nname = \"other\"\nuser_id = \"U9999999999\"\n",
+    );
+    let loaded = config::load_gateway(&cfg_layout).unwrap();
+    assert!(loaded.settings.away_tag);
+    assert_eq!(loaded.settings.away_tag_bots, vec!["other", "majel"]);
+    let shown = config::show_gateway(&cfg_layout).unwrap();
+    assert!(shown.contains("away_tag = true  (file)\n"), "{shown}");
+    assert!(
+        shown.contains("away_tag_bots = [\"other\", \"majel\"]  (file)\n"),
+        "{shown}"
+    );
+
+    // Non-empty away_tag_bots with away_tag = false is accepted and inert.
+    write_gateway_config(
+        &cfg_layout,
+        "provider = \"slack\"\naway_tag = false\naway_tag_bots = [\"majel\"]\n\n[[allowed_bots]]\nname = \"majel\"\nuser_id = \"U0123456789\"\n",
+    );
+    let inert = config::load_gateway(&cfg_layout).unwrap();
+    assert!(!inert.settings.away_tag);
+    assert_eq!(inert.settings.away_tag_bots, vec!["majel"]);
+
+    // away_tag = true on Discord is rejected.
+    write_gateway_config(&cfg_layout, "provider = \"discord\"\naway_tag = true\n");
+    let err = config::load_gateway(&cfg_layout).unwrap_err().to_string();
+    assert!(err.contains("away_tag"), "{err}");
+    assert!(err.contains("slack"), "{err}");
+
+    // Unknown bot name is rejected, naming the unknown bot and listing known ones.
+    write_gateway_config(
+        &cfg_layout,
+        "provider = \"slack\"\naway_tag = true\naway_tag_bots = [\"ghost\"]\n\n[[allowed_bots]]\nname = \"majel\"\nuser_id = \"U0123456789\"\n",
+    );
+    let err = config::load_gateway(&cfg_layout).unwrap_err().to_string();
+    assert!(err.contains("ghost"), "{err}");
+    assert!(err.contains("majel"), "{err}");
+
+    // Duplicate bot name in away_tag_bots is rejected.
+    write_gateway_config(
+        &cfg_layout,
+        "provider = \"slack\"\naway_tag = true\naway_tag_bots = [\"majel\", \"majel\"]\n\n[[allowed_bots]]\nname = \"majel\"\nuser_id = \"U0123456789\"\n",
+    );
+    let err = config::load_gateway(&cfg_layout).unwrap_err().to_string();
+    assert!(err.contains("majel"), "{err}");
 }

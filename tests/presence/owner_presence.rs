@@ -98,6 +98,8 @@ async fn interactive_presence_accepts_human_send_with_warning_then_allows_grace(
                 to: "human:owner".into(),
                 subject: "while present".into(),
                 body: "accepted with warning".into(),
+                owner_away: false,
+                sender_receives: true,
             }),
         }
     );
@@ -121,6 +123,8 @@ async fn interactive_presence_accepts_human_send_with_warning_then_allows_grace(
                 to: "human:owner".into(),
                 subject: "while away".into(),
                 body: "accepted".into(),
+                owner_away: false,
+                sender_receives: true,
             }),
         }
     );
@@ -732,5 +736,279 @@ async fn exited_attach_does_not_drop_another_interactive_count() {
     drop(survivor);
     tokio::time::sleep(Duration::from_millis(3_500)).await;
     assert_eq!(owner_state(&mut sender).await.as_deref(), Some("away"));
+    daemon.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn human_outbound_next_sets_owner_away_and_sender_receives_and_skips_ineligible() {
+    let limits = Limits {
+        away_secs: 1,
+        ..Limits::default()
+    };
+    let Some((dir, daemon)) = start_confined_daemon_with_limits(limits).await else {
+        return;
+    };
+    let mut admin = Client::connect(dir.path()).await.unwrap();
+    let fixture = tempfile::tempdir().unwrap();
+    let (both_id, both_token) = create_confined_with_token(
+        &mut admin,
+        fixture.path(),
+        "both-sender",
+        Some(RemoteMode::Both),
+        Some(team_scope("presence-flags")),
+        Harness::Generic,
+        Some(Deliver::Hold),
+    )
+    .await;
+    let (_send_only_id, send_only_token) = create_confined_with_token(
+        &mut admin,
+        fixture.path(),
+        "send-only-sender",
+        Some(RemoteMode::Send),
+        Some(team_scope("presence-flags")),
+        Harness::Generic,
+        Some(Deliver::Hold),
+    )
+    .await;
+    let mut gateway = gateway(dir.path(), daemon.addrs()[0]).await;
+    issue_and_redeem(&mut admin, &mut gateway, "presence-flags").await;
+    let mut both_sender = Client::connect_addr(daemon.addrs()[0], &both_token)
+        .await
+        .unwrap();
+    let mut send_only_sender = Client::connect_addr(daemon.addrs()[0], &send_only_token)
+        .await
+        .unwrap();
+
+    // Attached to both_sender -> owner_away is false, sender_receives is true.
+    let attachment = Client::connect(dir.path())
+        .await
+        .unwrap()
+        .attach(
+            &both_id,
+            false,
+            Size { cols: 80, rows: 24 },
+            AttachMode::Plain,
+        )
+        .await
+        .unwrap();
+    let Response::Accepted {
+        id: attached_msg, ..
+    } = both_sender
+        .request(Request::SendMessage {
+            to: messaging::HUMAN_SESSION.into(),
+            subject: "attached".into(),
+            message: "while attached".into(),
+        })
+        .await
+        .unwrap()
+    else {
+        panic!("expected Accepted");
+    };
+    assert_eq!(
+        gateway.request(Request::HumanOutboundNext).await.unwrap(),
+        Response::HumanOutbound {
+            message: Some(a2amx::wire::HumanOutboundMessage {
+                id: attached_msg.clone(),
+                from: "both-sender@host-a".into(),
+                to: "human:owner".into(),
+                subject: "attached".into(),
+                body: "while attached".into(),
+                owner_away: false,
+                sender_receives: true,
+            }),
+        }
+    );
+    gateway
+        .request(Request::HumanOutboundDone {
+            id: attached_msg,
+            sent: true,
+        })
+        .await
+        .unwrap();
+
+    // Detach and wait past the 1s away_secs grace -> owner_away becomes true.
+    drop(attachment);
+    tokio::time::sleep(Duration::from_millis(1_300)).await;
+    let Response::Accepted {
+        id: detached_msg, ..
+    } = both_sender
+        .request(Request::SendMessage {
+            to: messaging::HUMAN_SESSION.into(),
+            subject: "detached".into(),
+            message: "after detach".into(),
+        })
+        .await
+        .unwrap()
+    else {
+        panic!("expected Accepted");
+    };
+    assert_eq!(
+        gateway.request(Request::HumanOutboundNext).await.unwrap(),
+        Response::HumanOutbound {
+            message: Some(a2amx::wire::HumanOutboundMessage {
+                id: detached_msg.clone(),
+                from: "both-sender@host-a".into(),
+                to: "human:owner".into(),
+                subject: "detached".into(),
+                body: "after detach".into(),
+                owner_away: true,
+                sender_receives: true,
+            }),
+        }
+    );
+    gateway
+        .request(Request::HumanOutboundDone {
+            id: detached_msg,
+            sent: true,
+        })
+        .await
+        .unwrap();
+
+    // SendOnly sender (never attached) -> owner_away is true, sender_receives is false.
+    let Response::Accepted {
+        id: send_only_msg, ..
+    } = send_only_sender
+        .request(Request::SendMessage {
+            to: messaging::HUMAN_SESSION.into(),
+            subject: "send-only".into(),
+            message: "from send-only".into(),
+        })
+        .await
+        .unwrap()
+    else {
+        panic!("expected Accepted");
+    };
+    assert_eq!(
+        gateway.request(Request::HumanOutboundNext).await.unwrap(),
+        Response::HumanOutbound {
+            message: Some(a2amx::wire::HumanOutboundMessage {
+                id: send_only_msg.clone(),
+                from: "send-only-sender@host-a".into(),
+                to: "human:owner".into(),
+                subject: "send-only".into(),
+                body: "from send-only".into(),
+                owner_away: true,
+                sender_receives: false,
+            }),
+        }
+    );
+    gateway
+        .request(Request::HumanOutboundDone {
+            id: send_only_msg,
+            sent: true,
+        })
+        .await
+        .unwrap();
+
+    // Ineligible sender (killed after sending) still gets nothing.
+    let Response::Accepted { id: killed_msg, .. } = both_sender
+        .request(Request::SendMessage {
+            to: messaging::HUMAN_SESSION.into(),
+            subject: "killed".into(),
+            message: "should be skipped".into(),
+        })
+        .await
+        .unwrap()
+    else {
+        panic!("expected Accepted");
+    };
+    assert_eq!(
+        admin
+            .request(Request::Kill {
+                session: both_id.clone(),
+                now: true,
+            })
+            .await
+            .unwrap(),
+        Response::Ok
+    );
+    assert_eq!(
+        gateway.request(Request::HumanOutboundNext).await.unwrap(),
+        Response::HumanOutbound { message: None }
+    );
+    assert!(matches!(
+        admin
+            .request(Request::MessageStatus { id: killed_msg })
+            .await
+            .unwrap(),
+        Response::Status { message } if message.state == "undeliverable"
+    ));
+
+    daemon.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn human_outbound_next_reads_owner_away_at_fetch_time_after_detach() {
+    let limits = Limits {
+        away_secs: 1,
+        ..Limits::default()
+    };
+    let Some((dir, daemon)) = start_confined_daemon_with_limits(limits).await else {
+        return;
+    };
+    let mut admin = Client::connect(dir.path()).await.unwrap();
+    let fixture = tempfile::tempdir().unwrap();
+    let (sender_id, token) = create_confined_with_token(
+        &mut admin,
+        fixture.path(),
+        "fetch-presence-sender",
+        Some(RemoteMode::Both),
+        Some(team_scope("fetch-presence-team")),
+        Harness::Generic,
+        Some(Deliver::Hold),
+    )
+    .await;
+    let mut gateway = gateway(dir.path(), daemon.addrs()[0]).await;
+    issue_and_redeem(&mut admin, &mut gateway, "fetch-presence-team").await;
+    let mut sender = Client::connect_addr(daemon.addrs()[0], &token)
+        .await
+        .unwrap();
+
+    // Queue while attached (present at accept time).
+    let attachment = Client::connect(dir.path())
+        .await
+        .unwrap()
+        .attach(
+            &sender_id,
+            false,
+            Size { cols: 80, rows: 24 },
+            AttachMode::Plain,
+        )
+        .await
+        .unwrap();
+    let Response::Accepted { id, .. } = sender
+        .request(Request::SendMessage {
+            to: messaging::HUMAN_SESSION.into(),
+            subject: "queued while present".into(),
+            message: "fetched after detach".into(),
+        })
+        .await
+        .unwrap()
+    else {
+        panic!("expected Accepted");
+    };
+
+    // Detach and wait past the 1s away_secs grace before fetching.
+    drop(attachment);
+    tokio::time::sleep(Duration::from_millis(1_300)).await;
+    assert_eq!(
+        gateway.request(Request::HumanOutboundNext).await.unwrap(),
+        Response::HumanOutbound {
+            message: Some(a2amx::wire::HumanOutboundMessage {
+                id: id.clone(),
+                from: "fetch-presence-sender@host-a".into(),
+                to: "human:owner".into(),
+                subject: "queued while present".into(),
+                body: "fetched after detach".into(),
+                owner_away: true,
+                sender_receives: true,
+            }),
+        }
+    );
+    gateway
+        .request(Request::HumanOutboundDone { id, sent: true })
+        .await
+        .unwrap();
+
     daemon.shutdown().await.unwrap();
 }

@@ -66,6 +66,8 @@ async fn bot_reply_from_both_session_queues_with_bot_to_and_no_owner_present() {
                 to: "bot:majel".into(),
                 subject: "status".into(),
                 body: "check passed".into(),
+                owner_away: false,
+                sender_receives: true,
             }),
         }
     );

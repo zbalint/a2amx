@@ -41,6 +41,13 @@ fn owner_present_message(cause: messaging::PresenceCause, away_secs: u64) -> Str
     }
 }
 
+struct HumanBound {
+    message: Message,
+    attempt: i64,
+    owner_away: bool,
+    sender_receives: bool,
+}
+
 impl Runtime {
     fn recipient(&self, to: &str) -> Option<Arc<Session>> {
         let local = messaging::local_part(to, &self.host_name)?;
@@ -321,7 +328,7 @@ impl Runtime {
         Ok(())
     }
 
-    async fn next_eligible_human(&self) -> anyhow::Result<Option<(Message, i64)>> {
+    async fn next_eligible_human(&self) -> anyhow::Result<Option<HumanBound>> {
         for _ in 0..self.limits.max_pending_per_recipient {
             let Some(message) = self
                 .store
@@ -330,33 +337,49 @@ impl Runtime {
             else {
                 return Ok(None);
             };
-            let eligible = lookup(self, &message.sender_session)
-                .map(|(_, sender)| {
-                    self.remote_ineligible(&sender, Instant::now(), messaging::Direction::ToHuman)
-                        .is_none()
-                        && (messaging::parse_bot_address(&message.recipient_address).is_none()
-                            || sender.remote() == Some(messaging::RemoteMode::Both))
+            let now = Instant::now();
+            let sender_flags = lookup(self, &message.sender_session).and_then(|(_, sender)| {
+                let eligible = self
+                    .remote_ineligible(&sender, now, messaging::Direction::ToHuman)
+                    .is_none()
+                    && (messaging::parse_bot_address(&message.recipient_address).is_none()
+                        || sender.remote() == Some(messaging::RemoteMode::Both));
+                eligible.then(|| {
+                    (
+                        self.owner_cause(&message.sender_session, now).is_none(),
+                        sender.remote() == Some(messaging::RemoteMode::Both),
+                    )
                 })
-                .unwrap_or(false);
-            if !eligible {
+            });
+            let Some((owner_away, sender_receives)) = sender_flags else {
                 self.fail_human_bound(
                     message.seq,
                     "sender is no longer eligible for remote messaging",
                 )
                 .await?;
                 continue;
-            }
+            };
             let Some(attempt) = self.store.begin_attempt(message.seq).await? else {
                 continue;
             };
-            return Ok(Some((message, attempt)));
+            return Ok(Some(HumanBound {
+                message,
+                attempt,
+                owner_away,
+                sender_receives,
+            }));
         }
         Ok(None)
     }
 
     pub(super) async fn human_outbound_next(&self) -> Response {
         match self.next_eligible_human().await {
-            Ok(Some((message, attempt))) => {
+            Ok(Some(HumanBound {
+                message,
+                attempt,
+                owner_away,
+                sender_receives,
+            })) => {
                 self.human_attempts
                     .lock()
                     .unwrap_or_else(PoisonError::into_inner)
@@ -368,6 +391,8 @@ impl Runtime {
                         to: message.recipient_address,
                         subject: message.subject,
                         body: message.body,
+                        owner_away,
+                        sender_receives,
                     }),
                 }
             }

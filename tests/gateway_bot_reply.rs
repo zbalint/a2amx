@@ -64,7 +64,7 @@ async fn gateway_outbound_tags_allowlisted_bot_reply_and_leaves_human_untagged()
             id: bot_msg_id.clone(),
             channel: "CCHAN1".into(),
             pieces: vec!["**reply**\nfor majel".into()],
-            tag: Some("UBOT1".into()),
+            tags: vec!["UBOT1".into()],
         })
     );
     gateway
@@ -90,7 +90,7 @@ async fn gateway_outbound_tags_allowlisted_bot_reply_and_leaves_human_untagged()
             id: human_msg_id.clone(),
             channel: "CCHAN1".into(),
             pieces: vec!["for owner".into()],
-            tag: None,
+            tags: Vec::new(),
         })
     );
     gateway
@@ -210,7 +210,7 @@ async fn gateway_outbound_splits_long_bot_reply_within_chat_limit_with_tag() {
         panic!("expected Next::Send");
     };
     assert_eq!(outbound.id, id);
-    assert_eq!(outbound.tag.as_deref(), Some("UBOT1"));
+    assert_eq!(outbound.tags, vec!["UBOT1"]);
     assert!(outbound.pieces.len() >= 2);
     for piece in &outbound.pieces {
         assert!(piece.chars().count() <= MAX_CHAT_CHARS);
@@ -280,7 +280,7 @@ async fn gateway_outbound_tags_each_allowlisted_bot_with_its_own_user_id() {
                 id: msg_id.clone(),
                 channel: "CCHAN1".into(),
                 pieces: vec![body.into()],
-                tag: Some(expected_tag.into()),
+                tags: vec![expected_tag.into()],
             })
         );
         gateway

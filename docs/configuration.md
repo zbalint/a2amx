@@ -125,6 +125,10 @@ never rewrite it. Set `workspace_id`, then restart the gateway to apply changes.
 # member_check = "1m"
 # reconnect: Delay before reconnecting after a gateway failure.
 # reconnect = "5s"
+# away_tag: Tag the paired owner (and away_tag_bots) on Slack messages to human:owner while the owner is away.
+# away_tag = false
+# away_tag_bots: Allowlisted bot names from [[allowed_bots]] to also tag on away messages for Both-mode senders.
+# away_tag_bots = []
 # allowed_bots: Slack bots allowed to message sessions. Any [[allowed_bots]] tables must come last in the file.
 # [[allowed_bots]]
 # name = "assistant"
@@ -142,6 +146,8 @@ never rewrite it. Set `workspace_id`, then restart the gateway to apply changes.
 | `idle` | `1s` | `1ms` through `3650d` |
 | `member_check` | `1m` | `1ms` through `3650d` |
 | `reconnect` | `5s` | `1ms` through `3650d` |
+| `away_tag` | `false` | `true` or `false` (`provider = "slack"` only; tags the paired owner on `human:owner` messages while the owner is away) |
+| `away_tag_bots` | `[]` | Unique bot names from `[[allowed_bots]]` to also tag on away messages for `both`-mode senders |
 | `allowed_bots` | `[]` | Up to 16 `[[allowed_bots]]` tables (`provider = "slack"` only; must come last in `gateway.toml`), each with unique `name` (`[a-z0-9][a-z0-9-]{0,31}`) and unique Slack `user_id` (`U` or `W` id) |
 
 Durations are decimal digits followed by exactly one unit: `ms`, `s`, `m`, `h`, or `d`; `ms` is

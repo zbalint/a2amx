@@ -169,6 +169,13 @@ user_id = "U0123456789" # the bot's Slack user ID: matched on its events and use
   bot and channel every 10 minutes.
 - **Threads**: thread replies are still ignored; configure your assistant to post in the channel
   and not start threads.
+- **Away tags**: on Slack, setting `away_tag = true` in `gateway.toml` (off by default) prefixes
+  messages to `human:owner` with `<@owner_id>` when the sending session's owner is away (detached
+  past the `owner_away` grace period, judged at gateway fetch time). Setting
+  `away_tag_bots = ["assistant"]` (names from `[[allowed_bots]]`) also appends those bots'
+  `<@user_id>` tags in config order when the sender's remote mode is `both`; `send`-only senders
+  receive only the owner tag, and `bot:<name>` replies keep only the target bot's tag. Every piece
+  of a split message carries the tags.
 
 ## Configure the gateway
 
@@ -204,6 +211,8 @@ owner-only file no larger than 64 KiB; symlinks and broad permissions are refuse
 | `idle` | `1s` | Outbound queue polling interval |
 | `member_check` | `1m` | Member-count check interval |
 | `reconnect` | `5s` | Daemon reconnect interval after a later outage |
+| `away_tag` | `false` | Tag the paired owner on `human:owner` messages while away (`slack` only) |
+| `away_tag_bots` | `[]` | Allowlisted bot names to also tag on away messages for `both`-mode senders |
 
 Intervals are duration strings using `ms`, `s`, `m`, `h`, or `d`, from `1ms` through `3650d`.
 Unknown keys and malformed values are rejected. `api_base` and `gateway_url` are accepted as

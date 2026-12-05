@@ -420,6 +420,8 @@ sync = \"15s\"  (default)\n\
 idle = \"1s\"  (default)\n\
 member_check = \"1m\"  (default)\n\
 reconnect = \"5s\"  (default)\n\
+away_tag = false  (default)\n\
+away_tag_bots = []  (default)\n\
 allowed_bots = []  (default)\n\
 \n\
 client.toml: {} (absent)\n\
@@ -431,7 +433,7 @@ viewer_after = \"5m\"  (default)\n",
     );
     let text = stdout(&output);
     assert_eq!(text, expected);
-    assert_eq!(text.lines().count(), 30);
+    assert_eq!(text.lines().count(), 32);
     assert!(!home.join("config/daemon.toml").exists());
     assert!(!home.join("config/gateway.toml").exists());
     assert!(!home.join("config/client.toml").exists());

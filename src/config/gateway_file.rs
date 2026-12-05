@@ -74,6 +74,8 @@ struct GatewayFile {
     reconnect: Option<String>,
     api_base: Option<String>,
     gateway_url: Option<String>,
+    away_tag: Option<bool>,
+    away_tag_bots: Option<Vec<String>>,
     allowed_bots: Option<Vec<FileAllowedBot>>,
 }
 
@@ -88,6 +90,8 @@ pub struct GatewaySettings {
     pub reconnect: Duration,
     pub api_base: String,
     pub gateway_url: String,
+    pub away_tag: bool,
+    pub away_tag_bots: Vec<String>,
     pub allowed_bots: Vec<AllowedBot>,
 }
 
@@ -137,6 +141,21 @@ fn gateway_display_member_check(loaded: &LoadedGateway) -> String {
 }
 fn gateway_display_reconnect(loaded: &LoadedGateway) -> String {
     format!("\"{}\"", format_duration(loaded.settings.reconnect))
+}
+fn gateway_display_away_tag(loaded: &LoadedGateway) -> String {
+    loaded.settings.away_tag.to_string()
+}
+fn gateway_display_away_tag_bots(loaded: &LoadedGateway) -> String {
+    format!(
+        "[{}]",
+        loaded
+            .settings
+            .away_tag_bots
+            .iter()
+            .map(|name| format!("\"{name}\""))
+            .collect::<Vec<_>>()
+            .join(", ")
+    )
 }
 fn gateway_display_allowed_bots(loaded: &LoadedGateway) -> String {
     format!(
@@ -207,6 +226,18 @@ const GATEWAY_KEYS: &[GatewayKey] = &[
         display: gateway_display_reconnect,
     },
     GatewayKey {
+        name: "away_tag",
+        description: "Tag the paired owner (and away_tag_bots) on Slack messages to human:owner while the owner is away.",
+        example: "false",
+        display: gateway_display_away_tag,
+    },
+    GatewayKey {
+        name: "away_tag_bots",
+        description: "Allowlisted bot names from [[allowed_bots]] to also tag on away messages for Both-mode senders.",
+        example: "[]",
+        display: gateway_display_away_tag_bots,
+    },
+    GatewayKey {
         name: "allowed_bots",
         description: "Slack bots allowed to message sessions ([[allowed_bots]] tables).",
         example: "[]",
@@ -215,6 +246,75 @@ const GATEWAY_KEYS: &[GatewayKey] = &[
 ];
 
 const MAX_ALLOWED_BOTS: usize = 16;
+
+fn parse_away_tag(
+    path: &Path,
+    provider: Provider,
+    raw: Option<bool>,
+) -> anyhow::Result<(bool, Source)> {
+    match raw {
+        None => Ok((false, Source::Default)),
+        Some(false) => Ok((false, Source::File)),
+        Some(true) if provider != Provider::Slack => {
+            bail!(
+                "{}",
+                file_error(
+                    path,
+                    "away_tag",
+                    format!(
+                        "only supported for provider \"slack\", not \"{}\"",
+                        provider.label()
+                    )
+                )
+            );
+        }
+        Some(true) => Ok((true, Source::File)),
+    }
+}
+
+fn parse_away_tag_bots(
+    path: &Path,
+    allowed_bots: &[AllowedBot],
+    raw: Option<Vec<String>>,
+) -> anyhow::Result<(Vec<String>, Source)> {
+    let Some(entries) = raw else {
+        return Ok((Vec::new(), Source::Default));
+    };
+    let mut bots = Vec::with_capacity(entries.len());
+    for name in entries {
+        if bots.contains(&name) {
+            bail!(
+                "{}",
+                file_error(
+                    path,
+                    "away_tag_bots",
+                    format!("duplicate bot name \"{name}\"")
+                )
+            );
+        }
+        if !allowed_bots.iter().any(|bot| bot.name == name) {
+            let known = if allowed_bots.is_empty() {
+                "none".to_owned()
+            } else {
+                allowed_bots
+                    .iter()
+                    .map(|bot| bot.name.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            };
+            bail!(
+                "{}",
+                file_error(
+                    path,
+                    "away_tag_bots",
+                    format!("unknown bot \"{name}\" (known allowed_bots: {known})")
+                )
+            );
+        }
+        bots.push(name);
+    }
+    Ok((bots, Source::File))
+}
 
 fn parse_allowed_bots(
     path: &Path,
@@ -429,6 +529,9 @@ pub fn load_gateway(layout: &Layout) -> anyhow::Result<LoadedGateway> {
     );
     let (allowed_bots, allowed_bots_source) =
         parse_allowed_bots(&path, provider, file.allowed_bots)?;
+    let (away_tag, away_tag_source) = parse_away_tag(&path, provider, file.away_tag)?;
+    let (away_tag_bots, away_tag_bots_source) =
+        parse_away_tag_bots(&path, &allowed_bots, file.away_tag_bots)?;
     let settings = GatewaySettings {
         control_category,
         control_channel,
@@ -439,6 +542,8 @@ pub fn load_gateway(layout: &Layout) -> anyhow::Result<LoadedGateway> {
         reconnect,
         api_base,
         gateway_url,
+        away_tag,
+        away_tag_bots,
         allowed_bots,
     };
     Ok(LoadedGateway {
@@ -455,6 +560,8 @@ pub fn load_gateway(layout: &Layout) -> anyhow::Result<LoadedGateway> {
             ("idle", idle_source),
             ("member_check", member_source),
             ("reconnect", reconnect_source),
+            ("away_tag", away_tag_source),
+            ("away_tag_bots", away_tag_bots_source),
             ("allowed_bots", allowed_bots_source),
         ],
     })

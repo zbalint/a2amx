@@ -20,6 +20,21 @@ struct BotReplyFixture {
 
 impl BotReplyFixture {
     async fn start(team: &str, agent_name: &str, fail_send_on: Option<usize>) -> Option<Self> {
+        Self::start_with_config(
+            team,
+            agent_name,
+            fail_send_on,
+            "provider = \"slack\"\nworkspace_id = \"T12345678\"\nsync = \"10ms\"\nidle = \"10ms\"\nmember_check = \"50ms\"\nreconnect = \"50ms\"\n\n[[allowed_bots]]\nname = \"majel\"\nuser_id = \"UBOT12345\"\n",
+        )
+        .await
+    }
+
+    async fn start_with_config(
+        team: &str,
+        agent_name: &str,
+        fail_send_on: Option<usize>,
+        gateway_toml: &str,
+    ) -> Option<Self> {
         let (home, daemon) = common::start_confined_daemon().await?;
         let mut admin = a2amx::client::Client::connect(home.path()).await.unwrap();
         let fixture = tempdir().unwrap();
@@ -40,11 +55,7 @@ impl BotReplyFixture {
         layout.ensure().unwrap();
         write_file(&layout.slack_bot_token(), "xoxb-test-token\n", 0o600);
         write_file(&layout.slack_app_token(), "xapp-test-token\n", 0o600);
-        write_file(
-            &layout.gateway_config(),
-            "provider = \"slack\"\nworkspace_id = \"T12345678\"\nsync = \"10ms\"\nidle = \"10ms\"\nmember_check = \"50ms\"\nreconnect = \"50ms\"\n\n[[allowed_bots]]\nname = \"majel\"\nuser_id = \"UBOT12345\"\n",
-            0o600,
-        );
+        write_file(&layout.gateway_config(), gateway_toml, 0o600);
         relay_files::write_pairing(
             home.path(),
             Provider::Slack,
@@ -160,17 +171,25 @@ async fn relay_posts_every_piece_of_long_bot_reply_with_send_tagged_and_human_wi
         .filter_map(|call| match call {
             Call::SendTagged {
                 channel,
-                user_id,
+                user_ids,
                 text,
-            } => Some((channel.as_str(), user_id.as_str(), text.as_str())),
+            } => Some((channel.as_str(), user_ids.clone(), text.as_str())),
             _ => None,
         })
         .collect();
     assert_eq!(
         tagged_calls,
         vec![
-            (fixture.channel.as_str(), "UBOT12345", part1.as_str()),
-            (fixture.channel.as_str(), "UBOT12345", part2.as_str()),
+            (
+                fixture.channel.as_str(),
+                vec!["UBOT12345".into()],
+                part1.as_str(),
+            ),
+            (
+                fixture.channel.as_str(),
+                vec!["UBOT12345".into()],
+                part2.as_str(),
+            ),
         ],
         "calls: {calls_after_bot:?}"
     );
@@ -228,13 +247,80 @@ async fn relay_reports_sent_false_when_second_tagged_piece_fails() {
 
     wait_for_state(&mut fixture.agent, &bot_msg_id, "undeliverable").await;
     assert!(
-        fixture
-            .stub
-            .calls()
-            .iter()
-            .any(|call| matches!(call, Call::SendTagged { user_id, .. } if user_id == "UBOT12345")),
+        fixture.stub.calls().iter().any(|call| {
+            matches!(call, Call::SendTagged { user_ids, .. } if *user_ids == ["UBOT12345"])
+        }),
         "expected first piece to be posted via send_tagged before second piece failed: {:?}",
         fixture.stub.calls()
+    );
+
+    fixture.stop().await;
+}
+
+#[tokio::test]
+async fn relay_posts_every_piece_of_long_away_owner_message_with_owner_and_bots_in_order() {
+    let gateway_toml = "provider = \"slack\"\nworkspace_id = \"T12345678\"\nsync = \"10ms\"\nidle = \"10ms\"\nmember_check = \"50ms\"\nreconnect = \"50ms\"\naway_tag = true\naway_tag_bots = [\"other\", \"majel\"]\n\n[[allowed_bots]]\nname = \"majel\"\nuser_id = \"UBOT12345\"\n\n[[allowed_bots]]\nname = \"other\"\nuser_id = \"UBOT67890\"\n";
+    let Some(mut fixture) = BotReplyFixture::start_with_config(
+        "relay-away-team",
+        "relay-away-agent",
+        None,
+        gateway_toml,
+    )
+    .await
+    else {
+        return;
+    };
+
+    let part1 = "a".repeat(1900);
+    let part2 = "b".repeat(200);
+    let long_body = format!("{part1}\n{part2}");
+    let msg_id = match fixture
+        .agent
+        .request(Request::SendMessage {
+            to: HUMAN_SESSION.into(),
+            subject: HUMAN_SUBJECT.into(),
+            message: long_body,
+        })
+        .await
+        .unwrap()
+    {
+        Response::Accepted { id, .. } => id,
+        other => panic!("unexpected send response: {other:?}"),
+    };
+
+    wait_for_state(&mut fixture.agent, &msg_id, "submitted").await;
+
+    let calls = fixture.stub.calls();
+    let tagged_calls: Vec<_> = calls
+        .iter()
+        .filter_map(|call| match call {
+            Call::SendTagged {
+                channel,
+                user_ids,
+                text,
+            } => Some((channel.as_str(), user_ids.clone(), text.as_str())),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        tagged_calls,
+        vec![
+            (
+                fixture.channel.as_str(),
+                vec!["UOWNER123".into(), "UBOT67890".into(), "UBOT12345".into()],
+                part1.as_str(),
+            ),
+            (
+                fixture.channel.as_str(),
+                vec!["UOWNER123".into(), "UBOT67890".into(), "UBOT12345".into()],
+                part2.as_str(),
+            ),
+        ],
+        "calls: {calls:?}"
+    );
+    assert!(
+        calls.iter().all(|call| !matches!(call, Call::Send { .. })),
+        "unexpected untagged Send for away owner message: {calls:?}"
     );
 
     fixture.stop().await;

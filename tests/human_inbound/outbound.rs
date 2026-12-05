@@ -92,6 +92,8 @@ async fn enabled_agent_can_send_to_human_and_gateway_reports_outcome() {
                 to: "human:owner".into(),
                 subject: "Need help".into(),
                 body: "Please check the latest result.".into(),
+                owner_away: true,
+                sender_receives: false,
             }),
         }
     );

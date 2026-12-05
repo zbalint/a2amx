@@ -399,9 +399,9 @@ The resolved a2amx root is `<root>` (`--home`, then `A2AMX_HOME`, then `$HOME/.a
 
 The `config` module owns `config/daemon.toml`: it resolves each daemon key as flag or environment, then file,
 then the Rust default, and the daemon command (`src/commands/daemon.rs`) hands the result to `DaemonConfig`. `a2amx config show`
-prints the same resolution with each value's source. It also owns `config/gateway.toml` and `Provider`: nine public keys
-(`provider`, `workspace_id` with legacy `guild_id`, the control category and channel, `max_members` and four intervals as duration strings, with an `ms`
-unit) and two test-only endpoint keys; the gateway commands `gateway token` and `gateway up` write the commented
+prints the same resolution with each value's source. It also owns `config/gateway.toml` and `Provider`: twelve public keys
+(`provider`, `workspace_id` with legacy `guild_id`, the control category and channel, `max_members`, four intervals as duration strings with an `ms`
+unit, `away_tag`, `away_tag_bots`, and `allowed_bots`) and two test-only endpoint keys; the gateway commands `gateway token` and `gateway up` write the commented
 template once, and `relay_files::load` reads the file through its strict owner-only reader and fails when
 `workspace_id` is not set (it also reads `pairing.json`, accepting legacy `guild_id` and writing `workspace_id`). It also owns `config/client.toml`: two keys (`prefix`, `viewer_after`) read by every
 command except the harness adapters, and the daemon writes its commented template once at start; a flag or
@@ -508,8 +508,9 @@ machine; there is no central-versus-host split yet.
   channel mapping, message splitting) through the `chat` seam (`ChatProvider` / `ChatWatch`),
   implemented by the `discord` and `slack` clients (the Slack watch owns the `<@ID>` mention
   filter and `allowed_bots` matching, and `send_tagged` writes `<@user_id>` prefixes only from
-  allowlist IDs), resolves outbound `bot:<name>` replies through `allowed_bots` to tag every
-  split piece (or drops unknown bot names with `sent = false`), with config under `<root>/config/gateway.toml`,
+  allowlist/paired IDs), resolves outbound `bot:<name>` replies through `allowed_bots` and away-tag
+  messages (`away_tag` / `away_tag_bots`, owner-away at fetch time, bot tags gated on `both` mode)
+  to tag every split piece (or drops unknown bot names with `sent = false`), with config under `<root>/config/gateway.toml`,
   tokens under `<root>/config/secrets/` (`discord.token` for Discord; `slack-bot.token` and
   `slack-app.token` for Slack), and pairing under
   `<root>/state/gateway/` (`relay_files`). The `discord` and `slack` REST clients share the

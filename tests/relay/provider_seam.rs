@@ -22,7 +22,7 @@ pub(super) enum Call {
     },
     SendTagged {
         channel: String,
-        user_id: String,
+        user_ids: Vec<String>,
         text: String,
     },
 }
@@ -122,14 +122,19 @@ impl ChatProvider for StubProvider {
         Ok(())
     }
 
-    async fn send_tagged(&self, channel: &str, user_id: &str, text: &str) -> anyhow::Result<()> {
+    async fn send_tagged(
+        &self,
+        channel: &str,
+        user_ids: &[String],
+        text: &str,
+    ) -> anyhow::Result<()> {
         let attempt = self.send_count.fetch_add(1, Ordering::SeqCst) + 1;
         if self.fail_send_on == Some(attempt) {
             return Err(anyhow::anyhow!("stub send failure on call {attempt}"));
         }
         self.calls.lock().unwrap().push(Call::SendTagged {
             channel: channel.to_owned(),
-            user_id: user_id.to_owned(),
+            user_ids: user_ids.to_vec(),
             text: text.to_owned(),
         });
         Ok(())
@@ -595,9 +600,9 @@ async fn bot_event_while_daemon_broken_posts_one_tagged_unreachable_line_and_hum
                 call,
                 Call::SendTagged {
                     channel: c,
-                    user_id,
+                    user_ids,
                     text,
-                } if c == &channel && user_id == "UASSIST99" && text == a2amx::gateway::UNREACHABLE_LINE
+                } if c == &channel && *user_ids == ["UASSIST99"] && text == a2amx::gateway::UNREACHABLE_LINE
             )
         });
         let has_human = calls.iter().any(|call| {
@@ -721,7 +726,7 @@ async fn over_limit_bot_burst_posts_one_tagged_refusal_line() {
         tagged,
         vec![Call::SendTagged {
             channel,
-            user_id: "UASSIST99".into(),
+            user_ids: vec!["UASSIST99".into()],
             text: "not delivered: bot message limit reached, wait before sending more".into(),
         }]
     );

@@ -67,3 +67,18 @@ Tagging inbound refusal lines; Discord; a bot-reply tag change; per-channel or p
 ## 6. Post-implementation checks
 
 Live test (owner): set `away_tag = true` and `away_tag_bots = ["majel"]`, detach, have an agent message `human:owner`, and read the channel post and Majel's reaction. Mutants for the tester: tag when present; tag a bot-bound message; drop the owner tag; reverse the order; tag only the first piece; read presence at accept time instead of fetch time.
+
+## Review record
+
+Models: architect Claude Sonnet 5.5; consultant, harness claude (its model is not stated in its reports; consulted for specs 3j3 to 3j5 together); senior developer, planning, working and advisor Gemini 4 Hydrogen (Medium); tester, planning, working and advisor opencode-go/deepseek-v4.1-flash (OMP advisor automatic). BLOCKED/amend cycles: 0.
+
+| Found at | By (model) | Problem | Resolution |
+| --- | --- | --- | --- |
+| draft review | consultant | a bot tag handed an agent's text to a bot acting with the owner's authority for a send-only session | bot tags only when the sender's remote mode is `Both` (`sender_receives` on the wire), engineering |
+| draft review | consultant | the template example must load on Discord (`tests/config.rs` un-comments it); the wire literals in tests break | template example is `false`/`[]`; scope lists the test files, engineering |
+| implementation | architect | `next_eligible_human` returned a four-element tuple | replaced by the `HumanBound` struct (engineering; architect read) |
+| tester pass | tester | survivor M25: the Slack invalid-ID tests asserted only `is_err()`, so `Transport("user_id")` passed | both tests assert `Invalid("user_id")`; shown red on the mutant |
+| tester pass | tester | fetch-time versus accept-time presence unpinned (no cross-case test) | `human_outbound_next_reads_owner_away_at_fetch_time_after_detach`, shown red on an accept-time mutant |
+| architect review | architect | process deviation: `git checkout -- src/gateway.rs` after a spot mutant wiped the developer's uncommitted changes | developer re-applied them identically; diff re-read and checks rerun (architect miss: restore by checksum, never by checkout) |
+
+All changes are `engineering`; none was made to satisfy CodeScene. The red phase the developer reports is weak (a compile failure on the missing field); the tester's mutation kills stand in for it. Equivalent or unobservable: `resolve_outbound_tags` returns `None` for an unreachable store state, and the relay's silent drop of an unknown away name is unreachable because config rejects it first. Not live-tested: the Slack post and whether a daemon-written tag wakes the bot (owner live test, section 6).

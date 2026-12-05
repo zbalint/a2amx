@@ -48,13 +48,27 @@ pub async fn run<P: ChatProvider>(loaded: Loaded, chat: P, mut io: Io) -> anyhow
         .allowed_bots
         .iter()
         .map(|bot| (bot.name.clone(), bot.user_id.clone()));
+    let away_tag_bots: Vec<String> = loaded
+        .config
+        .away_tag_bots
+        .iter()
+        .filter_map(|name| {
+            loaded
+                .config
+                .allowed_bots
+                .iter()
+                .find(|bot| bot.name == *name)
+                .map(|bot| bot.user_id.clone())
+        })
+        .collect();
     let mut relay = Relay {
         layout: loaded.layout.clone(),
         paired_author: paired_author.clone(),
         daemon,
         chat,
         gateway: Gateway::new(state_path, paired_author, control.id)?
-            .with_allowed_bots(allowed_bots),
+            .with_allowed_bots(allowed_bots)
+            .with_away_tags(loaded.config.away_tag, away_tag_bots),
         config: loaded.config,
         category_ids: HashMap::new(),
         channel_ids: HashMap::new(),
@@ -285,7 +299,7 @@ impl<P: ChatProvider> Relay<P> {
     async fn post_tagged(&self, channel: &str, tagged: &Tagged) {
         if let Err(error) = self
             .chat
-            .send_tagged(channel, &tagged.user_id, &tagged.text)
+            .send_tagged(channel, std::slice::from_ref(&tagged.user_id), &tagged.text)
             .await
         {
             tracing::warn!(%error, provider = self.chat.name(), "chat tagged reply failed");
@@ -343,7 +357,7 @@ impl<P: ChatProvider> Relay<P> {
                 Next::Idle => return Ok(()),
                 Next::Send(outbound) => {
                     let sent = self
-                        .send_pieces(&outbound.channel, outbound.tag.as_deref(), &outbound.pieces)
+                        .send_pieces(&outbound.channel, &outbound.tags, &outbound.pieces)
                         .await;
                     self.gateway
                         .outbound_done(&mut self.daemon, &outbound.id, sent)
@@ -367,11 +381,12 @@ impl<P: ChatProvider> Relay<P> {
         }
     }
 
-    async fn send_pieces(&self, channel: &str, tag: Option<&str>, pieces: &[String]) -> bool {
+    async fn send_pieces(&self, channel: &str, tags: &[String], pieces: &[String]) -> bool {
         for piece in pieces {
-            let result = match tag {
-                Some(user_id) => self.chat.send_tagged(channel, user_id, piece).await,
-                None => self.chat.send(channel, piece).await,
+            let result = if tags.is_empty() {
+                self.chat.send(channel, piece).await
+            } else {
+                self.chat.send_tagged(channel, tags, piece).await
             };
             if let Err(error) = result {
                 tracing::warn!(%error, provider = self.chat.name(), "chat outbound post failed");
