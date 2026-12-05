@@ -65,3 +65,7 @@ Holding the message until the owner leaves; changing the away notice; changing `
 ## 6. Post-implementation checks
 
 Mutants for the tester: drop the `Some` assignment; swap Attached and Grace texts; set the field on the failure path; set it on `agent_accepted`; compute presence before the rate limit and assert the order is unobservable. What the spec does not say: the warning is a string, not a code, and an agent should treat it as advisory.
+
+## Amendment 1 (developer BLOCKED on scope, 2026-12-05)
+
+The scope entry `src/daemon/admission.rs (send_to_human, owner_present_message)` names the whole file as editable; the parenthesis lists the main functions, not a limit. Section 3.3 also edits `agent_accepted` (the `Accepted` constructor at line 122) and `remote_inbound` (line 282) to set `owner_present: None`, and any other exhaustive `Response::Accepted { .. }` constructor or pattern in `src/` that stops compiling. Edits to other functions in that file are not allowed. No acceptance criterion changes.
