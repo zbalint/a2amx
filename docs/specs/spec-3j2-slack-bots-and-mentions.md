@@ -52,7 +52,7 @@ The inbound queued-message recheck is pinned for humans by `tests/human_inbound/
 
 ## 3. The mention rule (in the Slack watch)
 
-Slack syntax (`<@ID>`, `<@ID|label>`) belongs to the Slack module, and the watch already holds the bot's own user ID (`own_user_id` in `decode_envelope`), so the rule lives there and the chat-independent `Gateway` stays unchanged (`Gateway::new` has 17 callers in tests; its signature does not change). `decode_envelope` drops a message whose unescaped text contains a `<@ID>` or `<@ID|label>` token with an ID other than `own_user_id` and contains no token for `own_user_id`. A new pure function `mentions_only_others(text, own_user_id) -> bool` in `src/slack/watch.rs` does the check. A dropped message gets no reply line and is not recorded.
+Slack syntax (`<@ID>`, `<@ID|label>`) belongs to the Slack module, and the watch already holds the bot's own user ID (`own_user_id` in `decode_envelope`), so the rule lives there and the chat-independent `Gateway` stays unchanged (`Gateway::new` has 17 callers in tests; its signature does not change). `decode_envelope` drops a message whose raw Slack text (before `unescape`; Amendment 1) contains a `<@ID>` or `<@ID|label>` token with an ID other than `own_user_id` and contains no token for `own_user_id`. A new pure function `mentions_only_others(text, own_user_id) -> bool` in `src/slack/watch.rs` does the check. A dropped message gets no reply line and is not recorded.
 
 Instance walk: `<@UASSIST> hey` (someone else only) is dropped; `<@UBOT> <@UASSIST> hey` (both) is delivered; `hey <@UBOT>` is delivered; `no mention` is delivered; `<!channel> hi` and `<#C123|chan>` are not user mentions and are delivered; `<@UBOT|label> x` is delivered.
 
@@ -82,7 +82,7 @@ Rules, all checked at load: only under `provider = "slack"` (an `allowed_bots` t
 pub struct Tagged { pub user_id: String, pub text: String }
 impl Gateway {
     pub async fn inbound_bot(&mut self, daemon: &mut Client, event: Event) -> anyhow::Result<Option<Tagged>>;
-    pub fn bot_notice(&mut self, event: &Event, text: &str) -> Option<Tagged>;
+    pub fn bot_notice(&mut self, event: &Event, text: &str, now: Instant) -> Option<Tagged>; // Amendment 1: the time is a parameter
     pub fn with_notice_interval(self, interval: Duration) -> Self; // default 10 minutes; tests shorten it
 }
 ```
@@ -164,3 +164,20 @@ Documentation (judged by the architect at review): `docs/remote-messaging.md` re
 1. **Lease replacement while queued** stays the open gap in backlog G21, identical for humans and bots; this spec keeps bots exactly as strict as the human path (owner, 2026-12-05).
 2. **Real bot event capture** is done (section 2) and replaced the two-ID config with one `user_id`.
 3. **The notice interval** (10 minutes, fixed in code) is the architect's design choice against a refusal-tag loop (section 8); the owner was asked to confirm and may amend it.
+
+## Amendment 1 (architect, after the developer REPORT m_11271 and the tester REPORT m_11276)
+
+Found at architect review of the uncommitted diff and at the tester pass. Sections 0 to 13 stand except where this amendment changes them. Scope grows by exactly `docs/verification-debt.md` (one row, below).
+
+1. **The mention rule reads the raw Slack text (changes section 3).** Slack sends a `<` typed by a user as `&lt;`, and a real mention as `<@U…>`. Section 3 said "unescaped text"; after `unescape` a typed literal `<@Foo>` is indistinguishable from a mention and the message would be dropped wrongly. `mentions_only_others` runs on the raw `text` of the event, before `unescape`; the delivered text stays the unescaped text. Test (`tests/slack/bots.rs`): a human event whose raw text is `&lt;@UASSIST&gt; hello` is delivered with the text `<@UASSIST> hello`; a bot event whose raw text is `<@UASSIST> hello` (a mention of someone else only) is dropped (this also closes tester S6).
+2. **`bot_notice` takes the time (changes section 6).** `Gateway::bot_notice(&mut self, event: &Event, text: &str, now: Instant) -> Option<Tagged>`; `inbound_bot` and the relay pass `Instant::now()`. This makes the limiter a pure function of its inputs and lets a test pin the 10-minute default without waiting. `with_notice_interval` stays for the existing tests. Test (`tests/gateway_bots.rs`): with the default interval, a second line at `t0 + 599 s` is suppressed and one at `t0 + 601 s` is posted (closes S2).
+3. **Added tests** (all through the public seams named in section 0, no new production code beyond items 1 and 2):
+   - S1 the `allowed_bots` wiring in `run_gateway` (`src/commands/gateway.rs:138`): a test that fails when the line is removed. First look for an existing harness that starts `run_gateway`'s Slack path against a fake Slack (`tests/gateway_up.rs`, `tests/gateway_background.rs`, `tests/relay`); if there is none, report that to the architect with the evidence instead of inventing a seam, and do not add a single-use helper only to be tested.
+   - S4 hour-window isolation per bot: the hour window refuses bot A at its limit while bot B, with the same hour limit, is still accepted (`tests/human_inbound/bot_inbound.rs`).
+   - S5 a non-rate refusal for a bot (an unknown recipient, and a recipient without a lease) posts the existing refusal text, not the rate text, and the unexpected-response fallback "the message could not be delivered" is posted for a bot (`tests/gateway_bots.rs`).
+   - S7 the budget is shared across sessions: two sessions, `bot_inbound_per_minute = 1`, one message to each from one bot, the second is refused (`tests/human_inbound/bot_inbound.rs`).
+   - S8 exactly 16 `[[allowed_bots]]` entries load, 17 are refused (`tests/config.rs`).
+4. **Claims corrections.** `tests/broker/storage_and_retention.rs` has no full `Limits { .. }` literal (both use `..Limits::default()`); section 0 and the section 2 row name only the three literals in `tests/broker/limits_and_lifecycle.rs`. No production code is affected.
+5. **Verification debt** (the only addition to scope): `docs/verification-debt.md` gets one row for the two bot window durations in `bot_inbound` (`src/daemon/admission.rs`): changing 60 s to 3600 s, or the reverse, survives because the daemon's rate windows read the system clock; class no seam; closed by an injectable clock in `insert_message_rate_limited`; source spec 3j2, mutants 28 and 29. Two further survivors are equivalent or unobservable and need no row: removing the control-channel early return in `inbound_bot` (equivalent: `bind_channel` refuses the control channel and `bot_notice` also returns `None` there) and ordering that check before `record_id` (unobservable except in the persisted seen map).
+
+Acceptance of this amendment: the section 11 commands pass on the final tree; the new and changed tests above exist, each new test fails when its production line is mutated or removed (the developer names the mutant for each); `git status --short` lists only section 0 files plus `docs/verification-debt.md`.
