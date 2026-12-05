@@ -1,0 +1,334 @@
+use std::fmt;
+use std::sync::Arc;
+use std::time::Duration;
+
+use serde_json::Value;
+
+use crate::chat_http::{self, Call, Failure};
+
+const MAX_LIST_PAGES: usize = 50;
+
+#[derive(Clone)]
+pub struct SlackConfig {
+    pub bot_token: String,
+    pub workspace_id: String,
+    pub api_base: String,
+    pub request_timeout: Duration,
+    pub max_retry_wait: Duration,
+}
+
+impl SlackConfig {
+    pub fn new(bot_token: String, workspace_id: String) -> Self {
+        Self {
+            bot_token,
+            workspace_id,
+            api_base: "https://slack.com/api".into(),
+            request_timeout: Duration::from_secs(30),
+            max_retry_wait: Duration::from_secs(30),
+        }
+    }
+}
+
+impl fmt::Debug for SlackConfig {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SlackConfig")
+            .field("bot_token", &"<redacted>")
+            .field("workspace_id", &self.workspace_id)
+            .field("api_base", &self.api_base)
+            .field("request_timeout", &self.request_timeout)
+            .field("max_retry_wait", &self.max_retry_wait)
+            .finish()
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ChannelProblem {
+    Archived,
+    NotMember,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SlackError {
+    Status(u16),
+    Transport(&'static str),
+    Api(String),
+    Invalid(&'static str),
+    Channel(ChannelProblem),
+}
+
+impl fmt::Display for SlackError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Status(code) => write!(f, "Slack HTTP status {code}"),
+            Self::Transport(kind) => write!(f, "Slack transport failure ({kind})"),
+            Self::Api(code) => write!(f, "Slack API error ({code})"),
+            Self::Invalid(what) => write!(f, "invalid Slack input ({what})"),
+            Self::Channel(ChannelProblem::Archived) => f.write_str("Slack channel is archived"),
+            Self::Channel(ChannelProblem::NotMember) => {
+                f.write_str("Slack bot is not a member of the channel")
+            }
+        }
+    }
+}
+
+impl std::error::Error for SlackError {}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Identity {
+    pub team_id: String,
+    pub user_id: String,
+}
+
+#[derive(Clone)]
+pub struct Slack {
+    config: Arc<SlackConfig>,
+    agent: ureq::Agent,
+}
+
+impl Slack {
+    pub fn new(config: SlackConfig) -> Self {
+        let agent = chat_http::agent(config.request_timeout);
+        Self {
+            config: Arc::new(config),
+            agent,
+        }
+    }
+
+    pub async fn auth_test(&self) -> Result<Identity, SlackError> {
+        let this = self.clone();
+        tokio::task::spawn_blocking(move || this.auth_test_blocking())
+            .await
+            .map_err(|_| SlackError::Transport("task"))?
+    }
+
+    pub async fn ensure_channel(&self, name: &str) -> Result<String, SlackError> {
+        if !valid_channel_name(name) {
+            return Err(SlackError::Invalid("channel"));
+        }
+        let this = self.clone();
+        let name = name.to_owned();
+        tokio::task::spawn_blocking(move || this.ensure_channel_blocking(&name))
+            .await
+            .map_err(|_| SlackError::Transport("task"))?
+    }
+
+    pub async fn send(&self, channel_id: &str, text: &str) -> Result<(), SlackError> {
+        if !valid_channel_id(channel_id) {
+            return Err(SlackError::Invalid("channel"));
+        }
+        if text.is_empty() || text.chars().count() > crate::gateway::MAX_CHAT_CHARS {
+            return Err(SlackError::Invalid("text"));
+        }
+        let this = self.clone();
+        let channel_id = channel_id.to_owned();
+        let text = text.to_owned();
+        tokio::task::spawn_blocking(move || this.send_blocking(&channel_id, &text))
+            .await
+            .map_err(|_| SlackError::Transport("task"))?
+    }
+
+    fn auth_test_blocking(&self) -> Result<Identity, SlackError> {
+        let value = self.call("auth.test", &[])?;
+        let team_id = value
+            .get("team_id")
+            .and_then(Value::as_str)
+            .filter(|id| valid_id(id))
+            .ok_or(SlackError::Invalid("response"))?;
+        let user_id = value
+            .get("user_id")
+            .and_then(Value::as_str)
+            .filter(|id| valid_id(id))
+            .ok_or(SlackError::Invalid("response"))?;
+        Ok(Identity {
+            team_id: team_id.to_owned(),
+            user_id: user_id.to_owned(),
+        })
+    }
+
+    fn ensure_channel_blocking(&self, name: &str) -> Result<String, SlackError> {
+        if let Some(id) = self.find_channel_blocking(name)? {
+            return Ok(id);
+        }
+        match self.create_channel_blocking(name) {
+            Ok(id) => Ok(id),
+            Err(SlackError::Api(code)) if code == "name_taken" => {
+                if let Some(id) = self.find_channel_blocking(name)? {
+                    return Ok(id);
+                }
+                self.create_channel_blocking(name)
+            }
+            Err(error) => Err(error),
+        }
+    }
+
+    fn find_channel_blocking(&self, name: &str) -> Result<Option<String>, SlackError> {
+        let mut cursor: Option<String> = None;
+        for _ in 0..MAX_LIST_PAGES {
+            let mut form = vec![
+                ("types", "public_channel"),
+                ("exclude_archived", "false"),
+                ("limit", "200"),
+            ];
+            if let Some(ref next) = cursor {
+                form.push(("cursor", next.as_str()));
+            }
+            let value = self.call("conversations.list", &form)?;
+            let channels = value
+                .get("channels")
+                .and_then(Value::as_array)
+                .ok_or(SlackError::Invalid("response"))?;
+            for entry in channels {
+                if let Some(id) = check_channel_entry(entry, name)? {
+                    return Ok(Some(id));
+                }
+            }
+            let next_cursor = value
+                .get("response_metadata")
+                .and_then(|meta| meta.get("next_cursor"))
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            if next_cursor.is_empty() {
+                return Ok(None);
+            }
+            cursor = Some(next_cursor.to_owned());
+        }
+        Err(SlackError::Invalid("response"))
+    }
+
+    fn create_channel_blocking(&self, name: &str) -> Result<String, SlackError> {
+        let value = self.call(
+            "conversations.create",
+            &[("name", name), ("is_private", "false")],
+        )?;
+        value
+            .get("channel")
+            .and_then(|channel| channel.get("id"))
+            .and_then(Value::as_str)
+            .filter(|id| valid_channel_id(id))
+            .map(str::to_owned)
+            .ok_or(SlackError::Invalid("response"))
+    }
+
+    fn send_blocking(&self, channel_id: &str, text: &str) -> Result<(), SlackError> {
+        let escaped = escape_text(text);
+        let _ = self.call(
+            "chat.postMessage",
+            &[
+                ("channel", channel_id),
+                ("text", &escaped),
+                ("mrkdwn", "false"),
+                ("parse", "none"),
+                ("link_names", "false"),
+                ("unfurl_links", "false"),
+                ("unfurl_media", "false"),
+            ],
+        )?;
+        Ok(())
+    }
+
+    fn call(&self, method: &str, form: &[(&str, &str)]) -> Result<Value, SlackError> {
+        let url = format!("{}/{method}", self.config.api_base.trim_end_matches('/'));
+        let authorization = format!("Bearer {}", self.config.bot_token);
+        let user_agent = concat!("a2amx/", env!("CARGO_PKG_VERSION"));
+        let headers = [
+            ("Authorization", authorization.as_str()),
+            ("User-Agent", user_agent),
+        ];
+        let response = chat_http::request(
+            &self.agent,
+            &url,
+            &headers,
+            &Call::PostForm(form),
+            self.config.max_retry_wait,
+            |_| None,
+        )
+        .map_err(|failure| match failure {
+            Failure::Status(code) => SlackError::Status(code),
+            Failure::Transport(kind) => SlackError::Transport(kind),
+        })?;
+        let value: Value = serde_json::from_str(&response.body)
+            .map_err(|_| SlackError::Transport("response json"))?;
+        if !value.is_object() {
+            return Err(SlackError::Transport("response json"));
+        }
+        if value.get("ok").and_then(Value::as_bool) != Some(true) {
+            let code = value
+                .get("error")
+                .and_then(Value::as_str)
+                .map(sanitize_api_code)
+                .unwrap_or_else(|| "unknown".into());
+            return Err(SlackError::Api(code));
+        }
+        Ok(value)
+    }
+}
+
+pub fn valid_id(id: &str) -> bool {
+    valid_prefixed_id(id, b"TUW")
+}
+
+pub fn valid_channel_id(id: &str) -> bool {
+    valid_prefixed_id(id, b"C")
+}
+
+fn check_channel_entry(entry: &Value, name: &str) -> Result<Option<String>, SlackError> {
+    if entry.get("name").and_then(Value::as_str) != Some(name) {
+        return Ok(None);
+    }
+    let id = entry
+        .get("id")
+        .and_then(Value::as_str)
+        .filter(|id| valid_channel_id(id))
+        .ok_or(SlackError::Invalid("response"))?;
+    if entry.get("is_archived").and_then(Value::as_bool) == Some(true) {
+        return Err(SlackError::Channel(ChannelProblem::Archived));
+    }
+    if entry.get("is_member").and_then(Value::as_bool) != Some(true) {
+        return Err(SlackError::Channel(ChannelProblem::NotMember));
+    }
+    Ok(Some(id.to_owned()))
+}
+
+fn valid_prefixed_id(id: &str, prefixes: &[u8]) -> bool {
+    let bytes = id.as_bytes();
+    (9..=20).contains(&bytes.len())
+        && prefixes.contains(&bytes[0])
+        && bytes[1..]
+            .iter()
+            .all(|byte| byte.is_ascii_uppercase() || byte.is_ascii_digit())
+}
+
+fn valid_channel_name(name: &str) -> bool {
+    let bytes = name.as_bytes();
+    (1..=80).contains(&bytes.len())
+        && bytes
+            .iter()
+            .all(|byte| matches!(byte, b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_'))
+}
+
+fn sanitize_api_code(raw: &str) -> String {
+    let bytes = raw.as_bytes();
+    if (1..=64).contains(&bytes.len())
+        && bytes
+            .iter()
+            .all(|byte| matches!(byte, b'a'..=b'z' | b'0'..=b'9' | b'_'))
+    {
+        raw.to_owned()
+    } else {
+        "unknown".into()
+    }
+}
+
+// Escape &, <, > in one pass so agent output cannot trigger Slack @channel/@here/user pings.
+fn escape_text(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for ch in text.chars() {
+        match ch {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            other => out.push(other),
+        }
+    }
+    out
+}

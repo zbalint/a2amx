@@ -198,7 +198,9 @@ specs showing it found nothing.
 | `channel` | The `a2amx mcp --channel` process that relays daemon deliveries to Claude Code as channel events |
 | `delivery` | Ordered delivery attempts and the PTY, native, and Codex delivery channels |
 | `chat` | The `ChatProvider` and `ChatWatch` traits that decouple `relay` from a specific chat backend; no policy |
-| `discord` | The Discord side of the gateway: REST calls (channels, messages), the gateway websocket connection and its reconnect rules (`discord/watch.rs`, behind `Watch`), and the `ChatProvider` / `ChatWatch` impls; names no a2amx policy |
+| `chat_http` | Blocking HTTP transport shared by the chat clients: agent, size limit, 429 retry, error kinds; no provider names |
+| `discord` | The Discord side of the gateway: REST calls (channels, messages) using `chat_http`, the gateway websocket connection and its reconnect rules (`discord/watch.rs`, behind `Watch`), and the `ChatProvider` / `ChatWatch` impls; names no a2amx policy |
+| `slack` | The Slack REST client: channel lookup and creation, posting, `auth.test`, id rules; not yet wired into the gateway |
 | `gateway` | The chat-independent core of the remote messaging gateway: author check, channel mapping, dedup file, fixed reply lines, message splitting |
 | `relay` | The `a2amx gateway run` loop: pairing, channel sync from the daemon, relay of inbound and outbound messages, member-count pause, reconnect to the daemon; uses `gateway` and `chat` (`ChatProvider` / `ChatWatch`) |
 | `relay_files` | The gateway's secure files (`config/gateway.toml`, `config/secrets/discord.token`, `state/gateway/pairing.json`): the strict owner-only read, the token and pairing writes, atomic writes; it creates no directory |

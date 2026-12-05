@@ -276,3 +276,42 @@ async fn rest_timeout_and_response_limit_are_errors() {
         Err(DiscordError::Transport("response too large"))
     );
 }
+
+#[tokio::test]
+async fn rest_429_prefers_the_body_value_over_the_retry_after_header() {
+    let fake = http_fake(vec![
+        HttpReply {
+            status: 429,
+            body: json!({"retry_after": 0.05}).to_string(),
+            headers: vec![("Retry-After".into(), "10".into())],
+            silent: false,
+        },
+        HttpReply::json(200, json!({"id": "1"})),
+    ]);
+    let mut config = DiscordConfig::new("token".into(), "123".into());
+    config.api_base = fake.base.clone();
+    config.max_retry_wait = Duration::from_secs(1);
+    let discord = Discord::new(config);
+    let started = Instant::now();
+    discord.send("1", "text").await.unwrap();
+    let elapsed = started.elapsed();
+    assert!(elapsed >= Duration::from_millis(40));
+    assert!(elapsed < Duration::from_secs(1));
+    assert_eq!(fake.requests.lock().unwrap().len(), 2);
+}
+
+#[tokio::test]
+async fn rest_redirect_is_a_status_error() {
+    let fake = http_fake(vec![HttpReply {
+        status: 302,
+        body: String::new(),
+        headers: vec![("Location".into(), "/other".into())],
+        silent: false,
+    }]);
+    let discord = discord_for_http(&fake);
+    assert_eq!(
+        discord.send("1", "text").await,
+        Err(DiscordError::Status(302))
+    );
+    assert_eq!(fake.requests.lock().unwrap().len(), 1);
+}

@@ -143,3 +143,24 @@ Run on the final tree; each judged by its command, or by the named reader.
 ## 10. Trust boundaries
 
 The Slack and Discord responses are untrusted network input. Bounds: 1 MiB per response (shared transport), at most 50 list pages, at most 3 retries and a 30-second cap per wait, 80-character names, 2,000-character texts. Paths: a hostile or buggy response cannot choose a file or a command (none is touched); an API error code is filtered before it reaches a log; a message text reaches Slack escaped so it cannot mention `@channel`, `@here` or a user, and formatting and link unfurling are off; the bot token is only in a header, never in a URL, a log line or an error text (`Debug` redacts it). The abuse-case tests are 2 and 14 (error code), 3 (non-JSON), 9 (page bound), 11 (escaping), 13 (retry bounds and redirects), 14 (size) and 16 (redaction); the client never joins or invites, so a hostile channel name cannot widen its access. For the wiring spec: a configurable `api_base` must not allow a non-HTTPS base that would send the bearer token in clear.
+
+## Review record
+
+Models: architect Claude Sonnet 5.5; consultant Claude (model not confirmed); developer (senior) Gemini via agy (planning, working and advisor Gemini 4 Hydrogen, Medium); tester opencode-go/deepseek-v4.1-flash. BLOCKED/amend cycles: 0.
+
+| Found at | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| draft review | consultant | the mutants "body-then-header 429 order" and "`max_redirects(0)` removed" had no killing test in the existing Discord suite, so the spec's "a 429 survivor blocks acceptance" was unpassable | two contract tests added to the spec (pass on HEAD), plus a Slack redirect test |
+| draft review | consultant | acceptance 9.3 used `git diff --stat`, which cannot list new files | `git status --porcelain` |
+| draft review | consultant | the form decoder for the tests was not declared (no dependency provides one); exact content type not pinned | a small decoder in `tests/slack/main.rs`; the exact value pinned |
+| draft review | consultant | mutants that survived the spec's own tests: length checked after escaping (all-`x` text), bytes vs characters, `_` in names, page bound 49, create-response id, `auth_test` id check, trailing slash, the 64-character code bound | named test cases and mutants added |
+| draft review | consultant | the wait policy was spread over three places (`clamp_wait`, `header_wait`, each caller) | one private function in `chat_http` with a body hint; no exported helpers |
+| draft review | consultant | the `request json` error kind was missing from the transport section; "in that order, one pass" was ambiguous; a real workspace id was in the spec text | listed; one character map; the id removed |
+| implementation | developer | mutant `u` (infinite `Retry-After`) survived | fix request 1: one test; killed |
+| tester pass | tester | the Slack `User-Agent` header and lower-case letters inside ids were not pinned | fix request 2: an assertion and a named test; both mutants killed |
+| tester pass | tester | section 7 named a module table in `docs/architecture.md` that does not exist (only `AGENTS.md` has one); a claim in the spec was false | the architecture doc got the sentence only; the spec text is left as written |
+| tester pass | tester | `check_channel_entry` checks the id before the archived and member flags | dismissed by the architect: only a hostile response reaches it and the spec does not order it |
+| architect review | architect | the spec's CodeScene bar (whole-tree count at most HEAD) could not hold for about 900 new lines (769 to 788 with the new files) | the new findings are listed below instead; the bar is an advisory number |
+
+Remaining findings, each judged by the architect: `chat_http::request` has 6 arguments (the shape the spec set; bundling them in a parameter object only to clear the finding is not wanted: `engineering` judgment, kept); `slack.rs::find_channel_blocking` Bumpy Road (two nested loops with early returns, readable; left, a later spec may extract the page read); `String Heavy Function Arguments` in `slack.rs` and `discord.rs` (the same class as the existing Discord finding); `tests/slack/rest.rs` Low Cohesion, Large Assertion Blocks and Code Duplication (scripted-reply tests of one client; candidate 10 in `docs/cs-false-positive-candidates.md`, owner approval pending). The `value < 0.0` half of the wait check is equivalent (`Duration::try_from_secs_f64` rejects negatives; confirmed by the tester). All changes are tagged `engineering`. Public interface: no change (the module is not wired).
+

@@ -501,7 +501,8 @@ machine; there is no central-versus-host split yet.
   channel mapping, message splitting) through the `chat` seam (`ChatProvider` / `ChatWatch`),
   implemented by the `discord` client, with config under `<root>/config/gateway.toml`, the
   Discord token under `<root>/config/secrets/discord.token`, and pairing under
-  `<root>/state/gateway/` (`relay_files`). It talks to the daemon only with `gateway.token`,
+  `<root>/state/gateway/` (`relay_files`). The `discord` and `slack` REST clients share the
+  blocking `chat_http` transport. It talks to the daemon only with `gateway.token`,
   replies to the paired account only, and pauses when the server has more members than
   `max_members`.
 - **Addresses.** A session is `<name>@<host>` (`a2amx new --name`, daemon

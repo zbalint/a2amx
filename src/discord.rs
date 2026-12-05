@@ -4,11 +4,10 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 
+use crate::chat_http::{self, Call, Failure};
+
 mod watch;
 pub use watch::Watch;
-
-const RESPONSE_LIMIT: u64 = 1024 * 1024;
-const MAX_RETRIES: u8 = 3;
 
 #[derive(Clone)]
 pub struct DiscordConfig {
@@ -107,13 +106,7 @@ pub struct Discord {
 
 impl Discord {
     pub fn new(config: DiscordConfig) -> Self {
-        let timeout = config.request_timeout;
-        let agent = ureq::Agent::config_builder()
-            .http_status_as_error(false)
-            .max_redirects(0)
-            .timeout_global(Some(timeout))
-            .build()
-            .into();
+        let agent = chat_http::agent(config.request_timeout);
         Self {
             config: Arc::new(config),
             agent,
@@ -180,17 +173,16 @@ impl Discord {
     fn ensure_category_blocking(&self, name: &str) -> Result<String, DiscordError> {
         self.validate_guild()?;
         let value = self.request(
-            "GET",
+            Call::Get,
             &format!("/guilds/{}/channels", self.config.guild_id),
-            None,
         )?;
         if let Some(id) = find_channel_id(&value, 4, name, None) {
             return Ok(id);
         }
+        let body = json!({"name": name, "type": 4});
         let value = self.request(
-            "POST",
+            Call::PostJson(&body),
             &format!("/guilds/{}/channels", self.config.guild_id),
-            Some(&json!({"name": name, "type": 4})),
         )?;
         response_id(&value)
     }
@@ -202,17 +194,16 @@ impl Discord {
     ) -> Result<String, DiscordError> {
         self.validate_guild()?;
         let value = self.request(
-            "GET",
+            Call::Get,
             &format!("/guilds/{}/channels", self.config.guild_id),
-            None,
         )?;
         if let Some(id) = find_channel_id(&value, 0, name, Some(parent_id)) {
             return Ok(id);
         }
+        let body = json!({"name": name, "type": 0, "parent_id": parent_id});
         let value = self.request(
-            "POST",
+            Call::PostJson(&body),
             &format!("/guilds/{}/channels", self.config.guild_id),
-            Some(&json!({"name": name, "type": 0, "parent_id": parent_id})),
         )?;
         response_id(&value)
     }
@@ -220,9 +211,8 @@ impl Discord {
     fn list_channels_blocking(&self) -> Result<Vec<ChannelInfo>, DiscordError> {
         self.validate_guild()?;
         let value = self.request(
-            "GET",
+            Call::Get,
             &format!("/guilds/{}/channels", self.config.guild_id),
-            None,
         )?;
         let Some(items) = value.as_array() else {
             return Err(DiscordError::Invalid("response"));
@@ -233,9 +223,8 @@ impl Discord {
     fn member_count_blocking(&self) -> Result<u64, DiscordError> {
         self.validate_guild()?;
         let value = self.request(
-            "GET",
+            Call::Get,
             &format!("/guilds/{}?with_counts=true", self.config.guild_id),
-            None,
         )?;
         value
             .get("approximate_member_count")
@@ -244,13 +233,13 @@ impl Discord {
     }
 
     fn send_blocking(&self, channel_id: &str, text: &str) -> Result<(), DiscordError> {
+        let body = json!({
+            "content": text,
+            "allowed_mentions": {"parse": []}
+        });
         let _ = self.request(
-            "POST",
+            Call::PostJson(&body),
             &format!("/channels/{channel_id}/messages"),
-            Some(&json!({
-                "content": text,
-                "allowed_mentions": {"parse": []}
-            })),
         )?;
         Ok(())
     }
@@ -261,133 +250,40 @@ impl Discord {
             .ok_or(DiscordError::Invalid("guild"))
     }
 
-    fn request(
-        &self,
-        method: &str,
-        path: &str,
-        body: Option<&Value>,
-    ) -> Result<Value, DiscordError> {
+    fn request(&self, call: Call<'_>, path: &str) -> Result<Value, DiscordError> {
         let url = format!("{}{}", self.config.api_base.trim_end_matches('/'), path);
-        let mut retries = 0_u8;
-        loop {
-            let response = self.call_once(method, &url, body)?;
-            if response.status == 429 {
-                if retries >= MAX_RETRIES {
-                    return Err(DiscordError::Status(429));
-                }
-                let wait = retry_wait(&response, self.config.max_retry_wait);
-                std::thread::sleep(wait);
-                retries = retries.saturating_add(1);
-                continue;
-            }
-            if !(200..300).contains(&response.status) {
-                return Err(DiscordError::Status(response.status));
-            }
-            if response.body.is_empty() {
-                return Ok(Value::Null);
-            }
-            return serde_json::from_str(&response.body)
-                .map_err(|_| DiscordError::Transport("response json"));
-        }
-    }
-
-    fn call_once(
-        &self,
-        method: &str,
-        url: &str,
-        body: Option<&Value>,
-    ) -> Result<HttpResponse, DiscordError> {
         let authorization = format!("Bot {}", self.config.token);
         let user_agent = format!(
             "DiscordBot (https://github.com/zbalint/a2amx, {})",
             env!("CARGO_PKG_VERSION")
         );
-        let result = match (method, body) {
-            ("GET", None) => self
-                .agent
-                .get(url)
-                .header("Authorization", authorization)
-                .header("User-Agent", user_agent)
-                .call(),
-            ("POST", Some(value)) => {
-                let encoded = serde_json::to_vec(value)
-                    .map_err(|_| DiscordError::Transport("request json"))?;
-                self.agent
-                    .post(url)
-                    .header("Authorization", authorization)
-                    .header("User-Agent", user_agent)
-                    .content_type("application/json")
-                    .send(encoded)
-            }
-            _ => return Err(DiscordError::Invalid("request")),
-        };
-        let mut response = result.map_err(map_ureq_error)?;
-        let status = response.status().as_u16();
-        let retry_after = response
-            .headers()
-            .get("Retry-After")
-            .and_then(|value| value.to_str().ok())
-            .map(str::to_owned);
-        let body = response
-            .body_mut()
-            .with_config()
-            .limit(RESPONSE_LIMIT)
-            .read_to_string()
-            .map_err(map_ureq_error)?;
-        Ok(HttpResponse {
-            status,
-            retry_after,
-            body,
-        })
+        let headers = [
+            ("Authorization", authorization.as_str()),
+            ("User-Agent", user_agent.as_str()),
+        ];
+        let response = chat_http::request(
+            &self.agent,
+            &url,
+            &headers,
+            &call,
+            self.config.max_retry_wait,
+            retry_after_body_hint,
+        )
+        .map_err(|failure| match failure {
+            Failure::Status(code) => DiscordError::Status(code),
+            Failure::Transport(kind) => DiscordError::Transport(kind),
+        })?;
+        if response.body.is_empty() {
+            return Ok(Value::Null);
+        }
+        serde_json::from_str(&response.body).map_err(|_| DiscordError::Transport("response json"))
     }
 }
 
-struct HttpResponse {
-    status: u16,
-    retry_after: Option<String>,
-    body: String,
-}
-
-fn map_ureq_error(error: ureq::Error) -> DiscordError {
-    use ureq::Error;
-    let kind = match error {
-        Error::Timeout(_) => "timeout",
-        Error::Io(_) => "io",
-        Error::HostNotFound => "host not found",
-        Error::Protocol(_) => "protocol",
-        Error::Tls(_) | Error::Rustls(_) => "tls",
-        Error::BadUri(_) => "uri",
-        Error::Http(_) => "http",
-        Error::ConnectionFailed => "connection",
-        Error::BodyExceedsLimit(_) => "response too large",
-        Error::LargeResponseHeader(_, _) => "response header",
-        _ => "request",
-    };
-    DiscordError::Transport(kind)
-}
-
-fn retry_wait(response: &HttpResponse, cap: Duration) -> Duration {
-    let parse = |value: f64| {
-        if !value.is_finite() || value < 0.0 {
-            return None;
-        }
-        if value >= cap.as_secs_f64() {
-            return Some(cap);
-        }
-        Duration::try_from_secs_f64(value).ok()
-    };
-    let from_body = serde_json::from_str::<Value>(&response.body)
+fn retry_after_body_hint(body: &str) -> Option<f64> {
+    serde_json::from_str::<Value>(body)
         .ok()
         .and_then(|value| value.get("retry_after").and_then(Value::as_f64))
-        .and_then(parse);
-    let from_header = response
-        .retry_after
-        .as_deref()
-        .and_then(|value| value.parse::<f64>().ok())
-        .and_then(parse);
-    from_body
-        .or(from_header)
-        .unwrap_or_else(|| Duration::from_secs(1).min(cap))
 }
 
 fn valid_channel_name(name: &str) -> bool {
