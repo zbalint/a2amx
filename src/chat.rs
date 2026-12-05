@@ -20,5 +20,11 @@ pub trait ChatProvider: Send + Sync + 'static {
         name: &str,
     ) -> impl Future<Output = anyhow::Result<String>> + Send;
     fn send(&self, channel: &str, text: &str) -> impl Future<Output = anyhow::Result<()>> + Send;
+    fn send_tagged(
+        &self,
+        channel: &str,
+        user_id: &str,
+        text: &str,
+    ) -> impl Future<Output = anyhow::Result<()>> + Send;
     fn watch(&self) -> Self::Watch;
 }

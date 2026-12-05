@@ -387,7 +387,7 @@ impl Runtime {
         let boot = self.boot.clone();
         let runtime = Arc::downgrade(self);
         let recheck: RecheckFn = Arc::new(move |message| {
-            if message.sender_session != messaging::HUMAN_SESSION {
+            if !messaging::is_remote_sender(&message.sender_session) {
                 return None;
             }
             let Some(runtime) = runtime.upgrade() else {

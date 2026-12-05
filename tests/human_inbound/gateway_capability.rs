@@ -148,6 +148,11 @@ async fn admin_and_session_tokens_cannot_speak_as_the_human() {
             id: "m_1".into(),
             sent: true,
         },
+        Request::BotInbound {
+            to: "agent@host-a".into(),
+            bot: "assistant".into(),
+            body: "message".into(),
+        },
     ] {
         assert_eq!(
             error_message(admin.request(request).await.unwrap()),
@@ -203,6 +208,11 @@ async fn admin_and_session_tokens_cannot_speak_as_the_human() {
         Request::HumanOutboundDone {
             id: "m_1".into(),
             sent: true,
+        },
+        Request::BotInbound {
+            to: format!("{session}@host-a"),
+            bot: "assistant".into(),
+            body: "message".into(),
         },
     ] {
         assert_eq!(
@@ -296,6 +306,26 @@ fn human_inbound_wire_shape_is_stable() {
         serde_json::json!({
             "type": "human_inbound",
             "to": "agent-review@host-a",
+            "body": "hello"
+        })
+    );
+    assert_eq!(serde_json::from_value::<Request>(json).unwrap(), request);
+}
+
+#[test]
+fn bot_inbound_wire_shape_is_stable() {
+    let request = Request::BotInbound {
+        to: "agent-review@host-a".into(),
+        bot: "assistant".into(),
+        body: "hello".into(),
+    };
+    let json = serde_json::to_value(&request).unwrap();
+    assert_eq!(
+        json,
+        serde_json::json!({
+            "type": "bot_inbound",
+            "to": "agent-review@host-a",
+            "bot": "assistant",
             "body": "hello"
         })
     );

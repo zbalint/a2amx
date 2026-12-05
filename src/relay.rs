@@ -9,7 +9,7 @@ use tokio::time::{self, MissedTickBehavior};
 use crate::chat::{ChatProvider, ChatWatch};
 use crate::client::Client;
 use crate::daemon::random_hex;
-use crate::gateway::{Event, Gateway, Next, UNREACHABLE_LINE};
+use crate::gateway::{Event, Gateway, Next, Tagged, UNREACHABLE_LINE};
 use crate::relay_files::{self, Loaded, Pairing};
 use crate::wire::GatewayAgent;
 
@@ -220,6 +220,36 @@ impl<P: ChatProvider> Relay<P> {
         if self.paused {
             return;
         }
+        if event.bot.is_some() {
+            if self.broken {
+                if let Some(tagged) =
+                    self.gateway
+                        .bot_notice(&event, UNREACHABLE_LINE, Instant::now())
+                {
+                    self.post_tagged(&event.channel, &tagged).await;
+                }
+                return;
+            }
+            match self
+                .gateway
+                .inbound_bot(&mut self.daemon, event.clone())
+                .await
+            {
+                Ok(Some(tagged)) => self.post_tagged(&event.channel, &tagged).await,
+                Ok(None) => {}
+                Err(error) => {
+                    self.mark_broken();
+                    if let Some(tagged) =
+                        self.gateway
+                            .bot_notice(&event, UNREACHABLE_LINE, Instant::now())
+                    {
+                        self.post_tagged(&event.channel, &tagged).await;
+                    }
+                    tracing::warn!(%error, "daemon bot inbound request failed");
+                }
+            }
+            return;
+        }
         if self.broken {
             if event.author == self.paired_author {
                 self.post_line(&event.channel, UNREACHABLE_LINE).await;
@@ -243,6 +273,16 @@ impl<P: ChatProvider> Relay<P> {
     async fn post_line(&self, channel: &str, line: &str) {
         if let Err(error) = self.chat.send(channel, line).await {
             tracing::warn!(%error, provider = self.chat.name(), "chat reply failed");
+        }
+    }
+
+    async fn post_tagged(&self, channel: &str, tagged: &Tagged) {
+        if let Err(error) = self
+            .chat
+            .send_tagged(channel, &tagged.user_id, &tagged.text)
+            .await
+        {
+            tracing::warn!(%error, provider = self.chat.name(), "chat tagged reply failed");
         }
     }
 

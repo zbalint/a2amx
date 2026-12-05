@@ -7,6 +7,7 @@ use tokio::sync::mpsc;
 use tokio_tungstenite::tungstenite::Message;
 
 use crate::chat_ws;
+use crate::config::AllowedBot;
 use crate::gateway::Event;
 
 use super::{Slack, SlackError, valid_channel_id, valid_id};
@@ -169,7 +170,8 @@ async fn run_pass(
             Ok(Err(outcome)) => return outcome,
             Err(_) => return Outcome::Transient,
         };
-    frame_loop(slack, sender, own_user_id, &mut socket).await
+    let allowed_bots = &slack.config.allowed_bots;
+    frame_loop(slack, sender, own_user_id, allowed_bots, &mut socket).await
 }
 
 async fn connect_and_hello(url: &str) -> Result<chat_ws::Socket, Outcome> {
@@ -198,6 +200,7 @@ async fn frame_loop(
     slack: &Slack,
     sender: &mpsc::Sender<Event>,
     own_user_id: &str,
+    allowed_bots: &[AllowedBot],
     socket: &mut chat_ws::Socket,
 ) -> Outcome {
     let ping_every = slack.config.ping_every.max(Duration::from_millis(1));
@@ -220,7 +223,9 @@ async fn frame_loop(
                 match message {
                     Some(Ok(frame)) => {
                         last_activity = tokio::time::Instant::now();
-                        if let Some(outcome) = handle_frame(sender, own_user_id, socket, frame).await {
+                        if let Some(outcome) =
+                            handle_frame(sender, own_user_id, allowed_bots, socket, frame).await
+                        {
                             return outcome;
                         }
                     }
@@ -234,6 +239,7 @@ async fn frame_loop(
 async fn handle_frame(
     sender: &mpsc::Sender<Event>,
     own_user_id: &str,
+    allowed_bots: &[AllowedBot],
     socket: &mut chat_ws::Socket,
     frame: Message,
 ) -> Option<Outcome> {
@@ -254,7 +260,7 @@ async fn handle_frame(
                 return Some(Outcome::Transient);
             }
             if let Some(envelope_id) = value.get("envelope_id").and_then(Value::as_str) {
-                if let Some(event) = decode_envelope(&value, own_user_id) {
+                if let Some(event) = decode_envelope(&value, own_user_id, allowed_bots) {
                     // shortcut: G19 — gateway dedup keeps only the last id per channel, so out-of-order redelivery after reconnect or queued events at stop can drop; upgrade if lossless redelivery is needed.
                     if sender.send(event).await.is_err() {
                         return Some(Outcome::Closed);
@@ -287,7 +293,7 @@ fn is_fatal_api_code(code: &str) -> bool {
     )
 }
 
-fn decode_envelope(value: &Value, own_user_id: &str) -> Option<Event> {
+fn decode_envelope(value: &Value, own_user_id: &str, allowed_bots: &[AllowedBot]) -> Option<Event> {
     if value.get("type").and_then(Value::as_str) != Some("events_api") {
         return None;
     }
@@ -295,7 +301,7 @@ fn decode_envelope(value: &Value, own_user_id: &str) -> Option<Event> {
     if event.get("type").and_then(Value::as_str) != Some("message") {
         return None;
     }
-    if event.contains_key("subtype") || event.contains_key("bot_id") {
+    if event.contains_key("subtype") {
         return None;
     }
     if let Some(channel_type) = event.get("channel_type")
@@ -310,9 +316,16 @@ fn decode_envelope(value: &Value, own_user_id: &str) -> Option<Event> {
         return None;
     }
     let user = event.get("user").and_then(Value::as_str)?;
+    // Own-user check runs first for every event so the gateway cannot answer itself even if listed.
     if !valid_id(user) || user == own_user_id {
         return None;
     }
+    let bot = if event.contains_key("bot_id") {
+        let entry = allowed_bots.iter().find(|bot| bot.user_id == user)?;
+        Some(entry.name.clone())
+    } else {
+        None
+    };
     let channel = event.get("channel").and_then(Value::as_str)?;
     if !valid_channel_id(channel) {
         return None;
@@ -322,12 +335,39 @@ fn decode_envelope(value: &Value, own_user_id: &str) -> Option<Event> {
         .and_then(Value::as_str)
         .filter(|text| !text.is_empty())?;
     let message_id = parse_ts(ts_raw)?;
+    if mentions_only_others(text, own_user_id) {
+        return None;
+    }
     Some(Event {
         channel: channel.to_owned(),
         message_id,
         author: user.to_owned(),
         text: unescape(text),
+        bot,
     })
+}
+
+pub(crate) fn mentions_only_others(text: &str, own_user_id: &str) -> bool {
+    let mut saw_own = false;
+    let mut saw_other = false;
+    let mut rest = text;
+    while let Some(start) = rest.find("<@") {
+        let after = &rest[start + 2..];
+        let Some(end) = after.find('>') else {
+            break;
+        };
+        let token = &after[..end];
+        let id = token.split('|').next().unwrap_or("");
+        if !id.is_empty() && !id.chars().any(char::is_whitespace) {
+            if id == own_user_id {
+                saw_own = true;
+            } else {
+                saw_other = true;
+            }
+        }
+        rest = &after[end + 1..];
+    }
+    saw_other && !saw_own
 }
 
 fn parse_ts(raw: &str) -> Option<u64> {

@@ -465,7 +465,7 @@ async fn deliver_head<C: Channel>(
     head: Message,
     recheck: &RecheckFn,
 ) -> anyhow::Result<()> {
-    if head.sender_session == crate::messaging::HUMAN_SESSION
+    if crate::messaging::is_remote_sender(&head.sender_session)
         && let Some(detail) = recheck(&head)
     {
         if let Some(attempt) = store.begin_attempt(head.seq).await? {

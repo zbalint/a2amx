@@ -28,6 +28,10 @@ never rewrites an existing file. Restart the daemon to apply changes.
 # human_inbound_per_minute = 20
 # human_outbound_per_minute: human outbound rate.
 # human_outbound_per_minute = 30
+# bot_inbound_per_minute: bot inbound rate per minute.
+# bot_inbound_per_minute = 6
+# bot_inbound_per_hour: bot inbound rate per hour.
+# bot_inbound_per_hour = 60
 # max_stored_messages: stored message cap.
 # max_stored_messages = 10000
 # retention: message retention.
@@ -49,6 +53,8 @@ never rewrites an existing file. Restart the daemon to apply changes.
 | `limits.rate_per_minute` | `20` | `1` through `u32::MAX` |
 | `limits.human_inbound_per_minute` | `20` | `1` through `u32::MAX` |
 | `limits.human_outbound_per_minute` | `30` | `1` through `u32::MAX` |
+| `limits.bot_inbound_per_minute` | `6` | `1` through `u32::MAX` |
+| `limits.bot_inbound_per_hour` | `60` | `1` through `u32::MAX` |
 | `limits.max_stored_messages` | `10000` | `1` through `u32::MAX` |
 | `limits.retention` | `7d` | `1s` through `3650d` |
 | `limits.lease` | `1d` | `1s` through `3650d` |
@@ -119,6 +125,10 @@ never rewrite it. Set `workspace_id`, then restart the gateway to apply changes.
 # member_check = "1m"
 # reconnect: Delay before reconnecting after a gateway failure.
 # reconnect = "5s"
+# allowed_bots: Slack bots allowed to message sessions. Any [[allowed_bots]] tables must come last in the file.
+# [[allowed_bots]]
+# name = "assistant"
+# user_id = "U0123456789"
 ```
 
 | Key | Default | Rule |
@@ -132,6 +142,7 @@ never rewrite it. Set `workspace_id`, then restart the gateway to apply changes.
 | `idle` | `1s` | `1ms` through `3650d` |
 | `member_check` | `1m` | `1ms` through `3650d` |
 | `reconnect` | `5s` | `1ms` through `3650d` |
+| `allowed_bots` | `[]` | Up to 16 `[[allowed_bots]]` tables (`provider = "slack"` only; must come last in `gateway.toml`), each with unique `name` (`[a-z0-9][a-z0-9-]{0,31}`) and unique Slack `user_id` (`U` or `W` id) |
 
 Durations are decimal digits followed by exactly one unit: `ms`, `s`, `m`, `h`, or `d`; `ms` is
 matched before `s`. Gateway keys accept any value from `1ms` through `3650d`. Gateway intervals

@@ -46,6 +46,19 @@ impl Provider {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AllowedBot {
+    pub name: String,
+    pub user_id: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FileAllowedBot {
+    name: String,
+    user_id: String,
+}
+
 #[derive(Debug, Deserialize, Default)]
 #[serde(deny_unknown_fields)]
 struct GatewayFile {
@@ -61,6 +74,7 @@ struct GatewayFile {
     reconnect: Option<String>,
     api_base: Option<String>,
     gateway_url: Option<String>,
+    allowed_bots: Option<Vec<FileAllowedBot>>,
 }
 
 #[derive(Debug, Clone)]
@@ -74,6 +88,7 @@ pub struct GatewaySettings {
     pub reconnect: Duration,
     pub api_base: String,
     pub gateway_url: String,
+    pub allowed_bots: Vec<AllowedBot>,
 }
 
 #[derive(Debug, Clone)]
@@ -122,6 +137,18 @@ fn gateway_display_member_check(loaded: &LoadedGateway) -> String {
 }
 fn gateway_display_reconnect(loaded: &LoadedGateway) -> String {
     format!("\"{}\"", format_duration(loaded.settings.reconnect))
+}
+fn gateway_display_allowed_bots(loaded: &LoadedGateway) -> String {
+    format!(
+        "[{}]",
+        loaded
+            .settings
+            .allowed_bots
+            .iter()
+            .map(|bot| format!("\"{}\"", bot.name))
+            .collect::<Vec<_>>()
+            .join(", ")
+    )
 }
 
 const GATEWAY_KEYS: &[GatewayKey] = &[
@@ -179,7 +206,99 @@ const GATEWAY_KEYS: &[GatewayKey] = &[
         example: "\"5s\"",
         display: gateway_display_reconnect,
     },
+    GatewayKey {
+        name: "allowed_bots",
+        description: "Slack bots allowed to message sessions ([[allowed_bots]] tables).",
+        example: "[]",
+        display: gateway_display_allowed_bots,
+    },
 ];
+
+const MAX_ALLOWED_BOTS: usize = 16;
+
+fn parse_allowed_bots(
+    path: &Path,
+    provider: Provider,
+    raw: Option<Vec<FileAllowedBot>>,
+) -> anyhow::Result<(Vec<AllowedBot>, Source)> {
+    let Some(entries) = raw else {
+        return Ok((Vec::new(), Source::Default));
+    };
+    if provider != Provider::Slack {
+        bail!(
+            "{}",
+            file_error(
+                path,
+                "allowed_bots",
+                format!(
+                    "only supported for provider \"slack\", not \"{}\"",
+                    provider.label()
+                )
+            )
+        );
+    }
+    if entries.len() > MAX_ALLOWED_BOTS {
+        bail!(
+            "{}",
+            file_error(
+                path,
+                "allowed_bots",
+                format!("at most {MAX_ALLOWED_BOTS} entries are allowed")
+            )
+        );
+    }
+    let mut bots = Vec::with_capacity(entries.len());
+    for entry in entries {
+        if !crate::messaging::valid_bot_name(&entry.name) {
+            bail!(
+                "{}",
+                file_error(
+                    path,
+                    "allowed_bots.name",
+                    "must match [a-z0-9][a-z0-9-]{0,31}"
+                )
+            );
+        }
+        if bots.iter().any(|bot: &AllowedBot| bot.name == entry.name) {
+            bail!(
+                "{}",
+                file_error(
+                    path,
+                    "allowed_bots.name",
+                    format!("duplicate bot name \"{}\"", entry.name)
+                )
+            );
+        }
+        if !crate::slack::valid_user_id(&entry.user_id) {
+            bail!(
+                "{}",
+                file_error(
+                    path,
+                    "allowed_bots.user_id",
+                    "must be a Slack user ID (U or W followed by capital letters and digits)"
+                )
+            );
+        }
+        if bots
+            .iter()
+            .any(|bot: &AllowedBot| bot.user_id == entry.user_id)
+        {
+            bail!(
+                "{}",
+                file_error(
+                    path,
+                    "allowed_bots.user_id",
+                    format!("duplicate user_id \"{}\"", entry.user_id)
+                )
+            );
+        }
+        bots.push(AllowedBot {
+            name: entry.name,
+            user_id: entry.user_id,
+        });
+    }
+    Ok((bots, Source::File))
+}
 
 fn parse_provider(path: &Path, raw: Option<&str>) -> anyhow::Result<(Provider, Source)> {
     let Some(raw) = raw else {
@@ -308,6 +427,8 @@ pub fn load_gateway(layout: &Layout) -> anyhow::Result<LoadedGateway> {
         file.gateway_url,
         None,
     );
+    let (allowed_bots, allowed_bots_source) =
+        parse_allowed_bots(&path, provider, file.allowed_bots)?;
     let settings = GatewaySettings {
         control_category,
         control_channel,
@@ -318,6 +439,7 @@ pub fn load_gateway(layout: &Layout) -> anyhow::Result<LoadedGateway> {
         reconnect,
         api_base,
         gateway_url,
+        allowed_bots,
     };
     Ok(LoadedGateway {
         provider,
@@ -333,6 +455,7 @@ pub fn load_gateway(layout: &Layout) -> anyhow::Result<LoadedGateway> {
             ("idle", idle_source),
             ("member_check", member_source),
             ("reconnect", reconnect_source),
+            ("allowed_bots", allowed_bots_source),
         ],
     })
 }
@@ -345,7 +468,14 @@ pub fn gateway_template() -> String {
         &mut text,
         GATEWAY_KEYS
             .iter()
+            .filter(|key| key.name != "allowed_bots")
             .map(|key| (key.name, key.description, key.example)),
+    );
+    text.push_str(
+        "# allowed_bots: Slack bots allowed to message sessions. Any [[allowed_bots]] tables must come last in the file.\n\
+# [[allowed_bots]]\n\
+# name = \"assistant\"\n\
+# user_id = \"U0123456789\"\n",
     );
     text
 }

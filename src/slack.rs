@@ -24,6 +24,7 @@ pub struct SlackConfig {
     pub stable_after: Duration,
     pub ping_every: Duration,
     pub queue: usize,
+    pub allowed_bots: Vec<crate::config::AllowedBot>,
 }
 
 impl SlackConfig {
@@ -40,6 +41,7 @@ impl SlackConfig {
             stable_after: Duration::from_secs(60),
             ping_every: Duration::from_secs(30),
             queue: 1024,
+            allowed_bots: Vec::new(),
         }
     }
 }
@@ -58,6 +60,7 @@ impl fmt::Debug for SlackConfig {
             .field("stable_after", &self.stable_after)
             .field("ping_every", &self.ping_every)
             .field("queue", &self.queue)
+            .field("allowed_bots", &self.allowed_bots)
             .finish()
     }
 }
@@ -144,6 +147,21 @@ impl Slack {
         let channel_id = channel_id.to_owned();
         let text = text.to_owned();
         tokio::task::spawn_blocking(move || this.send_blocking(&channel_id, &text))
+            .await
+            .map_err(|_| SlackError::Transport("task"))?
+    }
+
+    pub async fn send_tagged(
+        &self,
+        channel_id: &str,
+        user_id: &str,
+        text: &str,
+    ) -> Result<(), SlackError> {
+        let this = self.clone();
+        let channel_id = channel_id.to_owned();
+        let user_id = user_id.to_owned();
+        let text = text.to_owned();
+        tokio::task::spawn_blocking(move || this.send_tagged_blocking(&channel_id, &user_id, &text))
             .await
             .map_err(|_| SlackError::Transport("task"))?
     }
@@ -243,13 +261,29 @@ impl Slack {
     }
 
     fn send_blocking(&self, channel_id: &str, text: &str) -> Result<(), SlackError> {
-        let escaped = escape_text(text);
+        self.post_message(channel_id, &escape_text(text))
+    }
+
+    fn send_tagged_blocking(
+        &self,
+        channel_id: &str,
+        user_id: &str,
+        text: &str,
+    ) -> Result<(), SlackError> {
+        if !valid_user_id(user_id) {
+            return Err(SlackError::Invalid("user_id"));
+        }
+        let tagged = format!("<@{user_id}> {}", escape_text(text));
+        self.post_message(channel_id, &tagged)
+    }
+
+    fn post_message(&self, channel_id: &str, text: &str) -> Result<(), SlackError> {
         let _ = self.call(
             &self.config.bot_token,
             "chat.postMessage",
             &[
                 ("channel", channel_id),
-                ("text", &escaped),
+                ("text", text),
                 ("mrkdwn", "false"),
                 ("parse", "none"),
                 ("link_names", "false"),
@@ -382,6 +416,10 @@ impl crate::chat::ChatProvider for Slack {
 
     async fn send(&self, channel: &str, text: &str) -> anyhow::Result<()> {
         Ok(self.send(channel, text).await?)
+    }
+
+    async fn send_tagged(&self, channel: &str, user_id: &str, text: &str) -> anyhow::Result<()> {
+        Ok(self.send_tagged(channel, user_id, text).await?)
     }
 
     fn watch(&self) -> Self::Watch {

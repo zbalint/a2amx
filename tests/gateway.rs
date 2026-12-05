@@ -24,6 +24,7 @@ fn event(channel: &str, message_id: u64, author: &str, text: &str) -> Event {
         message_id,
         author: author.into(),
         text: text.into(),
+        bot: None,
     }
 }
 

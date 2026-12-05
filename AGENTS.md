@@ -201,8 +201,8 @@ specs showing it found nothing.
 | `chat_http` | Blocking HTTP transport shared by the chat clients: agent, size limit, 429 retry, error kinds; no provider names |
 | `chat_ws` | WebSocket helpers shared by the chat clients: TLS connect with size limits, backoff, URL parts; no provider names or protocol |
 | `discord` | The Discord side of the gateway: REST calls (channels, messages) using `chat_http`, the gateway websocket connection and its reconnect rules (`discord/watch.rs`, behind `Watch`), and the `ChatProvider` / `ChatWatch` impls; names no a2amx policy |
-| `slack` | The Slack REST client, `ChatProvider` implementation (flat `<category>_<name>` public channels, workspace check in `member_count`), and the Socket Mode watch (`slack/watch.rs`, behind `Watch`); names no a2amx policy |
-| `gateway` | The chat-independent core of the remote messaging gateway: author check, channel mapping, dedup file, fixed reply lines, message splitting |
+| `slack` | The Slack REST client, `ChatProvider` implementation (flat `<category>_<name>` public channels, workspace check in `member_count`), and the Socket Mode watch (`slack/watch.rs`, behind `Watch`), which applies the `<@ID>` mention filter and matches the configured bot allowlist; names no other a2amx policy |
+| `gateway` | The chat-independent core of the remote messaging gateway: author check, channel mapping, dedup file, fixed reply lines, message splitting, bot routing and the tagged-notice limiter |
 | `relay` | The `a2amx gateway run` loop: pairing, channel sync from the daemon, relay of inbound and outbound messages, member-count pause, reconnect to the daemon; uses `gateway` and `chat` (`ChatProvider` / `ChatWatch`) |
 | `relay_files` | The gateway's secure files (`config/gateway.toml`, provider tokens under `config/secrets/`, `state/gateway/pairing.json`): the strict owner-only read, `TokenKind` / `token_files` / `write_token` with prefix checks, pairing validation, and atomic writes; it creates no directory |
 | `gateway_proc` | The background gateway's lock (`gateway.lock`), pid file, hardened log open and readiness scan, and `gateway stop` / `status` (verified signalling) |

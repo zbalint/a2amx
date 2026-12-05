@@ -16,6 +16,7 @@ fn audience(request: &Request) -> Audience {
     match request {
         Request::GatewayAgents
         | Request::HumanInbound { .. }
+        | Request::BotInbound { .. }
         | Request::HumanOutboundNext
         | Request::HumanOutboundDone { .. }
         | Request::RedeemLeaseCode { .. } => Audience::Gateway,

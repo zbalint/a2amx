@@ -230,6 +230,11 @@ pub enum Request {
         to: String,
         body: String,
     },
+    BotInbound {
+        to: String,
+        bot: String,
+        body: String,
+    },
     /// Admin only: issue a one-time code for a team's presence lease.
     IssueLeaseCode {
         team: String,

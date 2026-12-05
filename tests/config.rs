@@ -60,6 +60,8 @@ max_pending_per_recipient = 51
 rate_per_minute = 21
 human_inbound_per_minute = 22
 human_outbound_per_minute = 31
+bot_inbound_per_minute = 7
+bot_inbound_per_hour = 70
 max_stored_messages = 10001
 retention = "3d"
 lease = "2d"
@@ -80,6 +82,8 @@ code_ttl = "11m"
     assert_eq!(loaded.settings.limits.rate_per_minute, 21);
     assert_eq!(loaded.settings.limits.human_inbound_per_minute, 22);
     assert_eq!(loaded.settings.limits.human_outbound_per_minute, 31);
+    assert_eq!(loaded.settings.limits.bot_inbound_per_minute, 7);
+    assert_eq!(loaded.settings.limits.bot_inbound_per_hour, 70);
     assert_eq!(loaded.settings.limits.max_stored_messages, 10001);
     assert_eq!(loaded.settings.limits.away_secs, 120);
     assert_eq!(loaded.settings.limits.retention_secs, 3 * 86400);
@@ -418,7 +422,11 @@ gateway_url = "ws://fake.invalid/gateway"
         loaded
             .sources
             .iter()
-            .all(|(_, source)| *source == Source::File)
+            .all(|(key, source)| if *key == "allowed_bots" {
+                *source == Source::Default
+            } else {
+                *source == Source::File
+            })
     );
 }
 
@@ -444,6 +452,7 @@ fn gateway_template_and_show() {
     assert!(shown.contains("sync = \"15s\"  (default)"));
     let uncommented = template
         .lines()
+        .take_while(|line| *line != "# [[allowed_bots]]")
         .filter_map(|line| {
             let line = line.strip_prefix("# ")?;
             line.contains(" = ").then_some(line)
@@ -559,7 +568,8 @@ max_members = 2  (default)\n\
 sync = \"15s\"  (default)\n\
 idle = \"1s\"  (default)\n\
 member_check = \"1m\"  (default)\n\
-reconnect = \"5s\"  (default)\n",
+reconnect = \"5s\"  (default)\n\
+allowed_bots = []  (default)\n",
         layout.gateway_config().display()
     );
     assert_eq!(config::show_gateway(&layout).unwrap(), expected_absent);
@@ -581,7 +591,8 @@ max_members = 2  (default)\n\
 sync = \"10ms\"  (file)\n\
 idle = \"1s\"  (default)\n\
 member_check = \"1m\"  (default)\n\
-reconnect = \"5s\"  (default)\n",
+reconnect = \"5s\"  (default)\n\
+allowed_bots = []  (default)\n",
         layout.gateway_config().display()
     );
     assert_eq!(config::show_gateway(&layout).unwrap(), expected_present);
@@ -600,6 +611,7 @@ fn gateway_sources_have_exact_table_order_and_values() {
         ("idle", Source::Default),
         ("member_check", Source::Default),
         ("reconnect", Source::Default),
+        ("allowed_bots", Source::Default),
     ];
     assert_eq!(config::load_gateway(&layout).unwrap().sources, expected);
     fs::write(layout.gateway_config(), "guild_id = \"123\"\n").unwrap();
@@ -614,6 +626,7 @@ fn gateway_sources_have_exact_table_order_and_values() {
         ("idle", Source::Default),
         ("member_check", Source::Default),
         ("reconnect", Source::Default),
+        ("allowed_bots", Source::Default),
     ];
     assert_eq!(
         config::load_gateway(&layout).unwrap().sources,
@@ -694,6 +707,8 @@ limits.max_pending_per_recipient = 50  (default)\n\
 limits.rate_per_minute = 20  (default)\n\
 limits.human_inbound_per_minute = 20  (default)\n\
 limits.human_outbound_per_minute = 30  (default)\n\
+limits.bot_inbound_per_minute = 6  (default)\n\
+limits.bot_inbound_per_hour = 60  (default)\n\
 limits.max_stored_messages = 10000  (default)\n\
 limits.retention = \"3d\"  (file)\n\
 limits.lease = \"1d\"  (default)\n\
@@ -721,6 +736,8 @@ fn key_table_drives_show_and_template() {
         "limits.rate_per_minute",
         "limits.human_inbound_per_minute",
         "limits.human_outbound_per_minute",
+        "limits.bot_inbound_per_minute",
+        "limits.bot_inbound_per_hour",
         "limits.max_stored_messages",
         "limits.retention",
         "limits.lease",
@@ -1153,6 +1170,103 @@ fn invalid_workspace_id_is_rejected_naming_the_key_as_written() {
         assert!(
             error.contains(key) && error.contains("must be 1 to 20 digits"),
             "{error}"
+        );
+    }
+}
+
+#[test]
+fn allowed_bots_rules_and_show_output() {
+    let (_dir, cfg_layout) = self::layout();
+    write_gateway_config(
+        &cfg_layout,
+        "provider = \"slack\"\nworkspace_id = \"T12345678\"\n\n[[allowed_bots]]\nname = \"assistant\"\nuser_id = \"U0123456789\"\n",
+    );
+    let loaded = config::load_gateway(&cfg_layout).unwrap();
+    assert_eq!(loaded.settings.allowed_bots.len(), 1);
+    assert_eq!(loaded.settings.allowed_bots[0].name, "assistant");
+    assert_eq!(loaded.settings.allowed_bots[0].user_id, "U0123456789");
+    let shown = config::show_gateway(&cfg_layout).unwrap();
+    assert!(
+        shown.ends_with("allowed_bots = [\"assistant\"]  (file)\n"),
+        "{shown}"
+    );
+    assert!(loaded.sources.ends_with(&[("allowed_bots", Source::File)]));
+
+    let (_dir, cfg_layout) = self::layout();
+    write_gateway_config(
+        &cfg_layout,
+        "provider = \"discord\"\n[[allowed_bots]]\nname = \"assistant\"\nuser_id = \"U0123456789\"\n",
+    );
+    let error = config::load_gateway(&cfg_layout).unwrap_err().to_string();
+    assert!(error.contains("discord"), "{error}");
+
+    for bad in [
+        "provider = \"slack\"\n[[allowed_bots]]\nname = \"Bot:1\"\nuser_id = \"U0123456789\"\n",
+        "provider = \"slack\"\n[[allowed_bots]]\nname = \"BadName\"\nuser_id = \"U0123456789\"\n",
+        "provider = \"slack\"\n[[allowed_bots]]\nname = \"a b\"\nuser_id = \"U0123456789\"\n",
+        &format!(
+            "provider = \"slack\"\n[[allowed_bots]]\nname = \"{}\"\nuser_id = \"U0123456789\"\n",
+            "a".repeat(33)
+        ),
+        "provider = \"slack\"\n[[allowed_bots]]\nname = \"assistant\"\nuser_id = \"not-a-user\"\n",
+        "provider = \"slack\"\n[[allowed_bots]]\nname = \"assistant\"\nuser_id = \"U0123456789\"\n[[allowed_bots]]\nname = \"assistant\"\nuser_id = \"U9999999999\"\n",
+        "provider = \"slack\"\n[[allowed_bots]]\nname = \"assistant\"\nuser_id = \"U0123456789\"\n[[allowed_bots]]\nname = \"other\"\nuser_id = \"U0123456789\"\n",
+    ] {
+        let (_dir, cfg_layout) = self::layout();
+        write_gateway_config(&cfg_layout, bad);
+        assert!(config::load_gateway(&cfg_layout).is_err(), "{bad}");
+    }
+
+    let mut seventeen = String::from("provider = \"slack\"\n");
+    for i in 0..17 {
+        seventeen.push_str(&format!(
+            "[[allowed_bots]]\nname = \"bot-{i}\"\nuser_id = \"U{i:010}\"\n"
+        ));
+    }
+    let (_dir, cfg_layout) = self::layout();
+    write_gateway_config(&cfg_layout, &seventeen);
+    assert!(config::load_gateway(&cfg_layout).is_err());
+}
+
+#[test]
+fn allowed_bots_accepts_sixteen_entries_and_rejects_seventeenth() {
+    let mut sixteen = String::from("provider = \"slack\"\n");
+    for i in 0..16 {
+        sixteen.push_str(&format!(
+            "[[allowed_bots]]\nname = \"bot-{i}\"\nuser_id = \"U{i:010}\"\n"
+        ));
+    }
+    let (_dir, cfg_layout) = self::layout();
+    write_gateway_config(&cfg_layout, &sixteen);
+    let loaded = config::load_gateway(&cfg_layout).unwrap();
+    assert_eq!(loaded.settings.allowed_bots.len(), 16);
+
+    sixteen.push_str("[[allowed_bots]]\nname = \"bot-16\"\nuser_id = \"U0000000016\"\n");
+    write_gateway_config(&cfg_layout, &sixteen);
+    assert!(config::load_gateway(&cfg_layout).is_err());
+}
+
+#[test]
+fn daemon_bot_limits_validate_and_load_from_file() {
+    let (_dir, cfg_layout) = self::layout();
+    fs::write(
+        cfg_layout.daemon_config(),
+        "[limits]\nbot_inbound_per_minute = 3\nbot_inbound_per_hour = 25\n",
+    )
+    .unwrap();
+    let loaded = config::load_daemon(&cfg_layout, &empty_overrides()).unwrap();
+    assert_eq!(loaded.settings.limits.bot_inbound_per_minute, 3);
+    assert_eq!(loaded.settings.limits.bot_inbound_per_hour, 25);
+
+    for bad in [
+        "[limits]\nbot_inbound_per_minute = 0\n",
+        "[limits]\nbot_inbound_per_hour = 0\n",
+    ] {
+        let (_dir, cfg_layout) = self::layout();
+        fs::write(cfg_layout.daemon_config(), bad).unwrap();
+        assert!(
+            config::load_daemon(&cfg_layout, &empty_overrides()).is_err(),
+            "{bad}"
         );
     }
 }

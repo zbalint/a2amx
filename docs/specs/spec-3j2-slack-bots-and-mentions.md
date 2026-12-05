@@ -181,3 +181,26 @@ Found at architect review of the uncommitted diff and at the tester pass. Sectio
 5. **Verification debt** (the only addition to scope): `docs/verification-debt.md` gets one row for the two bot window durations in `bot_inbound` (`src/daemon/admission.rs`): changing 60 s to 3600 s, or the reverse, survives because the daemon's rate windows read the system clock; class no seam; closed by an injectable clock in `insert_message_rate_limited`; source spec 3j2, mutants 28 and 29. Two further survivors are equivalent or unobservable and need no row: removing the control-channel early return in `inbound_bot` (equivalent: `bind_channel` refuses the control channel and `bot_notice` also returns `None` there) and ordering that check before `record_id` (unobservable except in the persisted seen map).
 
 Acceptance of this amendment: the section 11 commands pass on the final tree; the new and changed tests above exist, each new test fails when its production line is mutated or removed (the developer names the mutant for each); `git status --short` lists only section 0 files plus `docs/verification-debt.md`.
+
+## Review record
+
+Models: architect Claude Sonnet 5.5; consultant, harness claude (its model is not stated in its reports); senior developer, planning and working Gemini 4 Hydrogen (Medium), no advisor; tester, planning, working and advisor opencode-go/deepseek-v4.1-flash. BLOCKED/amend cycles: 0 BLOCKED; 1 amendment, from review (Amendment 1). Consultant rounds: 2 (m_11259, m_11266). Every change below is tagged `engineering` (a senior would make it without a metric); no change was made to satisfy a CodeScene threshold, and the CodeScene delta is run at push time.
+
+| Found at | By (model) | Problem | Resolution |
+| --- | --- | --- | --- |
+| draft review 1 | consultant | scope missed `tests/daemon_cli/daemon_lifecycle.rs`, which pins the whole `config show` output; `config show` row for `allowed_bots` unspecified | scope and row text added (engineering) |
+| draft review 1 | consultant | the Gateway to relay interface for a tagged line was unspecified, with 21 `inbound` call sites | `Tagged`, `inbound_bot`, `bot_notice` added, `inbound` unchanged (engineering) |
+| draft review 1 | consultant | claim "two `ChatProvider` impls" false: a third, `StubProvider`, in `tests/relay/provider_seam.rs` | claim and scope corrected |
+| draft review 1 | consultant | unreachable-daemon, unbound-channel and control-channel paths for a bot undefined; the control-channel walk conflicted with the broken path | one limiter, `bot_notice`, returns `None` for the control channel (engineering) |
+| draft review 1 | consultant | missing trust path: a non-gateway token sends `BotInbound`; no wire-shape pin | path 9 and its test added |
+| draft review 1 | consultant | refusal-tag loop: a retrying assistant could be tagged up to 60 times an hour | 10-minute limiter, path 10 (engineering; owner not yet asked at lock) |
+| draft review 1 | consultant | new gateway tests would push `tests/gateway.rs` past 1,000 lines; envelope name source and name-pattern duplication unspecified | new `tests/gateway_bots.rs`; name from `from`; one `valid_bot_name` |
+| draft review 2 | consultant | claim "no test pins the inbound queued recheck" false: `inbound_admission.rs:167` does | claim and path 3 corrected. Architect miss (grep for the detail text, not the behaviour); the consultant accepted it in round 1 |
+| draft review 2 | consultant | `bot_refusal` named twice, "four kinds of line" vs five, `bot_notice` rule for a human event and for `inbound` order unstated | wording fixed |
+| architect review | architect | the mention check ran on the unescaped text, so a typed `<@Foo>` (sent as `&lt;@Foo&gt;`) would be dropped as a mention | spec flaw; Amendment 1 item 1, raw text checked (engineering) |
+| architect review | architect | `bot_notice` read the clock, so the 10-minute default could not be pinned without waiting | `now: Instant` parameter, Amendment 1 item 2 (engineering) |
+| tester pass | tester | survivors: default interval, hour-window isolation per bot, non-rate refusal text and fallback, mention rule on a bot event, budget shared across sessions, exactly 16 entries; `allowed_bots` wiring line unobserved | tests added (Amendment 1 item 3); wiring line and the 60 s / 3600 s window durations are `no seam` rows in `docs/verification-debt.md` |
+| tester pass | tester | first wording "no test reaches the Slack arm of `run_gateway`" wrong | corrected in its addendum (m_11277); the wiring survivor stands |
+| tester pass | tester | a claim in the spec false: `tests/broker/storage_and_retention.rs` has no full `Limits` literal | claim corrected (Amendment 1 item 4) |
+
+Open at acceptance: the real Slack bot event was captured once by the owner (section 2); the tester could not repeat it (hidden token). Whether a daemon-written `<@U…>` notifies the assistant is unverified: the tagged post goes out with `mrkdwn=false`, `parse=none` and `link_names=false`, and Slack's docs do not say how a mention behaves under those. It is the owner's live test; if it fails the fix is limited to the tagged post's parameters.

@@ -482,6 +482,7 @@ fn parse_message_event(
         message_id,
         author,
         text,
+        bot: None,
     })
 }
 

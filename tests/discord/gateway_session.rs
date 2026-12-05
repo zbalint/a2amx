@@ -47,7 +47,8 @@ async fn gateway_identifies_filters_guilds_and_heartbeats_sequence() {
             channel: "9".into(),
             message_id: 42,
             author: "a".into(),
-            text: "right".into()
+            text: "right".into(),
+            bot: None,
         }
     );
     let fatal = timeout(Duration::from_secs(1), watch.recv())

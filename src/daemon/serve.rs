@@ -166,6 +166,7 @@ async fn answer(runtime: &Arc<Runtime>, role: &Role, request: Request) -> anyhow
         }
         Request::MessageStatus { id } => runtime.message_status(role, &id).await?,
         Request::HumanInbound { to, body } => runtime.human_inbound(to, body).await,
+        Request::BotInbound { to, bot, body } => runtime.bot_inbound(to, bot, body).await,
         Request::GatewayAgents => runtime.gateway_agents(),
         Request::HumanOutboundNext => runtime.human_outbound_next().await,
         Request::HumanOutboundDone { id, sent } => runtime.human_outbound_done(id, sent).await,

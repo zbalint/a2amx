@@ -403,6 +403,8 @@ limits.max_pending_per_recipient = 50  (default)\n\
 limits.rate_per_minute = 20  (default)\n\
 limits.human_inbound_per_minute = 20  (default)\n\
 limits.human_outbound_per_minute = 30  (default)\n\
+limits.bot_inbound_per_minute = 6  (default)\n\
+limits.bot_inbound_per_hour = 60  (default)\n\
 limits.max_stored_messages = 10000  (default)\n\
 limits.retention = \"7d\"  (default)\n\
 limits.lease = \"1d\"  (default)\n\
@@ -418,6 +420,7 @@ sync = \"15s\"  (default)\n\
 idle = \"1s\"  (default)\n\
 member_check = \"1m\"  (default)\n\
 reconnect = \"5s\"  (default)\n\
+allowed_bots = []  (default)\n\
 \n\
 client.toml: {} (absent)\n\
 prefix = \"C-b\"  (default)\n\
@@ -428,7 +431,7 @@ viewer_after = \"5m\"  (default)\n",
     );
     let text = stdout(&output);
     assert_eq!(text, expected);
-    assert_eq!(text.lines().count(), 27);
+    assert_eq!(text.lines().count(), 30);
     assert!(!home.join("config/daemon.toml").exists());
     assert!(!home.join("config/gateway.toml").exists());
     assert!(!home.join("config/client.toml").exists());

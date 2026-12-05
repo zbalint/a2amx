@@ -20,8 +20,8 @@ pub use client_file::{
     load_client, show_client,
 };
 pub use gateway_file::{
-    GatewaySettings, LoadedGateway, Provider, ensure_gateway_file, gateway_template, load_gateway,
-    show_gateway,
+    AllowedBot, GatewaySettings, LoadedGateway, Provider, ensure_gateway_file, gateway_template,
+    load_gateway, show_gateway,
 };
 
 const MAX_FILE_BYTES: usize = 64 * 1024;
@@ -71,6 +71,8 @@ struct FileLimits {
     rate_per_minute: Option<u32>,
     human_inbound_per_minute: Option<u32>,
     human_outbound_per_minute: Option<u32>,
+    bot_inbound_per_minute: Option<u32>,
+    bot_inbound_per_hour: Option<u32>,
     max_stored_messages: Option<u32>,
     retention: Option<String>,
     lease: Option<String>,
@@ -137,6 +139,12 @@ fn display_inbound(settings: &DaemonSettings) -> String {
 fn display_outbound(settings: &DaemonSettings) -> String {
     display_counter(|limits| limits.human_outbound_per_minute, settings)
 }
+fn display_bot_inbound_minute(settings: &DaemonSettings) -> String {
+    display_counter(|limits| limits.bot_inbound_per_minute, settings)
+}
+fn display_bot_inbound_hour(settings: &DaemonSettings) -> String {
+    display_counter(|limits| limits.bot_inbound_per_hour, settings)
+}
 fn display_stored(settings: &DaemonSettings) -> String {
     display_counter(|limits| limits.max_stored_messages, settings)
 }
@@ -192,6 +200,18 @@ const KEYS: &[Key] = &[
         description: "human outbound rate.",
         default: DefaultValue::Counter(|limits| limits.human_outbound_per_minute),
         display: display_outbound,
+    },
+    Key {
+        name: "limits.bot_inbound_per_minute",
+        description: "bot inbound rate per minute.",
+        default: DefaultValue::Counter(|limits| limits.bot_inbound_per_minute),
+        display: display_bot_inbound_minute,
+    },
+    Key {
+        name: "limits.bot_inbound_per_hour",
+        description: "bot inbound rate per hour.",
+        default: DefaultValue::Counter(|limits| limits.bot_inbound_per_hour),
+        display: display_bot_inbound_hour,
     },
     Key {
         name: "limits.max_stored_messages",
@@ -387,6 +407,8 @@ struct KeySources {
     rate_per_minute: Source,
     human_inbound_per_minute: Source,
     human_outbound_per_minute: Source,
+    bot_inbound_per_minute: Source,
+    bot_inbound_per_hour: Source,
     max_stored_messages: Source,
     retention: Source,
     lease: Source,
@@ -394,7 +416,7 @@ struct KeySources {
 }
 
 impl KeySources {
-    fn as_array(self) -> [Source; 11] {
+    fn as_array(self) -> [Source; 13] {
         [
             self.listen,
             self.host_name,
@@ -403,6 +425,8 @@ impl KeySources {
             self.rate_per_minute,
             self.human_inbound_per_minute,
             self.human_outbound_per_minute,
+            self.bot_inbound_per_minute,
+            self.bot_inbound_per_hour,
             self.max_stored_messages,
             self.retention,
             self.lease,
@@ -456,6 +480,14 @@ pub fn load_daemon(layout: &Layout, overrides: &Overrides) -> anyhow::Result<Loa
     let file_human_outbound = file_limits
         .human_outbound_per_minute
         .map(|value| parse_counter(&path, "limits.human_outbound_per_minute", value))
+        .transpose()?;
+    let file_bot_inbound_minute = file_limits
+        .bot_inbound_per_minute
+        .map(|value| parse_counter(&path, "limits.bot_inbound_per_minute", value))
+        .transpose()?;
+    let file_bot_inbound_hour = file_limits
+        .bot_inbound_per_hour
+        .map(|value| parse_counter(&path, "limits.bot_inbound_per_hour", value))
         .transpose()?;
     let file_max_stored = file_limits
         .max_stored_messages
@@ -519,6 +551,13 @@ pub fn load_daemon(layout: &Layout, overrides: &Overrides) -> anyhow::Result<Loa
         file_human_outbound,
         None,
     );
+    let (bot_inbound_per_minute, bot_inbound_minute_source) = resolve(
+        defaults.bot_inbound_per_minute,
+        file_bot_inbound_minute,
+        None,
+    );
+    let (bot_inbound_per_hour, bot_inbound_hour_source) =
+        resolve(defaults.bot_inbound_per_hour, file_bot_inbound_hour, None);
     let (max_stored_messages, stored_source) =
         resolve(defaults.max_stored_messages, file_max_stored, None);
     let (retention_secs, retention_source) = resolve(defaults.retention_secs, file_retention, None);
@@ -529,6 +568,8 @@ pub fn load_daemon(layout: &Layout, overrides: &Overrides) -> anyhow::Result<Loa
         rate_per_minute,
         human_inbound_per_minute,
         human_outbound_per_minute,
+        bot_inbound_per_minute,
+        bot_inbound_per_hour,
         max_stored_messages,
         retention_secs,
         lease_secs,
@@ -543,6 +584,8 @@ pub fn load_daemon(layout: &Layout, overrides: &Overrides) -> anyhow::Result<Loa
         rate_per_minute: rate_source,
         human_inbound_per_minute: inbound_source,
         human_outbound_per_minute: outbound_source,
+        bot_inbound_per_minute: bot_inbound_minute_source,
+        bot_inbound_per_hour: bot_inbound_hour_source,
         max_stored_messages: stored_source,
         retention: retention_source,
         lease: lease_source,

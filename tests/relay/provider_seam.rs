@@ -12,8 +12,19 @@ use super::*;
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Call {
     EnsureCategory(String),
-    EnsureTextChannel { category: String, name: String },
-    Send { channel: String, text: String },
+    EnsureTextChannel {
+        category: String,
+        name: String,
+    },
+    Send {
+        channel: String,
+        text: String,
+    },
+    SendTagged {
+        channel: String,
+        user_id: String,
+        text: String,
+    },
 }
 
 #[derive(Clone)]
@@ -111,6 +122,19 @@ impl ChatProvider for StubProvider {
         Ok(())
     }
 
+    async fn send_tagged(&self, channel: &str, user_id: &str, text: &str) -> anyhow::Result<()> {
+        let attempt = self.send_count.fetch_add(1, Ordering::SeqCst) + 1;
+        if self.fail_send_on == Some(attempt) {
+            return Err(anyhow::anyhow!("stub send failure on call {attempt}"));
+        }
+        self.calls.lock().unwrap().push(Call::SendTagged {
+            channel: channel.to_owned(),
+            user_id: user_id.to_owned(),
+            text: text.to_owned(),
+        });
+        Ok(())
+    }
+
     fn watch(&self) -> Self::Watch {
         let rx = self
             .rx
@@ -152,6 +176,7 @@ fn pairing_io(
                     message_id: 1,
                     author: author.into(),
                     text: code.to_owned(),
+                    bot: None,
                 }));
             }
             if line.contains("paired with")
@@ -529,4 +554,179 @@ async fn a_failing_later_piece_marks_the_message_undeliverable_and_stops_sending
     seam.wait_for_state(&outbound_id, "undeliverable").await;
     assert_eq!(seam.sent_to_channel().len(), 1);
     seam.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn bot_event_while_daemon_broken_posts_one_tagged_unreachable_line_and_human_stays_untagged()
+{
+    let Some(seam) = SeamFixture::start("seam-broken-team", "seam-broken-agent", None).await else {
+        return;
+    };
+    let channel = "chan:cat:seam-broken-team:seam-broken-agent".to_owned();
+    let stub = seam.stub.clone();
+    let tx = seam._tx.clone();
+    seam.daemon.shutdown().await.unwrap();
+
+    for message_id in [1, 2] {
+        tx.send(Ok(Event {
+            channel: channel.clone(),
+            message_id,
+            author: "UASSIST99".into(),
+            text: format!("bot {message_id}"),
+            bot: Some("assistant".into()),
+        }))
+        .await
+        .unwrap();
+    }
+    tx.send(Ok(Event {
+        channel: channel.clone(),
+        message_id: 3,
+        author: "456".into(),
+        text: "human".into(),
+        bot: None,
+    }))
+    .await
+    .unwrap();
+
+    eventually(|| async {
+        let calls = stub.calls();
+        let has_tagged = calls.iter().any(|call| {
+            matches!(
+                call,
+                Call::SendTagged {
+                    channel: c,
+                    user_id,
+                    text,
+                } if c == &channel && user_id == "UASSIST99" && text == a2amx::gateway::UNREACHABLE_LINE
+            )
+        });
+        let has_human = calls.iter().any(|call| {
+            matches!(
+                call,
+                Call::Send { channel: c, text }
+                    if c == &channel && text == a2amx::gateway::UNREACHABLE_LINE
+            )
+        });
+        (has_tagged && has_human).then_some(())
+    })
+    .await;
+
+    let tagged_count = stub
+        .calls()
+        .iter()
+        .filter(|call| matches!(call, Call::SendTagged { .. }))
+        .count();
+    assert_eq!(tagged_count, 1);
+
+    let _ = seam.stop_tx.send(());
+    let _ = settled(seam.task).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn over_limit_bot_burst_posts_one_tagged_refusal_line() {
+    let limits = a2amx::messaging::Limits {
+        bot_inbound_per_minute: 1,
+        ..Default::default()
+    };
+    let Some((home, daemon)) = common::start_confined_daemon_with_limits(limits).await else {
+        return;
+    };
+    let mut admin = a2amx::client::Client::connect(home.path()).await.unwrap();
+    let fixture = tempdir().unwrap();
+    common::create_confined_with_team(
+        &mut admin,
+        fixture.path(),
+        "burst-agent",
+        Some(RemoteMode::Both),
+        Some(common::team_scope("burst-team")),
+    )
+    .await;
+    let mut gw = common::gateway(home.path(), daemon.addrs()[0]).await;
+    common::issue_and_redeem(&mut admin, &mut gw, "burst-team").await;
+    valid_gateway(home.path());
+    write_file(
+        &home.path().join("config/gateway.toml"),
+        "guild_id = \"123\"\nsync = \"10ms\"\nidle = \"10ms\"\nmember_check = \"50ms\"\nreconnect = \"50ms\"\n",
+        0o600,
+    );
+    relay_files::write_pairing(
+        home.path(),
+        a2amx::config::Provider::Discord,
+        &relay_files::Pairing {
+            workspace_id: "123".into(),
+            user_id: "456".into(),
+        },
+    )
+    .unwrap();
+    let loaded = relay_files::load(home.path()).unwrap();
+    let (stub, tx) = StubProvider::new("Stubchat", true);
+    let (stop_tx, stop_rx) = oneshot::channel();
+    let task = tokio::spawn(run(
+        loaded,
+        stub.clone(),
+        Io {
+            stop: Box::pin(async move {
+                let _ = stop_rx.await;
+            }),
+            pair: None,
+        },
+    ));
+    let channel = "chan:cat:burst-team:burst-agent".to_owned();
+    eventually(|| async {
+        stub.calls()
+            .contains(&Call::EnsureTextChannel {
+                category: "cat:burst-team".into(),
+                name: "burst-agent".into(),
+            })
+            .then_some(())
+    })
+    .await;
+
+    for message_id in 1..=4 {
+        tx.send(Ok(Event {
+            channel: channel.clone(),
+            message_id,
+            author: "UASSIST99".into(),
+            text: format!("burst {message_id}"),
+            bot: Some("assistant".into()),
+        }))
+        .await
+        .unwrap();
+    }
+    // Sentinel human event on an unbound channel ensures all 4 bot events were processed.
+    tx.send(Ok(Event {
+        channel: "chan:cat:burst-team:unbound".into(),
+        message_id: 99,
+        author: "456".into(),
+        text: "sentinel".into(),
+        bot: None,
+    }))
+    .await
+    .unwrap();
+
+    eventually(|| async {
+        stub.calls()
+            .iter()
+            .any(|call| matches!(call, Call::Send { channel, .. } if channel == "chan:cat:burst-team:unbound"))
+            .then_some(())
+    })
+    .await;
+
+    let tagged: Vec<_> = stub
+        .calls()
+        .into_iter()
+        .filter(|call| matches!(call, Call::SendTagged { .. }))
+        .collect();
+    assert_eq!(
+        tagged,
+        vec![Call::SendTagged {
+            channel,
+            user_id: "UASSIST99".into(),
+            text: "not delivered: bot message limit reached, wait before sending more".into(),
+        }]
+    );
+
+    let _ = stop_tx.send(());
+    let _ = settled(task).await;
+    daemon.shutdown().await.unwrap();
 }

@@ -3,6 +3,7 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Write};
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use anyhow::{Context, bail};
 
@@ -12,12 +13,20 @@ use crate::wire::{GatewayAgent, HumanOutboundMessage, Request, Response};
 
 pub const UNREACHABLE_LINE: &str = "a2amx is not reachable right now";
 pub const MAX_CHAT_CHARS: usize = 2000;
+const DEFAULT_BOT_NOTICE_INTERVAL: Duration = Duration::from_secs(10 * 60);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Event {
     pub channel: String,
     pub message_id: u64,
     pub author: String,
+    pub text: String,
+    pub bot: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Tagged {
+    pub user_id: String,
     pub text: String,
 }
 
@@ -42,6 +51,8 @@ pub struct Gateway {
     channels: HashMap<String, String>,
     seen: BTreeMap<String, u64>,
     held: Option<HumanOutboundMessage>,
+    bot_notices: HashMap<(String, String), Instant>,
+    notice_interval: Duration,
 }
 
 impl Gateway {
@@ -58,7 +69,14 @@ impl Gateway {
             channels: HashMap::new(),
             seen,
             held: None,
+            bot_notices: HashMap::new(),
+            notice_interval: DEFAULT_BOT_NOTICE_INTERVAL,
         })
+    }
+
+    pub fn with_notice_interval(mut self, interval: Duration) -> Self {
+        self.notice_interval = interval;
+        self
     }
 
     pub async fn agents(&self, daemon: &mut Client) -> anyhow::Result<Vec<GatewayAgent>> {
@@ -92,7 +110,8 @@ impl Gateway {
         daemon: &mut Client,
         event: Event,
     ) -> anyhow::Result<Option<String>> {
-        if event.author != self.paired_author
+        if event.bot.is_some()
+            || event.author != self.paired_author
             || !self.record_id(&event.channel, event.message_id).await?
         {
             return Ok(None);
@@ -104,6 +123,49 @@ impl Gateway {
             return self.deliver_line(daemon, &address, &event.text).await;
         }
         Ok(Some("that channel is not linked to a running agent".into()))
+    }
+
+    pub async fn inbound_bot(
+        &mut self,
+        daemon: &mut Client,
+        event: Event,
+    ) -> anyhow::Result<Option<Tagged>> {
+        let Some(bot) = event.bot.as_deref() else {
+            return Ok(None);
+        };
+        if !self.record_id(&event.channel, event.message_id).await? {
+            return Ok(None);
+        }
+        if event.channel == self.control_channel {
+            return Ok(None);
+        }
+        let reply = if let Some(address) = self.channels.get(&event.channel).cloned() {
+            self.deliver_bot_line(daemon, &address, bot, &event.text)
+                .await?
+        } else {
+            Some("that channel is not linked to a running agent".into())
+        };
+        Ok(reply.and_then(|text| self.bot_notice(&event, &text, Instant::now())))
+    }
+
+    pub fn bot_notice(&mut self, event: &Event, text: &str, now: Instant) -> Option<Tagged> {
+        if event.channel == self.control_channel {
+            return None;
+        }
+        let bot = event.bot.as_ref()?;
+        let key = (bot.clone(), event.channel.clone());
+        if self
+            .bot_notices
+            .get(&key)
+            .is_some_and(|last| now.duration_since(*last) < self.notice_interval)
+        {
+            return None;
+        }
+        self.bot_notices.insert(key, now);
+        Some(Tagged {
+            user_id: event.author.clone(),
+            text: text.to_owned(),
+        })
     }
 
     pub async fn outbound(&mut self, daemon: &mut Client) -> anyhow::Result<Next> {
@@ -226,6 +288,27 @@ impl Gateway {
             _ => Some("the message could not be delivered".into()),
         })
     }
+
+    async fn deliver_bot_line(
+        &self,
+        daemon: &mut Client,
+        address: &str,
+        bot: &str,
+        text: &str,
+    ) -> anyhow::Result<Option<String>> {
+        let response = daemon
+            .request(Request::BotInbound {
+                to: address.to_owned(),
+                bot: bot.to_owned(),
+                body: text.to_owned(),
+            })
+            .await?;
+        Ok(match response {
+            Response::Accepted { .. } => None,
+            Response::Failed { code, .. } => Some(bot_refusal_line(&code).into()),
+            _ => Some("the message could not be delivered".into()),
+        })
+    }
 }
 
 fn render_outbound(message: &HumanOutboundMessage, channel: &str) -> Outbound {
@@ -263,6 +346,13 @@ fn refusal_line(code: &str) -> &'static str {
         code::UNKNOWN_RECIPIENT | code::RECIPIENT_EXITED => "that agent is not running",
         code::QUEUE_FULL => "that agent has too many unread messages",
         _ => "the message could not be delivered",
+    }
+}
+
+fn bot_refusal_line(code: &str) -> &'static str {
+    match code {
+        code::RATE_LIMITED => "not delivered: bot message limit reached, wait before sending more",
+        _ => refusal_line(code),
     }
 }
 

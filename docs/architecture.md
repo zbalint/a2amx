@@ -486,7 +486,10 @@ machine; there is no central-versus-host split yet.
   send. A third token, `gateway.token` in `<root>/run/gateway.token`, gives the gateway role:
   it may only post the human's inbound messages, fetch and report the human-bound ones,
   and redeem lease codes (`docs/permissions.md`). The human's address is `human:owner`;
-  the daemon sets the sender, never the caller.
+  the daemon sets the sender, never the caller. Allowlisted Slack bots (`[[allowed_bots]]` in
+  `gateway.toml`) arrive via `Request::BotInbound` as `bot:<name>` (`Origin::Bot`), subject to the
+  same remote-lease checks (`messaging::is_remote_sender`) and shared per-bot minute/hour sliding
+  windows (`limits.bot_inbound_per_minute`, `limits.bot_inbound_per_hour`).
 - **Remote gateway.** `a2amx gateway up` starts the gateway in the background by default (or keeps
   it attached with `--foreground`). For `up --pair`, `gateway_launch` first starts a confined
   foreground `gateway run --pair-only` step with the inherited terminal, then hands the same lock
@@ -501,7 +504,9 @@ machine; there is no central-versus-host split yet.
   exposes `admin.token` there. The relay (`gateway run`) relays between the daemon and a chat
   provider (Discord or Slack): the `relay` module drives the `gateway` core (author check,
   channel mapping, message splitting) through the `chat` seam (`ChatProvider` / `ChatWatch`),
-  implemented by the `discord` and `slack` clients, with config under `<root>/config/gateway.toml`,
+  implemented by the `discord` and `slack` clients (the Slack watch owns the `<@ID>` mention
+  filter and `allowed_bots` matching, and `send_tagged` writes `<@user_id>` prefixes only from
+  allowlist IDs), with config under `<root>/config/gateway.toml`,
   tokens under `<root>/config/secrets/` (`discord.token` for Discord; `slack-bot.token` and
   `slack-app.token` for Slack), and pairing under
   `<root>/state/gateway/` (`relay_files`). The `discord` and `slack` REST clients share the
@@ -515,8 +520,9 @@ machine; there is no central-versus-host split yet.
 - **Limits.** Subject 200 bytes and body 32 KiB; control characters, the envelope terminator,
   and the text `<a2amx-message` (an opening envelope tag) are rejected; 50 open messages per
   recipient; 10 000 stored messages; 20 accepted sends per minute per sender session; human
-  inbound messages are limited to 20 per minute, outbound human traffic to 30 per minute, and
-  human bodies to 8000 bytes. Errors carry a code: `unknown_recipient`, `recipient_exited`,
+  inbound messages are limited to 20 per minute, outbound human traffic to 30 per minute, bot
+  inbound messages to 6 per minute and 60 per hour per bot (with a 10-minute per-bot, per-channel
+  `bot_notice` limiter in `gateway.rs`), and human/bot bodies to 8000 bytes. Errors carry a code: `unknown_recipient`, `recipient_exited`,
   `too_large`, `queue_full`, `rate_limited`, `invalid_content`, `unknown_message`, `internal`,
   `owner_present`, `not_permitted`.
 - **Delivery.** One task per session delivers its pending messages in acceptance

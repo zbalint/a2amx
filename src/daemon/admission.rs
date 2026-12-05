@@ -77,11 +77,13 @@ impl Runtime {
             (
                 sender_id.as_str(),
                 self.limits.rate_per_minute,
+                Duration::from_secs(60),
                 "sender rate limit reached",
             ),
             (
                 "human:out",
                 self.limits.human_outbound_per_minute,
+                Duration::from_secs(60),
                 "human outbound rate limit reached",
             ),
         ];
@@ -167,6 +169,7 @@ impl Runtime {
         let windows = [(
             sender_id,
             self.limits.rate_per_minute,
+            Duration::from_secs(60),
             "sender rate limit reached",
         )];
         match insert_outcome(self.insert_message_rate_limited(&windows, new).await) {
@@ -177,15 +180,15 @@ impl Runtime {
 
     async fn insert_message_rate_limited(
         &self,
-        windows: &[(&str, u32, &'static str)],
+        windows: &[(&str, u32, Duration, &'static str)],
         new: NewMessage,
     ) -> std::result::Result<std::result::Result<i64, &'static str>, InsertError> {
         let mut rate = self.rate.lock().await;
-        for &(key, limit, refusal) in windows {
+        for &(key, limit, window, refusal) in windows {
             let timestamps = rate.entry(key.into()).or_default();
             while timestamps
                 .front()
-                .is_some_and(|time| time.elapsed() > Duration::from_secs(60))
+                .is_some_and(|time| time.elapsed() > window)
             {
                 timestamps.pop_front();
             }
@@ -195,13 +198,54 @@ impl Runtime {
         }
         let sequence = self.store.insert_message(new).await?;
         let now = Instant::now();
-        for &(key, _, _) in windows {
+        for &(key, _, _, _) in windows {
             rate.entry(key.into()).or_default().push_back(now);
         }
         Ok(Ok(sequence))
     }
 
     pub(super) async fn human_inbound(&self, to: String, body: String) -> Response {
+        let windows = [(
+            "human:in",
+            self.limits.human_inbound_per_minute,
+            Duration::from_secs(60),
+            "human inbound rate limit reached",
+        )];
+        self.remote_inbound(to, messaging::HUMAN_SESSION, body, &windows)
+            .await
+    }
+
+    pub(super) async fn bot_inbound(&self, to: String, bot: String, body: String) -> Response {
+        if !messaging::valid_bot_name(&bot) {
+            return failed(code::INVALID_CONTENT, "invalid bot name");
+        }
+        let sender = format!("{}{bot}", messaging::BOT_SESSION_PREFIX);
+        let minute_key = format!("bot:in:{bot}");
+        let hour_key = format!("bot:in:{bot}:hour");
+        let windows = [
+            (
+                minute_key.as_str(),
+                self.limits.bot_inbound_per_minute,
+                Duration::from_secs(60),
+                "bot inbound rate limit reached",
+            ),
+            (
+                hour_key.as_str(),
+                self.limits.bot_inbound_per_hour,
+                Duration::from_secs(3600),
+                "bot inbound rate limit reached",
+            ),
+        ];
+        self.remote_inbound(to, &sender, body, &windows).await
+    }
+
+    async fn remote_inbound(
+        &self,
+        to: String,
+        sender: &str,
+        body: String,
+        windows: &[(&str, u32, Duration, &'static str)],
+    ) -> Response {
         if let Err(error) = messaging::validate_message(messaging::HUMAN_SUBJECT, &body) {
             return failed(error.code, &error.message);
         }
@@ -221,8 +265,8 @@ impl Runtime {
         }
         let new = NewMessage {
             boot: self.boot.clone(),
-            sender_session: messaging::HUMAN_SESSION.into(),
-            sender_address: messaging::HUMAN_SESSION.into(),
+            sender_session: sender.into(),
+            sender_address: sender.into(),
             recipient_session: recipient.id().0.clone(),
             recipient_address: messaging::address(
                 recipient.name(),
@@ -232,12 +276,7 @@ impl Runtime {
             subject: messaging::HUMAN_SUBJECT.into(),
             body,
         };
-        let windows = [(
-            "human:in",
-            self.limits.human_inbound_per_minute,
-            "human inbound rate limit reached",
-        )];
-        match insert_outcome(self.insert_message_rate_limited(&windows, new).await) {
+        match insert_outcome(self.insert_message_rate_limited(windows, new).await) {
             Ok(seq) => {
                 recipient.message_notify().notify_one();
                 Response::Accepted {

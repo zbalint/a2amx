@@ -362,6 +362,10 @@ impl crate::chat::ChatProvider for Discord {
         Ok(Discord::send(self, channel, text).await?)
     }
 
+    async fn send_tagged(&self, _channel: &str, _user_id: &str, _text: &str) -> anyhow::Result<()> {
+        anyhow::bail!("not supported")
+    }
+
     fn watch(&self) -> Self::Watch {
         Discord::watch(self)
     }

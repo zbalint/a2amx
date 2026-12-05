@@ -133,11 +133,10 @@ pub(super) async fn run_gateway(home: PathBuf, pair: bool, pair_only: bool) -> a
                 .app_token
                 .clone()
                 .ok_or_else(|| anyhow!("internal error: missing Slack app token"))?;
-            let chat = Slack::new(SlackConfig::new(
-                loaded.token.clone(),
-                app_token,
-                loaded.workspace_id.clone(),
-            ));
+            let mut config =
+                SlackConfig::new(loaded.token.clone(), app_token, loaded.workspace_id.clone());
+            config.allowed_bots = loaded.config.allowed_bots.clone();
+            let chat = Slack::new(config);
             if !pair_only {
                 eprintln!(
                     "warning: the Slack provider does not check the workspace size; max_members is not enforced (backlog G18)"

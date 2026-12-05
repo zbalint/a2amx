@@ -134,12 +134,38 @@ a2amx gateway token --app  # paste the xapp-... app-level token -> config/secret
 - Public channels are visible to everyone in the workspace.
 - `max_members` is not enforced on Slack (deferred as backlog G18); the gateway prints a startup
   warning and reports `0`.
-- One workspace per gateway; message edits and thread replies are ignored; links and mentions arrive
-  in Slack's `<...>` form.
+- One workspace per gateway; message edits and thread replies are ignored; links arrive in Slack's
+  `<...>` form, and a message that mentions another user (`<@ID>` or `<@ID|label>`) without
+  mentioning this bot is dropped.
 - Agent messages over 2000 characters are split by the gateway, and long agent output may also be
   split by Slack around 4000 characters.
 - Known limitation (backlog G20): a permanent per-agent channel error (such as an archived channel or
   missing membership) stalls agents listed after it until fixed.
+
+### Allowed bots
+
+On Slack (`provider = "slack"`), `[[allowed_bots]]` entries in `<root>/config/gateway.toml` let
+named workspace bots (up to 16) message leased sessions as `bot:<name>`:
+
+```toml
+[[allowed_bots]]
+name = "assistant"      # [a-z0-9][a-z0-9-]{0,31}; shown to the session as bot:assistant
+user_id = "U0123456789" # the bot's Slack user ID: matched on its events and used to tag it
+```
+
+- **Place `[[allowed_bots]]` last in `gateway.toml`**: TOML puts any key written after a table
+  header into that table, so top-level keys after `[[allowed_bots]]` are rejected.
+- **Authority and replies**: a bot message uses `Origin::Bot` (`from="bot:<name>"`), carries no
+  more authority than the operator's phone messages (never approval for default-branch,
+  production, secrets, or delete actions), and instructs the session to reply with
+  `send_message(to="human:owner")`.
+- **Budget and refusal notice**: each bot has a shared sliding-window budget across all sessions
+  (`limits.bot_inbound_per_minute = 6` and `limits.bot_inbound_per_hour = 60` in `daemon.toml`).
+  Over-limit messages are refused (not held) and the gateway posts `<@user_id> not delivered: bot
+  message limit reached, wait before sending more`, rate-limited to at most one tagged notice per
+  bot and channel every 10 minutes.
+- **Threads**: thread replies are still ignored; configure your assistant to post in the channel
+  and not start threads.
 
 ## Configure the gateway
 
