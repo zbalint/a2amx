@@ -95,6 +95,7 @@ async fn interactive_presence_accepts_human_send_with_warning_then_allows_grace(
             message: Some(a2amx::wire::HumanOutboundMessage {
                 id: present_id.clone(),
                 from: "presence-sender@host-a".into(),
+                to: "human:owner".into(),
                 subject: "while present".into(),
                 body: "accepted with warning".into(),
             }),
@@ -117,6 +118,7 @@ async fn interactive_presence_accepts_human_send_with_warning_then_allows_grace(
             message: Some(a2amx::wire::HumanOutboundMessage {
                 id: accepted_id.clone(),
                 from: "presence-sender@host-a".into(),
+                to: "human:owner".into(),
                 subject: "while away".into(),
                 body: "accepted".into(),
             }),

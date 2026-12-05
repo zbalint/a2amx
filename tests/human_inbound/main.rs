@@ -21,6 +21,7 @@ use std::time::{Duration, Instant};
 use std::path::Path;
 use std::process::{Command, Output};
 mod bot_inbound;
+mod bot_reply;
 mod gateway_capability;
 mod inbound_admission;
 mod outbound;

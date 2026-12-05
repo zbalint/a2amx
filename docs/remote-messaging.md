@@ -159,7 +159,9 @@ user_id = "U0123456789" # the bot's Slack user ID: matched on its events and use
 - **Authority and replies**: a bot message uses `Origin::Bot` (`from="bot:<name>"`), carries no
   more authority than the operator's phone messages (never approval for default-branch,
   production, secrets, or delete actions), and instructs the session to reply with
-  `send_message(to="human:owner")`.
+  `send_message(to="bot:<name>")`. A `both`-mode session's reply to `bot:<name>` goes out to
+  the session's channel tagging the bot's `<@user_id>` on every piece (send-only sessions are
+  refused, and unknown bot names fail as undeliverable in the gateway).
 - **Budget and refusal notice**: each bot has a shared sliding-window budget across all sessions
   (`limits.bot_inbound_per_minute = 6` and `limits.bot_inbound_per_hour = 60` in `daemon.toml`).
   Over-limit messages are refused (not held) and the gateway posts `<@user_id> not delivered: bot

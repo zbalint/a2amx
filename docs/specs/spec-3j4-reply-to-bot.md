@@ -67,3 +67,25 @@ Trust-boundary dispositions (agent text now reaches a third-party bot and a publ
 ## 6. Post-implementation checks
 
 Live test (owner): Majel posts, the session replies with `send_message(to="bot:majel")`, the reply appears in the agent's channel tagged to her, and she answers. Mutants for the tester: tag only the first piece; resolve the wrong bot; skip the eligibility check for bots; deliver a bot reply to the owner path; fail open on an unknown name.
+
+## Review record
+
+Models: architect Claude Sonnet 5.5; consultant, harness claude (its model is not stated in its reports; reviewed 3j3 to 3j5 together); senior developer, planning, working and advisor Gemini 4 Hydrogen (Medium) (single-model agy harness); tester, planning and working opencode-go/deepseek-v4.1-flash (advisor model not exposed). BLOCKED/amend cycles: 0.
+
+| Found at | By (model) | Problem | Resolution |
+| --- | --- | --- | --- |
+| draft review | consultant | bot envelope still told the agent to reply to `human:owner`, so the live test would depend on luck | envelope sentence names `bot:<name>`, test file in scope (engineering) |
+| draft review | consultant | `HumanOutboundMessage` literals in three test files outside scope; `Outbound` had no `tag` field in the spec; wiring named the wrong file (`relay.rs:51`, not `commands/gateway.rs`); the Discord path was described wrongly (config rejects `allowed_bots` off Slack) | scope, field and path corrected |
+| draft review | consultant | trust boundary: a send-only session could instruct the bot | bot reply needs remote mode `Both` (section 3.1) (engineering; added without a grilling record, told to the owner) |
+| draft review | consultant | queue shared with owner messages; ping-pong bound; unknown bot indistinguishable from a post error | recorded as accepted ceilings (sections 3.8 and 4) |
+| implementation | senior developer's harness | the developer lost its session context after the ACK, with 12 files of draft in the tree (a late `reset_session`, backlog I30) | assignment re-sent self-contained; the draft was reviewed against the spec; no spec change |
+| tester pass | tester | gap M4: a bot reply could skip `remote_ineligible` and no test noticed (authorization path) | closed by `bot_reply_without_a_team_or_active_lease_is_refused_with_not_permitted`, red on the mutant |
+| tester pass | tester | gap M3: only one bot in the gateway tests, so resolving the wrong bot was invisible | closed by `gateway_outbound_tags_each_allowlisted_bot_with_its_own_user_id` |
+| tester pass | tester | gap M20: nothing pinned that the per-sender window is shared with human sends | closed by `bot_reply_shares_sender_rate_window_with_human_outbound` |
+| tester pass | tester | gaps M31/M32: the relay test used a lower bound and ignored the text | exact calls, count, text and order asserted |
+| tester pass | tester | M18 (the fetch-time Both recheck) survives | equivalent while `Session.remote` is immutable; becomes a gap if `RemoteMode` ever becomes mutable |
+| tester pass | tester | deviation: ran `cargo clean -p a2amx`, which deleted 47.7 GiB from the shared target directory | disclosed by the tester; no code effect; cold builds afterwards |
+| architect review | architect | spot-check mutants (skip eligibility for bots, duplicate each tagged post) | both killed by the new tests; no finding |
+| architect review | architect | `resolve_outbound_tag` returns `Result<Option<String>, ()>`; the unit error carries no information | accepted: one caller, one failure meaning (not allowed); revisit if a second failure kind appears (engineering, not cs-driven) |
+
+All changes are `engineering`; none was made to satisfy CodeScene. The developer reported one flake while 68 test binaries compiled under load (`tests/discord/gateway_session.rs`, `gateway_4007_and_4009_clear_session_and_grow_identify_gaps`); it passed on the rerun and is recorded in the backlog.

@@ -51,19 +51,37 @@ impl Runtime {
             .cloned()
     }
 
-    async fn send_to_human(&self, sender: &Session, subject: String, body: String) -> Response {
+    async fn send_to_human(
+        &self,
+        sender: &Session,
+        bot: Option<&str>,
+        subject: String,
+        body: String,
+    ) -> Response {
         if let Some((error_code, message)) =
             self.remote_ineligible(sender, Instant::now(), messaging::Direction::ToHuman)
         {
             return failed(error_code, message);
         }
+        if bot.is_some() && sender.remote() != Some(messaging::RemoteMode::Both) {
+            return failed(
+                code::NOT_PERMITTED,
+                "remote messaging to a bot needs a session that can receive remote messages",
+            );
+        }
+        // shortcut: accepts any syntactically valid bot:<name> without checking gateway.toml's allowlist;
+        // upgrade trigger: gateway reports allowed_bots to the daemon if senders hit unknown-bot failures often.
         let sender_id = &sender.id().0;
+        let recipient_address = bot.map_or_else(
+            || messaging::HUMAN_SESSION.into(),
+            |name| format!("{}{name}", messaging::BOT_SESSION_PREFIX),
+        );
         let new = NewMessage {
             boot: self.boot.clone(),
             sender_session: sender_id.into(),
             sender_address: messaging::address(sender.name(), sender_id, &self.host_name),
             recipient_session: messaging::HUMAN_SESSION.into(),
-            recipient_address: messaging::HUMAN_SESSION.into(),
+            recipient_address,
             subject,
             body,
         };
@@ -86,9 +104,12 @@ impl Runtime {
                 id: format!("m_{seq}"),
                 recipient_hold: None,
                 recipient_quota: None,
-                owner_present: self
-                    .owner_cause(sender_id, Instant::now())
-                    .map(|(cause, away_secs)| owner_present_message(cause, away_secs)),
+                owner_present: if bot.is_some() {
+                    None
+                } else {
+                    self.owner_cause(sender_id, Instant::now())
+                        .map(|(cause, away_secs)| owner_present_message(cause, away_secs))
+                },
             },
             Err((error_code, message)) => failed(error_code, message),
         }
@@ -145,7 +166,10 @@ impl Runtime {
             return failed(code::INTERNAL, "sender session is unavailable");
         };
         if to == messaging::HUMAN_SESSION {
-            return self.send_to_human(&sender, subject, body).await;
+            return self.send_to_human(&sender, None, subject, body).await;
+        }
+        if let Some(bot) = messaging::parse_bot_address(&to) {
+            return self.send_to_human(&sender, Some(bot), subject, body).await;
         }
         let recipient = match self.routable_recipient(&sender, &to) {
             Ok(recipient) => recipient,
@@ -310,6 +334,8 @@ impl Runtime {
                 .map(|(_, sender)| {
                     self.remote_ineligible(&sender, Instant::now(), messaging::Direction::ToHuman)
                         .is_none()
+                        && (messaging::parse_bot_address(&message.recipient_address).is_none()
+                            || sender.remote() == Some(messaging::RemoteMode::Both))
                 })
                 .unwrap_or(false);
             if !eligible {
@@ -339,6 +365,7 @@ impl Runtime {
                     message: Some(HumanOutboundMessage {
                         id: format!("m_{}", message.seq),
                         from: message.sender_address,
+                        to: message.recipient_address,
                         subject: message.subject,
                         body: message.body,
                     }),

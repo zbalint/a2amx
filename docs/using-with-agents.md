@@ -26,7 +26,8 @@ How-to for operators giving agents peer-message instructions and avoiding creden
 - A sender's `accepted` means the daemon took the message, not that it was delivered.
   Check `message_status` when the reply matters.
 
-To message the paired human, use the `human:owner` address. A remote-enabled caller gets a
+To message the paired human, use the `human:owner` address (or `bot:<name>` to reply to an
+allowlisted Slack bot from a `both`-mode session). A remote-enabled caller gets a
 top-level `owner` field in `list_agents`, showing whether the owner is present or away for that
 session. Sending while the owner is present still succeeds and the accepted result carries an
 `owner_present` warning; other sessions can still message the owner. See [Remote messaging](remote-messaging.md).

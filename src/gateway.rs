@@ -35,6 +35,7 @@ pub struct Outbound {
     pub id: String,
     pub channel: String,
     pub pieces: Vec<String>,
+    pub tag: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -51,6 +52,7 @@ pub struct Gateway {
     channels: HashMap<String, String>,
     seen: BTreeMap<String, u64>,
     held: Option<HumanOutboundMessage>,
+    allowed_bots: HashMap<String, String>,
     bot_notices: HashMap<(String, String), Instant>,
     notice_interval: Duration,
 }
@@ -69,9 +71,15 @@ impl Gateway {
             channels: HashMap::new(),
             seen,
             held: None,
+            allowed_bots: HashMap::new(),
             bot_notices: HashMap::new(),
             notice_interval: DEFAULT_BOT_NOTICE_INTERVAL,
         })
+    }
+
+    pub fn with_allowed_bots(mut self, bots: impl IntoIterator<Item = (String, String)>) -> Self {
+        self.allowed_bots = bots.into_iter().collect();
+        self
     }
 
     pub fn with_notice_interval(mut self, interval: Duration) -> Self {
@@ -184,8 +192,14 @@ impl Gateway {
                 self.held = Some(message);
             }
             if let Some(message) = self.held.as_ref() {
+                let Ok(tag) = resolve_outbound_tag(&message.to, &self.allowed_bots) else {
+                    let id = message.id.clone();
+                    report_done(daemon, &id, false).await?;
+                    self.held = None;
+                    continue;
+                };
                 if let Some(channel) = self.channel_for(&message.from) {
-                    return Ok(Next::Send(render_outbound(message, channel)));
+                    return Ok(Next::Send(render_outbound(message, channel, tag)));
                 }
                 let agents = self.agents(daemon).await?;
                 if let Some(agent) = agents
@@ -311,7 +325,20 @@ impl Gateway {
     }
 }
 
-fn render_outbound(message: &HumanOutboundMessage, channel: &str) -> Outbound {
+fn resolve_outbound_tag(
+    to: &str,
+    allowed_bots: &HashMap<String, String>,
+) -> Result<Option<String>, ()> {
+    if to == messaging::HUMAN_SESSION {
+        return Ok(None);
+    }
+    let Some(name) = messaging::parse_bot_address(to) else {
+        return Err(());
+    };
+    allowed_bots.get(name).cloned().map(Some).ok_or(())
+}
+
+fn render_outbound(message: &HumanOutboundMessage, channel: &str, tag: Option<String>) -> Outbound {
     let text = if message.subject.is_empty() || message.subject == messaging::HUMAN_SUBJECT {
         message.body.clone()
     } else {
@@ -321,6 +348,7 @@ fn render_outbound(message: &HumanOutboundMessage, channel: &str) -> Outbound {
         id: message.id.clone(),
         channel: channel.to_owned(),
         pieces: split_message(&text, MAX_CHAT_CHARS),
+        tag,
     }
 }
 

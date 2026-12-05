@@ -489,7 +489,9 @@ machine; there is no central-versus-host split yet.
   the daemon sets the sender, never the caller. Allowlisted Slack bots (`[[allowed_bots]]` in
   `gateway.toml`) arrive via `Request::BotInbound` as `bot:<name>` (`Origin::Bot`), subject to the
   same remote-lease checks (`messaging::is_remote_sender`) and shared per-bot minute/hour sliding
-  windows (`limits.bot_inbound_per_minute`, `limits.bot_inbound_per_hour`).
+  windows (`limits.bot_inbound_per_minute`, `limits.bot_inbound_per_hour`); `both`-mode sessions
+  can reply to `bot:<name>` via `send_message`, sharing the `human:owner` outbound queue
+  (`recipient_address = bot:<name>`) without the `owner_present` warning.
 - **Remote gateway.** `a2amx gateway up` starts the gateway in the background by default (or keeps
   it attached with `--foreground`). For `up --pair`, `gateway_launch` first starts a confined
   foreground `gateway run --pair-only` step with the inherited terminal, then hands the same lock
@@ -506,7 +508,8 @@ machine; there is no central-versus-host split yet.
   channel mapping, message splitting) through the `chat` seam (`ChatProvider` / `ChatWatch`),
   implemented by the `discord` and `slack` clients (the Slack watch owns the `<@ID>` mention
   filter and `allowed_bots` matching, and `send_tagged` writes `<@user_id>` prefixes only from
-  allowlist IDs), with config under `<root>/config/gateway.toml`,
+  allowlist IDs), resolves outbound `bot:<name>` replies through `allowed_bots` to tag every
+  split piece (or drops unknown bot names with `sent = false`), with config under `<root>/config/gateway.toml`,
   tokens under `<root>/config/secrets/` (`discord.token` for Discord; `slack-bot.token` and
   `slack-app.token` for Slack), and pairing under
   `<root>/state/gateway/` (`relay_files`). The `discord` and `slack` REST clients share the

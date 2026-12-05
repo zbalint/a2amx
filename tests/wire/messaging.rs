@@ -217,6 +217,7 @@ fn human_outbound_requests_and_response_use_exact_shapes() {
         message: Some(a2amx::wire::HumanOutboundMessage {
             id: "m_7".into(),
             from: "agent-plan@host-a".into(),
+            to: "human:owner".into(),
             subject: "Parser issue".into(),
             body: "I found the regression.".into(),
         }),
@@ -224,10 +225,15 @@ fn human_outbound_requests_and_response_use_exact_shapes() {
     let response_json = serde_json::to_string(&response).unwrap();
     assert_eq!(
         response_json,
-        r#"{"type":"human_outbound","message":{"id":"m_7","from":"agent-plan@host-a","subject":"Parser issue","body":"I found the regression."}}"#
+        r#"{"type":"human_outbound","message":{"id":"m_7","from":"agent-plan@host-a","to":"human:owner","subject":"Parser issue","body":"I found the regression."}}"#
     );
     assert_eq!(
         serde_json::from_str::<Response>(&response_json).unwrap(),
+        response
+    );
+    let legacy_json = r#"{"type":"human_outbound","message":{"id":"m_7","from":"agent-plan@host-a","subject":"Parser issue","body":"I found the regression."}}"#;
+    assert_eq!(
+        serde_json::from_str::<Response>(legacy_json).unwrap(),
         response
     );
     let empty = Response::HumanOutbound { message: None };

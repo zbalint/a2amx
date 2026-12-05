@@ -388,8 +388,14 @@ pub enum Response {
 pub struct HumanOutboundMessage {
     pub id: String,
     pub from: String,
+    #[serde(default = "default_human_outbound_to")]
+    pub to: String,
     pub subject: String,
     pub body: String,
+}
+
+fn default_human_outbound_to() -> String {
+    crate::messaging::HUMAN_SESSION.into()
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

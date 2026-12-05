@@ -136,6 +136,7 @@ async fn settled_rx(rx: tokio::sync::oneshot::Receiver<anyhow::Result<()>>) -> a
         .expect("relay thread finished without panic")
 }
 
+mod bot_reply;
 mod config_loading;
 mod gateway_token_and_client;
 mod outbound_and_reconnect;

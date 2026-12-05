@@ -10,7 +10,7 @@ use tokio::sync::{mpsc, oneshot};
 use super::*;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-enum Call {
+pub(super) enum Call {
     EnsureCategory(String),
     EnsureTextChannel {
         category: String,
@@ -28,7 +28,7 @@ enum Call {
 }
 
 #[derive(Clone)]
-struct StubProvider {
+pub(super) struct StubProvider {
     name: &'static str,
     accept_user_id: bool,
     fail_send_on: Option<usize>,
@@ -37,12 +37,12 @@ struct StubProvider {
     rx: Arc<Mutex<Option<mpsc::Receiver<anyhow::Result<Event>>>>>,
 }
 
-struct StubWatch {
+pub(super) struct StubWatch {
     rx: mpsc::Receiver<anyhow::Result<Event>>,
 }
 
 impl StubProvider {
-    fn new(
+    pub(super) fn new(
         name: &'static str,
         accept_user_id: bool,
     ) -> (Self, mpsc::Sender<anyhow::Result<Event>>) {
@@ -60,12 +60,12 @@ impl StubProvider {
         )
     }
 
-    fn fail_send_on(mut self, nth: usize) -> Self {
+    pub(super) fn fail_send_on(mut self, nth: usize) -> Self {
         self.fail_send_on = Some(nth);
         self
     }
 
-    fn calls(&self) -> Vec<Call> {
+    pub(super) fn calls(&self) -> Vec<Call> {
         self.calls.lock().unwrap().clone()
     }
 }

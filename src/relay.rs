@@ -43,12 +43,18 @@ pub async fn run<P: ChatProvider>(loaded: Loaded, chat: P, mut io: Io) -> anyhow
     };
 
     let state_path = loaded.layout.seen();
+    let allowed_bots = loaded
+        .config
+        .allowed_bots
+        .iter()
+        .map(|bot| (bot.name.clone(), bot.user_id.clone()));
     let mut relay = Relay {
         layout: loaded.layout.clone(),
         paired_author: paired_author.clone(),
         daemon,
         chat,
-        gateway: Gateway::new(state_path, paired_author, control.id)?,
+        gateway: Gateway::new(state_path, paired_author, control.id)?
+            .with_allowed_bots(allowed_bots),
         config: loaded.config,
         category_ids: HashMap::new(),
         channel_ids: HashMap::new(),
@@ -336,7 +342,9 @@ impl<P: ChatProvider> Relay<P> {
             match self.gateway.outbound(&mut self.daemon).await? {
                 Next::Idle => return Ok(()),
                 Next::Send(outbound) => {
-                    let sent = self.send_pieces(&outbound.channel, &outbound.pieces).await;
+                    let sent = self
+                        .send_pieces(&outbound.channel, outbound.tag.as_deref(), &outbound.pieces)
+                        .await;
                     self.gateway
                         .outbound_done(&mut self.daemon, &outbound.id, sent)
                         .await?;
@@ -359,9 +367,13 @@ impl<P: ChatProvider> Relay<P> {
         }
     }
 
-    async fn send_pieces(&self, channel: &str, pieces: &[String]) -> bool {
+    async fn send_pieces(&self, channel: &str, tag: Option<&str>, pieces: &[String]) -> bool {
         for piece in pieces {
-            if let Err(error) = self.chat.send(channel, piece).await {
+            let result = match tag {
+                Some(user_id) => self.chat.send_tagged(channel, user_id, piece).await,
+                None => self.chat.send(channel, piece).await,
+            };
+            if let Err(error) = result {
                 tracing::warn!(%error, provider = self.chat.name(), "chat outbound post failed");
                 return false;
             }
