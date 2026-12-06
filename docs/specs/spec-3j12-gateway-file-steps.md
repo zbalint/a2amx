@@ -2,7 +2,7 @@
 
 ## 0. Status
 
-DRAFT (consultant review absorbed, section 8; lock pending). Location: main checkout `/home/zbalint/workspace/a2amx`, branch `develop`, clean tree at the commit that locks this spec. Context: `a2amx-codescene-refactor-3j12-2026-12-06`. Developer plan file: `target/scratch/3j12/plan.md`.
+LOCKED (consultant review absorbed, section 8). Location: main checkout `/home/zbalint/workspace/a2amx`, branch `develop`, clean tree at the commit that locks this spec. Context: `a2amx-codescene-refactor-3j12-2026-12-06`. Developer plan file: `target/scratch/3j12/plan.md`.
 Developer: senior (the module validates the `allowed_bots` allowlist, which decides which Slack bots may message sessions, so a weakened check is a trust-boundary change).
 
 **Scope (may be edited):** `src/config/gateway_file.rs`; new `tests/gateway_file_errors.rs` (pure, no daemon).
