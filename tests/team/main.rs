@@ -44,6 +44,7 @@ fn run_binary_in_with_home_and_runtime(
 }
 
 mod dry_run;
+mod global_guard;
 mod lifecycle;
 mod parse_and_guards;
 mod parse_sessions;

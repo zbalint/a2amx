@@ -2,7 +2,7 @@
 
 ## 0. Status
 
-LOCKED (consultant review absorbed, section 8). Location: main checkout `/home/zbalint/workspace/a2amx`, branch `develop`, clean tree at the commit that locks this spec. Context: `a2amx-codescene-refactor-3j11-2026-12-06`. Developer plan file: `target/scratch/3j11/plan.md`.
+ACCEPTED (implementation committed with this record). Locked after consultant review (section 8); pin corrections in section 9. Location: main checkout `/home/zbalint/workspace/a2amx`, branch `develop`, clean tree at the commit that locks this spec. Context: `a2amx-codescene-refactor-3j11-2026-12-06`. Developer plan file: `target/scratch/3j11/plan.md`.
 Developer: senior (a safety path: a wrong prefix lets `team up` start a team in `/etc` or a home directory; the pins are the contract).
 
 **Scope (may be edited):** `src/team/directory.rs`; one new test file `tests/team/global_guard.rs` with `mod global_guard;` added to `tests/team/main.rs` (alphabetical). No existing test is edited or moved.
@@ -50,7 +50,7 @@ New file `tests/team/global_guard.rs` (own file: `parse_and_guards.rs` already c
 6. `global_guard_refuses_every_user_data_folder_under_home`: each of the ten names under `/home/u` refused as `a user-data folder`, and `/home/u/<name>/p` allowed. (`Library` and `Applications` are also system paths at the root, but `/home/u/Library` does not start with `/Library`, so only the home rule can answer here.)
 7. `global_guard_answers_system_before_container`: `check_global_allowed("/tmp", None, root = "/tmp")` is refused as `the a2amx directory or a system directory`, not as a container. This is the only input where the system and container rules overlap (the `root` parameter), so it is the only pin that kills a swap of `system_reason` and `container_reason`. Home before system and home before container are already pinned (`parse_and_guards.rs:263,274`).
 8. `team_name_slug_drops_leading_and_collapses_separators`: `/work/__a` -> `a`, `/work/a__b..c` -> `a-b-c`, `/work/a_` -> `a`, `/work/Caf\u{e9}x` -> `caf-x` (a non-ASCII character is a separator), `/work/A1_b2` -> `a1-b2`.
-9. `team_name_is_bounded_at_forty_and_a_cut_dash_is_trimmed`: a 40-letter name is kept as is; 41 letters give 40; 40 letters plus `-x` give the 40 letters; and `/work/` + 20 `a` + `-` + 19 `b` + `-x` (a dash at byte 40 before the cut) gives `a`x20 `-` `b`x19. The existing `parse_and_guards.rs:24` case (39 `a` + `-` + 30 `b` gives 39 `a`) is the one that kills "trim removed"; this pin keeps a second one here.
+9. `team_name_is_bounded_at_forty_and_a_cut_dash_is_trimmed`: a 40-letter name is kept as is; 41 letters give 40; 40 letters plus `-x` give the 40 letters; and `/work/` + 19 `a` + `-` + 19 `b` + `-x` (a dash at byte 39, so the cut keeps it) gives `a`x19 `-` `b`x19: the case that kills "trim removed" (corrected in section 9; the first draft used 20 `a`, whose dash falls at byte 40 and is cut away).
 
 ## 5. Mutation plan (for the tester)
 
@@ -76,3 +76,17 @@ Behaviour changes of any kind (a new protected path, a different reason string),
 ## 8. Review record (pre-lock)
 
 Consultant findings, all accepted: (F1) pin 7 did not separate the system and container rules, so the order mutant survived: the only overlap is the `root` parameter, pin 7 now asserts `/tmp` with root `/tmp`; (F2) pin 4 contradicted itself for `/home` under the default home; now `user_home = None`; (F3) the claims row listed too few existing pins, corrected to the exact assertions; (F4) the WSL and drive predicates have no root check, so a relative path is refused today; stated in the target, and the differential covers relative and empty paths; (F5) pin 9's name leaned on an existing case, renamed and a dash-at-the-cut case added; (F6) wording (four checks, byte rule for a drive); (F7) a slice-pattern shape that removes the length arithmetic is offered as an accepted alternative, with the `SYSTEM_DIRECTORIES` comment naming `is_wsl_system`; (F8) mutation plan extended. Claims 2 and 3 and the old/new walk of the reasons were confirmed by hand, with no differing input found.
+
+## 9. Review record
+
+Models: architect Claude Sonnet 5.5; consultant Claude (pre-lock review only); developer (senior, agy) Gemini 4 Hydrogen (Medium); tester (omp) opencode-go/deepseek-v4.1-flash. BLOCKED/amend cycles: 0.
+
+| Where found | By | Problem | Resolution | Tag |
+| --- | --- | --- | --- | --- |
+| Draft | architect | Pin 7 did not separate the system and container rules (order mutant would survive); pin 4 contradicted itself for `/home`; the claims row listed too few existing pins; pin 9's name leaned on an existing case; the WSL and drive predicates' lack of a root check was unstated (`#review-miss`: an order pin needs an input both rules answer) | consultant F1-F8, all absorbed before the lock (section 8) | engineering |
+| Tester pass | tester | The spec's pin 9 case (`20a-19b-x`) did not kill "trim removed": `truncate(40)` drops the dash at byte 40, so the claim "keeps a second one here" was false (architect miss: the byte arithmetic was not worked) | fix request 1: case `19a-19b-x` (39 bytes, dash at byte 39); the senior developer showed the mutant now fails it | engineering |
+| Tester pass | tester | Gap: a root-component check added to `is_component` or `is_mnt_drive` survived (relative and empty paths unpinned); the spec had declared them unpinned | fix request 1: pin `global_guard_judges_a_relative_path_by_its_components` (a safety path takes the pin, not a debt row); both mutants now fail it | engineering |
+| Tester pass | tester | Swapping the container-table and other-users-home checks survives | equivalent: the two sets are disjoint; no debt row | engineering |
+| Architect review | architect | `is_system_prefix` is a one-caller helper that exists to keep `system_reason` short | kept: it names a concept (the prefix tables plus the a2amx root) and the two parts of the old function read separately; no other change | engineering |
+
+Result: 97 mutants (every table entry dropped, entry misspelled, the predicates, reason strings, the check order, the slug rules), 94 killed, 1 equivalent, 2 gaps closed by the relative-path pin. The tester's independent differential (2,317,092 old-vs-new comparisons over absolute and relative paths, both home settings) found no difference; the developer's own run agreed. `cargo test --test team` 154 passed; whole `cargo test` recorded in the commit message; `src/team/directory.rs` and `tests/team/global_guard.rs` cs 10.00, no warn. No verification-debt row is added.
