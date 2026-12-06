@@ -2,7 +2,7 @@
 
 ## 0. Status
 
-LOCKED (consultant review absorbed, section 8). Location: main checkout `/home/zbalint/workspace/a2amx`, branch `develop`, clean tree at the commit that locks this spec. Context: `a2amx-codescene-refactor-3j12-2026-12-06`. Developer plan file: `target/scratch/3j12/plan.md`.
+ACCEPTED (implementation committed with this record). Locked after consultant review (section 8). Location: main checkout `/home/zbalint/workspace/a2amx`, branch `develop`, clean tree at the commit that locks this spec. Context: `a2amx-codescene-refactor-3j12-2026-12-06`. Developer plan file: `target/scratch/3j12/plan.md`.
 Developer: senior (the module validates the `allowed_bots` allowlist, which decides which Slack bots may message sessions, so a weakened check is a trust-boundary change).
 
 **Scope (may be edited):** `src/config/gateway_file.rs`; new `tests/gateway_file_errors.rs` (pure, no daemon).
@@ -74,3 +74,15 @@ Every message text altered; every branch of `parse_allowed_bot` and `away_tag_bo
 ## 8. Review record (pre-lock)
 
 Consultant findings, all accepted: (F1) two of the in-entry order pairs and the away-bot duplicate/unknown order are equivalent mutants (an invalid value can never equal an accepted one), the pin keeps only reachable pairs; (F2) the settings types have no `PartialEq`, so pin 5 compares field by field; (F3) the accept cases assert each loaded value with a different value per key; (F4) the toml crate's message is not pinned, and pin 3's texts have their own shapes; (F5) the provider/workspace swap is nearly unconstructible; (F6) read_secure's refusals still name the path (`tests/config.rs:650`), symlink case added; (F7) item 6 as drafted did not compile (partial move), `Option::take` for the two workspace keys; (F8) `parse_away_tag_bot`, `Option<&str>`; (F9) sources are built with `vec![..]` then `extend`, and data-only length is accepted debt; (F10) one error style: every `bail!("{}", file_error(..))` becomes `return Err(..)`. The architect also dropped the section 5 mutant "away_tag source Default for a written false" (already killed by `tests/config.rs:423-433`).
+
+## 9. Review record
+
+Models: architect Claude Sonnet 5.5; consultant Claude (pre-lock review only); developer (senior, agy) Gemini 4 Hydrogen (Medium); tester (omp) opencode-go/deepseek-v4.1-flash. BLOCKED/amend cycles: 0.
+
+| Where found | By | Problem | Resolution | Tag |
+| --- | --- | --- | --- | --- |
+| Draft review | consultant | Ten findings: equivalent order pins promised, item 6 did not compile (partial move), no `PartialEq` for pin 5, toml wording pinned, accept cases without values, naming and error style | all absorbed before the lock (section 8) | engineering |
+| Tester pass | tester | Gap: the provider error text was pinned by `contains` only (mutant appending `!` survived); not on the allowlist path | architect added `refused_provider_exact_message`, shown killing the mutant | engineering |
+| Architect review | architect | Pin tests are few large multi-branch tests (`refused_allowed_bots_branches_exact_messages` 74 lines), against "add a named test per behavior" | accepted: each asserts one error family, cs 10.00; noted, not split | engineering |
+
+Result: 67 mutants (62 killed, 4 equivalent, 1 gap closed by the provider pin); equivalents: name syntax vs duplicate name, user id syntax vs duplicate user id, away bot duplicate vs unknown, `Option::take` vs clone. Differentials (developer 180 cases, tester 329) found no difference. `src/config/gateway_file.rs` and `tests/gateway_file_errors.rs` cs 10.00, no warn. No verification-debt row.

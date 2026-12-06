@@ -2,7 +2,7 @@ use std::fs;
 use std::path::Path;
 use std::time::Duration;
 
-use anyhow::{Context, anyhow, bail};
+use anyhow::{Context, anyhow};
 use serde::Deserialize;
 
 use super::{
@@ -255,21 +255,48 @@ fn parse_away_tag(
     match raw {
         None => Ok((false, Source::Default)),
         Some(false) => Ok((false, Source::File)),
-        Some(true) if provider != Provider::Slack => {
-            bail!(
-                "{}",
-                file_error(
-                    path,
-                    "away_tag",
-                    format!(
-                        "only supported for provider \"slack\", not \"{}\"",
-                        provider.label()
-                    )
-                )
-            );
-        }
+        Some(true) if provider != Provider::Slack => Err(file_error(
+            path,
+            "away_tag",
+            format!(
+                "only supported for provider \"slack\", not \"{}\"",
+                provider.label()
+            ),
+        )),
         Some(true) => Ok((true, Source::File)),
     }
+}
+
+fn parse_away_tag_bot(
+    path: &Path,
+    allowed_bots: &[AllowedBot],
+    accepted: &[String],
+    name: String,
+) -> anyhow::Result<String> {
+    if accepted.contains(&name) {
+        return Err(file_error(
+            path,
+            "away_tag_bots",
+            format!("duplicate bot name \"{name}\""),
+        ));
+    }
+    if !allowed_bots.iter().any(|bot| bot.name == name) {
+        let known = if allowed_bots.is_empty() {
+            "none".to_owned()
+        } else {
+            allowed_bots
+                .iter()
+                .map(|bot| bot.name.as_str())
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+        return Err(file_error(
+            path,
+            "away_tag_bots",
+            format!("unknown bot \"{name}\" (known allowed_bots: {known})"),
+        ));
+    }
+    Ok(name)
 }
 
 fn parse_away_tag_bots(
@@ -282,38 +309,48 @@ fn parse_away_tag_bots(
     };
     let mut bots = Vec::with_capacity(entries.len());
     for name in entries {
-        if bots.contains(&name) {
-            bail!(
-                "{}",
-                file_error(
-                    path,
-                    "away_tag_bots",
-                    format!("duplicate bot name \"{name}\"")
-                )
-            );
-        }
-        if !allowed_bots.iter().any(|bot| bot.name == name) {
-            let known = if allowed_bots.is_empty() {
-                "none".to_owned()
-            } else {
-                allowed_bots
-                    .iter()
-                    .map(|bot| bot.name.as_str())
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            };
-            bail!(
-                "{}",
-                file_error(
-                    path,
-                    "away_tag_bots",
-                    format!("unknown bot \"{name}\" (known allowed_bots: {known})")
-                )
-            );
-        }
-        bots.push(name);
+        bots.push(parse_away_tag_bot(path, allowed_bots, &bots, name)?);
     }
     Ok((bots, Source::File))
+}
+
+fn parse_allowed_bot(
+    path: &Path,
+    entry: FileAllowedBot,
+    accepted: &[AllowedBot],
+) -> anyhow::Result<AllowedBot> {
+    if !crate::messaging::valid_bot_name(&entry.name) {
+        return Err(file_error(
+            path,
+            "allowed_bots.name",
+            "must match [a-z0-9][a-z0-9-]{0,31}",
+        ));
+    }
+    if accepted.iter().any(|bot| bot.name == entry.name) {
+        return Err(file_error(
+            path,
+            "allowed_bots.name",
+            format!("duplicate bot name \"{}\"", entry.name),
+        ));
+    }
+    if !crate::slack::valid_user_id(&entry.user_id) {
+        return Err(file_error(
+            path,
+            "allowed_bots.user_id",
+            "must be a Slack user ID (U or W followed by capital letters and digits)",
+        ));
+    }
+    if accepted.iter().any(|bot| bot.user_id == entry.user_id) {
+        return Err(file_error(
+            path,
+            "allowed_bots.user_id",
+            format!("duplicate user_id \"{}\"", entry.user_id),
+        ));
+    }
+    Ok(AllowedBot {
+        name: entry.name,
+        user_id: entry.user_id,
+    })
 }
 
 fn parse_allowed_bots(
@@ -325,77 +362,25 @@ fn parse_allowed_bots(
         return Ok((Vec::new(), Source::Default));
     };
     if provider != Provider::Slack {
-        bail!(
-            "{}",
-            file_error(
-                path,
-                "allowed_bots",
-                format!(
-                    "only supported for provider \"slack\", not \"{}\"",
-                    provider.label()
-                )
-            )
-        );
+        return Err(file_error(
+            path,
+            "allowed_bots",
+            format!(
+                "only supported for provider \"slack\", not \"{}\"",
+                provider.label()
+            ),
+        ));
     }
     if entries.len() > MAX_ALLOWED_BOTS {
-        bail!(
-            "{}",
-            file_error(
-                path,
-                "allowed_bots",
-                format!("at most {MAX_ALLOWED_BOTS} entries are allowed")
-            )
-        );
+        return Err(file_error(
+            path,
+            "allowed_bots",
+            format!("at most {MAX_ALLOWED_BOTS} entries are allowed"),
+        ));
     }
     let mut bots = Vec::with_capacity(entries.len());
     for entry in entries {
-        if !crate::messaging::valid_bot_name(&entry.name) {
-            bail!(
-                "{}",
-                file_error(
-                    path,
-                    "allowed_bots.name",
-                    "must match [a-z0-9][a-z0-9-]{0,31}"
-                )
-            );
-        }
-        if bots.iter().any(|bot: &AllowedBot| bot.name == entry.name) {
-            bail!(
-                "{}",
-                file_error(
-                    path,
-                    "allowed_bots.name",
-                    format!("duplicate bot name \"{}\"", entry.name)
-                )
-            );
-        }
-        if !crate::slack::valid_user_id(&entry.user_id) {
-            bail!(
-                "{}",
-                file_error(
-                    path,
-                    "allowed_bots.user_id",
-                    "must be a Slack user ID (U or W followed by capital letters and digits)"
-                )
-            );
-        }
-        if bots
-            .iter()
-            .any(|bot: &AllowedBot| bot.user_id == entry.user_id)
-        {
-            bail!(
-                "{}",
-                file_error(
-                    path,
-                    "allowed_bots.user_id",
-                    format!("duplicate user_id \"{}\"", entry.user_id)
-                )
-            );
-        }
-        bots.push(AllowedBot {
-            name: entry.name,
-            user_id: entry.user_id,
-        });
+        bots.push(parse_allowed_bot(path, entry, &bots)?);
     }
     Ok((bots, Source::File))
 }
@@ -405,10 +390,11 @@ fn parse_provider(path: &Path, raw: Option<&str>) -> anyhow::Result<(Provider, S
         return Ok((Provider::Discord, Source::Default));
     };
     let Some(provider) = Provider::parse(raw) else {
-        bail!(
-            "{}",
-            file_error(path, "provider", "must be one of: discord, slack")
-        );
+        return Err(file_error(
+            path,
+            "provider",
+            "must be one of: discord, slack",
+        ));
     };
     Ok((provider, Source::File))
 }
@@ -423,14 +409,13 @@ fn resolve_workspace_id(
         (Some(value), None) => ("workspace_id", value),
         (None, Some(value)) => ("guild_id", value),
         (None, None) => return Ok((None, Source::Default)),
-        (Some(_), Some(_)) => bail!(
-            "{}",
-            file_error(
+        (Some(_), Some(_)) => {
+            return Err(file_error(
                 path,
                 "workspace_id",
-                "guild_id is the old name of this key; set only one"
-            )
-        ),
+                "guild_id is the old name of this key; set only one",
+            ));
+        }
     };
     if !provider.valid_workspace_id(&value) {
         let expected = match provider {
@@ -439,34 +424,38 @@ fn resolve_workspace_id(
                 "must be a Slack workspace ID (T followed by capital letters and digits)"
             }
         };
-        bail!("{}", file_error(path, key, expected));
+        return Err(file_error(path, key, expected));
     }
     Ok((Some(value), Source::File))
 }
 
-pub fn load_gateway(layout: &Layout) -> anyhow::Result<LoadedGateway> {
-    let path = layout.gateway_config();
-    let text = match fs::symlink_metadata(&path) {
+fn read_gateway_file(path: &Path) -> anyhow::Result<GatewayFile> {
+    let text = match fs::symlink_metadata(path) {
         Ok(_) => {
-            let bytes = crate::relay_files::read_secure(&path)?;
-            Some(
-                String::from_utf8(bytes)
-                    .map_err(|_| anyhow!("{}: gateway.toml is not UTF-8", path.display()))?,
-            )
+            let bytes = crate::relay_files::read_secure(path)?;
+            String::from_utf8(bytes)
+                .map_err(|_| anyhow!("{}: gateway.toml is not UTF-8", path.display()))?
         }
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            return Ok(GatewayFile::default());
+        }
         Err(error) => {
             return Err(error).with_context(|| format!("cannot inspect {}", path.display()));
         }
     };
-    let file: GatewayFile = text
-        .as_deref()
-        .map(|text| toml::from_str(text).map_err(|error| anyhow!("{}: {error}", path.display())))
-        .transpose()?
-        .unwrap_or_default();
-    let (provider, provider_source) = parse_provider(&path, file.provider.as_deref())?;
-    let (workspace_id, workspace_source) =
-        resolve_workspace_id(&path, provider, file.workspace_id, file.guild_id)?;
+    toml::from_str(&text).map_err(|error| anyhow!("{}: {error}", path.display()))
+}
+
+fn parse_millis(
+    path: &Path,
+    key: &'static str,
+    raw: Option<&str>,
+) -> anyhow::Result<Option<Duration>> {
+    raw.map(|value| parse_limited_duration(path, key, value, DurationRule::Millis))
+        .transpose()
+}
+
+fn check_control_names(path: &Path, file: &GatewayFile) -> anyhow::Result<()> {
     for (key, value) in [
         ("control_category", file.control_category.as_deref()),
         ("control_channel", file.control_channel.as_deref()),
@@ -474,40 +463,30 @@ pub fn load_gateway(layout: &Layout) -> anyhow::Result<LoadedGateway> {
         if let Some(value) = value
             && !crate::relay_files::valid_name(value)
         {
-            bail!(
-                "{}",
-                file_error(
-                    &path,
-                    key,
-                    "must start with a lowercase letter or digit and contain only lowercase letters, digits, or '-'"
-                )
-            );
+            return Err(file_error(
+                path,
+                key,
+                "must start with a lowercase letter or digit and contain only lowercase letters, digits, or '-'",
+            ));
         }
     }
+    Ok(())
+}
+
+fn resolve_settings(
+    path: &Path,
+    provider: Provider,
+    file: GatewayFile,
+) -> anyhow::Result<(GatewaySettings, Vec<(&'static str, Source)>)> {
+    check_control_names(path, &file)?;
     let max_members = file
         .max_members
-        .map(|value| parse_counter(&path, "max_members", value))
+        .map(|value| parse_counter(path, "max_members", value))
         .transpose()?;
-    let sync = file
-        .sync
-        .as_deref()
-        .map(|value| parse_limited_duration(&path, "sync", value, DurationRule::Millis))
-        .transpose()?;
-    let idle = file
-        .idle
-        .as_deref()
-        .map(|value| parse_limited_duration(&path, "idle", value, DurationRule::Millis))
-        .transpose()?;
-    let member_check = file
-        .member_check
-        .as_deref()
-        .map(|value| parse_limited_duration(&path, "member_check", value, DurationRule::Millis))
-        .transpose()?;
-    let reconnect = file
-        .reconnect
-        .as_deref()
-        .map(|value| parse_limited_duration(&path, "reconnect", value, DurationRule::Millis))
-        .transpose()?;
+    let sync = parse_millis(path, "sync", file.sync.as_deref())?;
+    let idle = parse_millis(path, "idle", file.idle.as_deref())?;
+    let member_check = parse_millis(path, "member_check", file.member_check.as_deref())?;
+    let reconnect = parse_millis(path, "reconnect", file.reconnect.as_deref())?;
     let (control_category, category_source) =
         resolve("a2amx".to_owned(), file.control_category, None);
     let (control_channel, channel_source) =
@@ -517,21 +496,17 @@ pub fn load_gateway(layout: &Layout) -> anyhow::Result<LoadedGateway> {
     let (idle, idle_source) = resolve(Duration::from_secs(1), idle, None);
     let (member_check, member_source) = resolve(Duration::from_secs(60), member_check, None);
     let (reconnect, reconnect_source) = resolve(Duration::from_secs(5), reconnect, None);
-    let (api_base, _) = resolve(
-        "https://discord.com/api/v10".to_owned(),
-        file.api_base,
-        None,
-    );
-    let (gateway_url, _) = resolve(
-        "wss://gateway.discord.gg".to_owned(),
-        file.gateway_url,
-        None,
-    );
+    let api_base = file
+        .api_base
+        .unwrap_or_else(|| "https://discord.com/api/v10".to_owned());
+    let gateway_url = file
+        .gateway_url
+        .unwrap_or_else(|| "wss://gateway.discord.gg".to_owned());
     let (allowed_bots, allowed_bots_source) =
-        parse_allowed_bots(&path, provider, file.allowed_bots)?;
-    let (away_tag, away_tag_source) = parse_away_tag(&path, provider, file.away_tag)?;
+        parse_allowed_bots(path, provider, file.allowed_bots)?;
+    let (away_tag, away_tag_source) = parse_away_tag(path, provider, file.away_tag)?;
     let (away_tag_bots, away_tag_bots_source) =
-        parse_away_tag_bots(&path, &allowed_bots, file.away_tag_bots)?;
+        parse_away_tag_bots(path, &allowed_bots, file.away_tag_bots)?;
     let settings = GatewaySettings {
         control_category,
         control_channel,
@@ -546,24 +521,42 @@ pub fn load_gateway(layout: &Layout) -> anyhow::Result<LoadedGateway> {
         away_tag_bots,
         allowed_bots,
     };
+    let sources = vec![
+        ("control_category", category_source),
+        ("control_channel", channel_source),
+        ("max_members", members_source),
+        ("sync", sync_source),
+        ("idle", idle_source),
+        ("member_check", member_source),
+        ("reconnect", reconnect_source),
+        ("away_tag", away_tag_source),
+        ("away_tag_bots", away_tag_bots_source),
+        ("allowed_bots", allowed_bots_source),
+    ];
+    Ok((settings, sources))
+}
+
+pub fn load_gateway(layout: &Layout) -> anyhow::Result<LoadedGateway> {
+    let path = layout.gateway_config();
+    let mut file = read_gateway_file(&path)?;
+    let (provider, provider_source) = parse_provider(&path, file.provider.as_deref())?;
+    let (workspace_id, workspace_source) = resolve_workspace_id(
+        &path,
+        provider,
+        file.workspace_id.take(),
+        file.guild_id.take(),
+    )?;
+    let (settings, rest) = resolve_settings(&path, provider, file)?;
+    let mut sources = vec![
+        ("provider", provider_source),
+        ("workspace_id", workspace_source),
+    ];
+    sources.extend(rest);
     Ok(LoadedGateway {
         provider,
         workspace_id,
         settings,
-        sources: vec![
-            ("provider", provider_source),
-            ("workspace_id", workspace_source),
-            ("control_category", category_source),
-            ("control_channel", channel_source),
-            ("max_members", members_source),
-            ("sync", sync_source),
-            ("idle", idle_source),
-            ("member_check", member_source),
-            ("reconnect", reconnect_source),
-            ("away_tag", away_tag_source),
-            ("away_tag_bots", away_tag_bots_source),
-            ("allowed_bots", allowed_bots_source),
-        ],
+        sources,
     })
 }
 
