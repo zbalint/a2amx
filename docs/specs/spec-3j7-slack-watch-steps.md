@@ -2,7 +2,7 @@
 
 ## 0. Status
 
-LOCKED, amended after the consultant's pre-lock review (9 findings, see section 7). Location: main checkout `/home/zbalint/workspace/a2amx`, branch `develop`, clean tree at `c039e7b`. Context: `a2amx-codescene-refactor-3j7-2026-12-06`. Plan file for the developer: `/tmp/a2amx-3j7-developer-plan.md`.
+ACCEPTED (LOCKED at 7a924fa), amended after the consultant's pre-lock review (9 findings, see section 7). Location: main checkout `/home/zbalint/workspace/a2amx`, branch `develop`, clean tree at `c039e7b`. Context: `a2amx-codescene-refactor-3j7-2026-12-06`. Plan file for the developer: `/tmp/a2amx-3j7-developer-plan.md`.
 Developer: junior (every function keeps its behaviour and has dense existing tests in `tests/slack/watch.rs`; the design is fixed below).
 
 **Scope (may be edited):**
@@ -80,6 +80,26 @@ The tester runs the mutation pass on each early return of `channel_message` and 
 
 `tests/slack/watch.rs` (itself has cs findings; a later spec), `src/slack.rs`, behaviour changes of any kind, a shared envelope module with Discord.
 
-## 7. Review record (pre-lock)
+## 7. Review record
+
+Models: architect Claude Sonnet 5.5; consultant Claude (model not exposed to the architect); developer (junior) openai-codex/gpt-5.6-luna, advisor not exposed; tester (omp) opencode-go/deepseek-v4.1-flash, advisor not exposed. BLOCKED/amend cycles: 0 (one pre-lock amendment).
+
+Pre-lock consultant findings, all accepted:
 
 Consultant findings, all accepted: (1) three drafted pins already exist, dropped; (2) equivalent and unobservable mutants named; (3) `run` must evaluate each arm to an `Option<Outcome>` with one exit, else Bumpy Road stays; (4) `envelope_id` gap and non-object frame pinned, `Close` mutant equivalent; (5) test count 32 not 36; (6) `From<SlackError>` or `open_socket` instead of the name `classify`; (7) `disconnect_outcome` kept; (8) `channel_message` returns `ts`; (9) file complexity judged after the change.
+
+After lock:
+
+| Where found | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| Draft review | consultant | Three drafted pins already existed; `run` would keep its Bumpy Road; test count 32 not 36; `ts` read twice | Spec amended before lock |
+| Tester pass | tester | Five required-field checks on the delivery path (envelope type, `payload.event`, `ts`, `user`, `channel`) survived: the draft, the consultant and the developer all counted filters by name, not each `?` as a mutant | One test with five single-fault envelopes (fix request 1); architect re-ran two of the five mutants, both killed |
+| Tester pass | tester | The connection counter of the non-object pin could not fail (`ws_fake(1)`) | `ws_fake(2)` with a second-connection flag |
+| Tester pass | tester | `Connection::run` clean end of stream has no seam; seconds cap boundary unpinned | Two rows in `docs/verification-debt.md` |
+| Developer | developer | A 20 ms sleep made the ack check flaky | Replaced by a `Notify` barrier |
+| Architect review | architect | One missing blank line before a function, one before the `impl` | Fixed by the architect |
+| Process | tester | The tester removed the developer's scratch directory while the developer ran its mutants | The developer re-ran them in a fresh directory; recorded, no code effect |
+
+Equivalent: `Message::Close` arm, ping send failure, read `Err` as `None`, micros all-digits, empty half, event `as_object`. Unobservable: `Closed` on a dropped receiver. Tag: `engineering` for every change (the three-argument context, the repeated fatal-code decision and the two-job envelope filter are real design points).
+
+Result: eight of the nine findings are cleared (`src/slack/watch.rs` 7.89 to 9.38; the new test file scores 10.00). Left open, not a false positive: `Overall Code Complexity` on `src/slack/watch.rs`, the file-level mean cyclomatic complexity (remaining contributors: `decode_envelope`, `mentions_only_others`, `unescape`, `valid_socket_url`, `connect_and_hello`, `run`). Splitting them further only to lower a mean would be a cs-driven change; it stays on the list for a later look.

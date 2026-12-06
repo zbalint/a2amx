@@ -16,6 +16,7 @@ mod bots;
 mod provider;
 mod rest;
 mod watch;
+mod watch_envelopes;
 
 fn slack_for_http(fake: &HttpFake) -> Slack {
     let mut config = SlackConfig::new(

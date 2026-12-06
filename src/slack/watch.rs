@@ -83,6 +83,17 @@ enum Outcome {
     Closed,
 }
 
+impl From<SlackError> for Outcome {
+    fn from(error: SlackError) -> Self {
+        match error {
+            SlackError::Api(code) if is_fatal_api_code(&code) => {
+                Self::Fatal(format!("Slack rejected the token: {code}"))
+            }
+            _ => Self::Transient,
+        }
+    }
+}
+
 pub fn valid_socket_url(url: &str, api_base: &str) -> bool {
     let Some((scheme, _)) = chat_ws::url_parts(url) else {
         return false;
@@ -146,32 +157,34 @@ async fn run_pass(
     bot_user_id: &mut Option<String>,
 ) -> Outcome {
     if bot_user_id.is_none() {
-        match slack.auth_test().await {
-            Ok(identity) => *bot_user_id = Some(identity.user_id),
-            Err(SlackError::Api(code)) if is_fatal_api_code(&code) => {
-                return Outcome::Fatal(format!("Slack rejected the token: {code}"));
-            }
-            Err(_) => return Outcome::Transient,
-        }
+        let identity = match slack.auth_test().await.map_err(Outcome::from) {
+            Ok(identity) => identity,
+            Err(outcome) => return outcome,
+        };
+        *bot_user_id = Some(identity.user_id);
     }
     let Some(own_user_id) = bot_user_id.as_deref() else {
         return Outcome::Transient;
     };
-    let url = match slack.open_connection().await {
+    let url = match slack.open_connection().await.map_err(Outcome::from) {
         Ok(url) => url,
-        Err(SlackError::Api(code)) if is_fatal_api_code(&code) => {
-            return Outcome::Fatal(format!("Slack rejected the token: {code}"));
-        }
-        Err(_) => return Outcome::Transient,
+        Err(outcome) => return outcome,
     };
-    let mut socket =
+    let socket =
         match tokio::time::timeout(slack.config.request_timeout, connect_and_hello(&url)).await {
             Ok(Ok(socket)) => socket,
             Ok(Err(outcome)) => return outcome,
             Err(_) => return Outcome::Transient,
         };
-    let allowed_bots = &slack.config.allowed_bots;
-    frame_loop(slack, sender, own_user_id, allowed_bots, &mut socket).await
+    let mut connection = Connection {
+        sender,
+        own_user_id,
+        allowed_bots: &slack.config.allowed_bots,
+        socket,
+    };
+    connection
+        .run(slack.config.ping_every.max(Duration::from_millis(1)))
+        .await
 }
 
 async fn connect_and_hello(url: &str) -> Result<chat_ws::Socket, Outcome> {
@@ -196,85 +209,95 @@ async fn connect_and_hello(url: &str) -> Result<chat_ws::Socket, Outcome> {
     Err(Outcome::Transient)
 }
 
-async fn frame_loop(
-    slack: &Slack,
-    sender: &mpsc::Sender<Event>,
-    own_user_id: &str,
-    allowed_bots: &[AllowedBot],
-    socket: &mut chat_ws::Socket,
-) -> Outcome {
-    let ping_every = slack.config.ping_every.max(Duration::from_millis(1));
-    let stale_limit = ping_every.saturating_mul(3);
-    let mut last_activity = tokio::time::Instant::now();
-    let mut ping_interval =
-        tokio::time::interval_at(tokio::time::Instant::now() + ping_every, ping_every);
-    ping_interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+struct Connection<'a> {
+    sender: &'a mpsc::Sender<Event>,
+    own_user_id: &'a str,
+    allowed_bots: &'a [AllowedBot],
+    socket: chat_ws::Socket,
+}
 
-    loop {
-        let stale_sleep = tokio::time::sleep_until(last_activity + stale_limit);
-        tokio::select! {
-            _ = stale_sleep => return Outcome::Transient,
-            _ = ping_interval.tick() => {
-                if socket.send(Message::Ping(Vec::new().into())).await.is_err() {
-                    return Outcome::Transient;
-                }
-            }
-            message = socket.next() => {
-                match message {
-                    Some(Ok(frame)) => {
-                        last_activity = tokio::time::Instant::now();
-                        if let Some(outcome) =
-                            handle_frame(sender, own_user_id, allowed_bots, socket, frame).await
-                        {
-                            return outcome;
-                        }
+impl Connection<'_> {
+    async fn run(&mut self, ping_every: Duration) -> Outcome {
+        let stale_limit = ping_every.saturating_mul(3);
+        let mut last_activity = tokio::time::Instant::now();
+        let mut ping_interval =
+            tokio::time::interval_at(tokio::time::Instant::now() + ping_every, ping_every);
+        ping_interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+
+        loop {
+            let stale_sleep = tokio::time::sleep_until(last_activity + stale_limit);
+            let step = tokio::select! {
+                _ = stale_sleep => Some(Outcome::Transient),
+                _ = ping_interval.tick() => {
+                    if self.socket.send(Message::Ping(Vec::new().into())).await.is_err() {
+                        Some(Outcome::Transient)
+                    } else {
+                        None
                     }
-                    Some(Err(_)) | None => return Outcome::Transient,
                 }
+                message = self.socket.next() => {
+                    match message {
+                        Some(Ok(frame)) => {
+                            last_activity = tokio::time::Instant::now();
+                            self.on_frame(frame).await
+                        }
+                        Some(Err(_)) | None => Some(Outcome::Transient),
+                    }
+                }
+            };
+            if let Some(outcome) = step {
+                return outcome;
             }
         }
     }
+
+    async fn on_frame(&mut self, frame: Message) -> Option<Outcome> {
+        match frame {
+            Message::Text(text) => self.on_text(&text).await,
+            Message::Close(_) => Some(Outcome::Transient),
+            _ => None,
+        }
+    }
+
+    async fn on_text(&mut self, text: &str) -> Option<Outcome> {
+        let Ok(value) = serde_json::from_str::<Value>(text) else {
+            return None;
+        };
+        if !value.is_object() {
+            return None;
+        }
+        if let Some(outcome) = disconnect_outcome(&value) {
+            return Some(outcome);
+        }
+        let envelope_id = value.get("envelope_id").and_then(Value::as_str)?;
+        self.forward_envelope(&value, envelope_id).await
+    }
+
+    async fn forward_envelope(&mut self, value: &Value, envelope_id: &str) -> Option<Outcome> {
+        if let Some(event) = decode_envelope(value, self.own_user_id, self.allowed_bots) {
+            // shortcut: G19 — gateway dedup keeps only the last id per channel, so out-of-order redelivery after reconnect or queued events at stop can drop; upgrade if lossless redelivery is needed.
+            if self.sender.send(event).await.is_err() {
+                return Some(Outcome::Closed);
+            }
+        }
+        let ack = json!({"envelope_id": envelope_id}).to_string();
+        if self.socket.send(Message::Text(ack.into())).await.is_err() {
+            return Some(Outcome::Transient);
+        }
+        None
+    }
 }
 
-async fn handle_frame(
-    sender: &mpsc::Sender<Event>,
-    own_user_id: &str,
-    allowed_bots: &[AllowedBot],
-    socket: &mut chat_ws::Socket,
-    frame: Message,
-) -> Option<Outcome> {
-    match frame {
-        Message::Text(text) => {
-            let Ok(value) = serde_json::from_str::<Value>(&text) else {
-                return None;
-            };
-            if !value.is_object() {
-                return None;
-            }
-            if value.get("type").and_then(Value::as_str) == Some("disconnect") {
-                if value.get("reason").and_then(Value::as_str) == Some("link_disabled") {
-                    return Some(Outcome::Fatal(
-                        "Slack Socket Mode is disabled for this app".into(),
-                    ));
-                }
-                return Some(Outcome::Transient);
-            }
-            if let Some(envelope_id) = value.get("envelope_id").and_then(Value::as_str) {
-                if let Some(event) = decode_envelope(&value, own_user_id, allowed_bots) {
-                    // shortcut: G19 — gateway dedup keeps only the last id per channel, so out-of-order redelivery after reconnect or queued events at stop can drop; upgrade if lossless redelivery is needed.
-                    if sender.send(event).await.is_err() {
-                        return Some(Outcome::Closed);
-                    }
-                }
-                let ack = json!({"envelope_id": envelope_id}).to_string();
-                if socket.send(Message::Text(ack.into())).await.is_err() {
-                    return Some(Outcome::Transient);
-                }
-            }
-            None
-        }
-        Message::Close(_) => Some(Outcome::Transient),
-        _ => None,
+fn disconnect_outcome(value: &Value) -> Option<Outcome> {
+    if value.get("type").and_then(Value::as_str) != Some("disconnect") {
+        return None;
+    }
+    if value.get("reason").and_then(Value::as_str) == Some("link_disabled") {
+        Some(Outcome::Fatal(
+            "Slack Socket Mode is disabled for this app".into(),
+        ))
+    } else {
+        Some(Outcome::Transient)
     }
 }
 
@@ -293,7 +316,7 @@ fn is_fatal_api_code(code: &str) -> bool {
     )
 }
 
-fn decode_envelope(value: &Value, own_user_id: &str, allowed_bots: &[AllowedBot]) -> Option<Event> {
+fn channel_message(value: &Value) -> Option<(&serde_json::Map<String, Value>, &str)> {
     if value.get("type").and_then(Value::as_str) != Some("events_api") {
         return None;
     }
@@ -315,6 +338,11 @@ fn decode_envelope(value: &Value, own_user_id: &str, allowed_bots: &[AllowedBot]
     {
         return None;
     }
+    Some((event, ts_raw))
+}
+
+fn decode_envelope(value: &Value, own_user_id: &str, allowed_bots: &[AllowedBot]) -> Option<Event> {
+    let (event, ts_raw) = channel_message(value)?;
     let user = event.get("user").and_then(Value::as_str)?;
     // Own-user check runs first for every event so the gateway cannot answer itself even if listed.
     if !valid_id(user) || user == own_user_id {
@@ -372,10 +400,12 @@ pub(crate) fn mentions_only_others(text: &str, own_user_id: &str) -> bool {
 
 fn parse_ts(raw: &str) -> Option<u64> {
     let (secs_str, micros_str) = raw.split_once('.')?;
-    if secs_str.is_empty() || secs_str.len() > 11 || !secs_str.bytes().all(|b| b.is_ascii_digit()) {
+    let all_digits =
+        |text: &str| !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit());
+    if secs_str.len() > 11 || !all_digits(secs_str) {
         return None;
     }
-    if micros_str.len() != 6 || !micros_str.bytes().all(|b| b.is_ascii_digit()) {
+    if micros_str.len() != 6 || !all_digits(micros_str) {
         return None;
     }
     let secs = secs_str.parse::<u64>().ok()?;
