@@ -1,4 +1,6 @@
 use std::collections::VecDeque;
+use std::ops::ControlFlow;
+use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -102,6 +104,20 @@ struct ConnectionState {
     backoff: u32,
 }
 
+impl ConnectionState {
+    fn hand_off(&mut self, sequence: u64) {
+        if let Some(session) = self.session.as_mut() {
+            session.resume_seq = Some(sequence);
+        }
+    }
+
+    fn follow_last_seq(&mut self) {
+        if let Some(session) = self.session.as_mut() {
+            session.resume_seq = self.last_seq;
+        }
+    }
+}
+
 async fn run_watch(
     config: Arc<DiscordConfig>,
     sender: mpsc::Sender<Event>,
@@ -184,7 +200,16 @@ async fn run_connection(
     if let Err(outcome) = identify_or_resume(config, &mut socket, connection).await {
         return outcome;
     }
-    connection_loop(config, sender, connection, &mut socket, interval).await
+    Link {
+        config,
+        sender,
+        connection,
+        socket: &mut socket,
+        heartbeat: Heartbeat::start(interval),
+        backlog: Backlog::new(config.queue.max(1)),
+    }
+    .run()
+    .await
 }
 
 async fn connect_and_hello(target: &str) -> Result<(chat_ws::Socket, Duration), Outcome> {
@@ -268,135 +293,244 @@ where
     Ok(())
 }
 
-async fn connection_loop<S>(
-    config: &DiscordConfig,
-    sender: &mpsc::Sender<Event>,
-    connection: &mut ConnectionState,
-    socket: &mut WebSocketStream<S>,
+enum Offer {
+    Delivered,
+    Queued,
+    Overflow,
+    ConsumerGone,
+}
+
+struct Backlog {
+    entries: VecDeque<(u64, Event)>,
+    limit: usize,
+}
+
+impl Backlog {
+    fn new(limit: usize) -> Backlog {
+        Backlog {
+            entries: VecDeque::new(),
+            limit,
+        }
+    }
+
+    fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+
+    fn offer(&mut self, sender: &mpsc::Sender<Event>, sequence: u64, event: Event) -> Offer {
+        if self.entries.is_empty() {
+            match sender.try_send(event) {
+                Ok(()) => Offer::Delivered,
+                Err(mpsc::error::TrySendError::Full(event)) => {
+                    self.entries.push_back((sequence, event));
+                    Offer::Queued
+                }
+                Err(mpsc::error::TrySendError::Closed(_)) => Offer::ConsumerGone,
+            }
+        } else if self.entries.len() >= self.limit {
+            self.entries.clear();
+            Offer::Overflow
+        } else {
+            self.entries.push_back((sequence, event));
+            Offer::Queued
+        }
+    }
+
+    fn pop(&mut self) -> Option<(u64, Event)> {
+        self.entries.pop_front()
+    }
+}
+
+struct Heartbeat {
     interval: Duration,
-) -> Outcome
+    timer: Pin<Box<tokio::time::Sleep>>,
+    acknowledged: bool,
+}
+
+impl Heartbeat {
+    fn start(interval: Duration) -> Heartbeat {
+        let jitter = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|duration| (duration.subsec_nanos() as f64) / 1_000_000_000.0)
+            .unwrap_or(0.0);
+        Heartbeat {
+            interval,
+            timer: Box::pin(tokio::time::sleep(interval.mul_f64(jitter))),
+            acknowledged: true,
+        }
+    }
+
+    async fn elapsed(&mut self) {
+        (&mut self.timer).await;
+    }
+
+    fn acknowledged(&self) -> bool {
+        self.acknowledged
+    }
+
+    fn acknowledge(&mut self) {
+        self.acknowledged = true;
+    }
+
+    fn sent(&mut self, rearm: bool) {
+        self.acknowledged = false;
+        if rearm {
+            self.timer
+                .as_mut()
+                .reset(tokio::time::Instant::now() + self.interval);
+        }
+    }
+}
+
+struct Link<'a, S> {
+    config: &'a DiscordConfig,
+    sender: &'a mpsc::Sender<Event>,
+    connection: &'a mut ConnectionState,
+    socket: &'a mut WebSocketStream<S>,
+    heartbeat: Heartbeat,
+    backlog: Backlog,
+}
+
+impl<'a, S> Link<'a, S>
 where
     S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
 {
-    let jitter = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|duration| (duration.subsec_nanos() as f64) / 1_000_000_000.0)
-        .unwrap_or(0.0);
-    let mut heartbeat = Box::pin(tokio::time::sleep(interval.mul_f64(jitter)));
-    let mut acknowledged = true;
-    let mut waiting: VecDeque<(u64, crate::gateway::Event)> = VecDeque::new();
-    loop {
-        tokio::select! {
-            permit = sender.reserve(), if !waiting.is_empty() => {
-                let Ok(permit) = permit else { return Outcome::Transient; };
-                let Some((sequence, event)) = waiting.pop_front() else { continue; };
-                permit.send(event);
-                if let Some(session) = connection.session.as_mut() {
-                    session.resume_seq = Some(sequence);
+    async fn run(mut self) -> Outcome {
+        loop {
+            let step = tokio::select! {
+                permit = self.sender.reserve(), if !self.backlog.is_empty() => {
+                    let Ok(permit) = permit else { return Outcome::Transient; };
+                    self.forward(permit);
+                    ControlFlow::Continue(())
                 }
-            }
-            _ = &mut heartbeat => {
-                if !acknowledged {
-                    let _ = socket.send(Message::Close(Some(CloseFrame {
-                        code: tungstenite_close_code(4000),
-                        reason: "heartbeat not acknowledged".into(),
-                    }))).await;
-                    return Outcome::Resume;
-                }
-                if socket.send(Message::Text(heartbeat_payload(connection.last_seq).into())).await.is_err() {
-                    return Outcome::Transient;
-                }
-                acknowledged = false;
-                heartbeat.as_mut().reset(tokio::time::Instant::now() + interval);
-            }
-            message = socket.next() => {
-                match message {
-                    Some(Ok(Message::Text(text))) => {
-                        let Ok(value) = serde_json::from_str::<Value>(&text) else { continue; };
-                        match decode_op(config, &value) {
-                            OpAction::Dispatch { sequence, action } => {
-                                if let Some(sequence) = sequence {
-                                    connection.last_seq = Some(sequence);
-                                }
-                                match action {
-                                    DispatchAction::Ready { session_id, resume_url } => {
-                                        if let Some(session_id) = session_id {
-                                            connection.session = Some(Session {
-                                                id: session_id,
-                                                resume_url,
-                                                resume_seq: connection.last_seq,
-                                            });
-                                        }
-                                        if waiting.is_empty()
-                                            && let Some(session) = connection.session.as_mut()
-                                        {
-                                            session.resume_seq = connection.last_seq;
-                                        }
-                                    }
-                                    DispatchAction::Message(event) => {
-                                        let Some(event) = event else {
-                                            if waiting.is_empty()
-                                                && let Some(session) = connection.session.as_mut()
-                                            {
-                                                session.resume_seq = connection.last_seq;
-                                            }
-                                            continue;
-                                        };
-                                        let sequence = sequence.unwrap_or_default();
-                                        if waiting.is_empty() {
-                                            match sender.try_send(event) {
-                                                Ok(()) => {
-                                                    if let Some(session) = connection.session.as_mut() {
-                                                        session.resume_seq = Some(sequence);
-                                                    }
-                                                }
-                                                Err(mpsc::error::TrySendError::Full(event)) => waiting.push_back((sequence, event)),
-                                                Err(mpsc::error::TrySendError::Closed(_)) => return Outcome::Transient,
-                                            }
-                                        } else {
-                                            if waiting.len() >= config.queue.max(1) {
-                                                let _ = socket.send(Message::Close(Some(CloseFrame {
-                                                    code: tungstenite_close_code(4000),
-                                                    reason: "event queue full".into(),
-                                                }))).await;
-                                                waiting.clear();
-                                                return Outcome::Resume;
-                                            }
-                                            waiting.push_back((sequence, event));
-                                        }
-                                    }
-                                    DispatchAction::Other => {
-                                        if waiting.is_empty()
-                                            && let Some(session) = connection.session.as_mut()
-                                        {
-                                            session.resume_seq = connection.last_seq;
-                                        }
-                                    }
-                                }
-                            }
-                            OpAction::Heartbeat => {
-                                if socket.send(Message::Text(heartbeat_payload(connection.last_seq).into())).await.is_err() {
-                                    return Outcome::Transient;
-                                }
-                                acknowledged = false;
-                            }
-                            OpAction::Reconnect => return Outcome::Resume,
-                            OpAction::InvalidSession(resumable) => {
-                                if resumable {
-                                    return Outcome::Resume;
-                                }
-                                return Outcome::Reidentify;
-                            }
-                            OpAction::Ack => acknowledged = true,
-                            OpAction::Ignore | OpAction::Hello => {}
-                        }
-                    }
-                    Some(Ok(Message::Close(frame))) => return classify_close(frame.as_ref().map(close_code)),
-                    Some(Ok(_)) => {}
-                    Some(Err(_)) | None => return Outcome::Transient,
-                }
+                _ = self.heartbeat.elapsed() => self.on_heartbeat_timer().await,
+                message = self.socket.next() => self.on_message(message).await,
+            };
+            if let ControlFlow::Break(outcome) = step {
+                return outcome;
             }
         }
+    }
+
+    fn forward(&mut self, permit: mpsc::Permit<'_, Event>) {
+        if let Some((sequence, event)) = self.backlog.pop() {
+            permit.send(event);
+            self.connection.hand_off(sequence);
+        }
+    }
+
+    async fn on_heartbeat_timer(&mut self) -> ControlFlow<Outcome> {
+        if !self.heartbeat.acknowledged() {
+            return ControlFlow::Break(self.close_for_resume("heartbeat not acknowledged").await);
+        }
+        if let Err(outcome) = self.send_heartbeat().await {
+            return ControlFlow::Break(outcome);
+        }
+        self.heartbeat.sent(true);
+        ControlFlow::Continue(())
+    }
+
+    async fn on_message(
+        &mut self,
+        message: Option<Result<Message, tokio_tungstenite::tungstenite::Error>>,
+    ) -> ControlFlow<Outcome> {
+        match message {
+            Some(Ok(Message::Text(text))) => self.on_text(&text).await,
+            Some(Ok(Message::Close(frame))) => {
+                ControlFlow::Break(classify_close(frame.as_ref().map(close_code)))
+            }
+            Some(Ok(_)) => ControlFlow::Continue(()),
+            Some(Err(_)) | None => ControlFlow::Break(Outcome::Transient),
+        }
+    }
+
+    async fn on_text(&mut self, text: &str) -> ControlFlow<Outcome> {
+        let Ok(value) = serde_json::from_str::<Value>(text) else {
+            return ControlFlow::Continue(());
+        };
+        match decode_op(self.config, &value) {
+            OpAction::Dispatch { sequence, action } => self.on_dispatch(sequence, action).await,
+            OpAction::Heartbeat => match self.send_heartbeat().await {
+                Ok(()) => {
+                    self.heartbeat.sent(false);
+                    ControlFlow::Continue(())
+                }
+                Err(outcome) => ControlFlow::Break(outcome),
+            },
+            OpAction::Reconnect | OpAction::InvalidSession(true) => {
+                ControlFlow::Break(Outcome::Resume)
+            }
+            OpAction::InvalidSession(false) => ControlFlow::Break(Outcome::Reidentify),
+            OpAction::Ack => {
+                self.heartbeat.acknowledge();
+                ControlFlow::Continue(())
+            }
+            OpAction::Ignore | OpAction::Hello => ControlFlow::Continue(()),
+        }
+    }
+
+    async fn on_dispatch(
+        &mut self,
+        sequence: Option<u64>,
+        action: DispatchAction,
+    ) -> ControlFlow<Outcome> {
+        if let Some(sequence) = sequence {
+            self.connection.last_seq = Some(sequence);
+        }
+        match action {
+            DispatchAction::Ready {
+                session_id,
+                resume_url,
+            } => {
+                if let Some(session_id) = session_id {
+                    self.connection.session = Some(Session {
+                        id: session_id,
+                        resume_url,
+                        resume_seq: self.connection.last_seq,
+                    });
+                }
+            }
+            DispatchAction::Message(Some(event)) => {
+                return self.deliver(sequence.unwrap_or_default(), event).await;
+            }
+            DispatchAction::Message(None) | DispatchAction::Other => {}
+        }
+        if self.backlog.is_empty() {
+            self.connection.follow_last_seq();
+        }
+        ControlFlow::Continue(())
+    }
+
+    async fn deliver(&mut self, sequence: u64, event: Event) -> ControlFlow<Outcome> {
+        match self.backlog.offer(self.sender, sequence, event) {
+            Offer::Delivered => {
+                self.connection.hand_off(sequence);
+                ControlFlow::Continue(())
+            }
+            Offer::Queued => ControlFlow::Continue(()),
+            Offer::Overflow => ControlFlow::Break(self.close_for_resume("event queue full").await),
+            Offer::ConsumerGone => ControlFlow::Break(Outcome::Transient),
+        }
+    }
+
+    async fn send_heartbeat(&mut self) -> Result<(), Outcome> {
+        self.socket
+            .send(Message::Text(
+                heartbeat_payload(self.connection.last_seq).into(),
+            ))
+            .await
+            .map_err(|_| Outcome::Transient)
+    }
+
+    async fn close_for_resume(&mut self, reason: &'static str) -> Outcome {
+        let _ = self
+            .socket
+            .send(Message::Close(Some(CloseFrame {
+                code: tungstenite_close_code(4000),
+                reason: reason.into(),
+            })))
+            .await;
+        Outcome::Resume
     }
 }
 

@@ -19,6 +19,7 @@ use tokio_tungstenite::WebSocketStream;
 use tokio_tungstenite::tungstenite::{Message, protocol::CloseFrame};
 
 mod config;
+mod gateway_backlog;
 mod gateway_queue;
 mod gateway_reconnect;
 mod gateway_session;

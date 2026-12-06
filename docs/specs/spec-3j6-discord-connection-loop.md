@@ -2,7 +2,7 @@
 
 ## 0. Status
 
-LOCKED, amended after the consultant's pre-lock review (10 findings, all accepted; see the review record at the end). Location: main checkout `/home/zbalint/workspace/a2amx`, branch `develop`, clean tree at `d07e673`. Context: `a2amx-codescene-refactor-3j6-2026-12-06`.
+ACCEPTED (LOCKED at 659f6f3), amended after the consultant's pre-lock review (10 findings, all accepted; see the review record at the end). Location: main checkout `/home/zbalint/workspace/a2amx`, branch `develop`, clean tree at `d07e673`. Context: `a2amx-codescene-refactor-3j6-2026-12-06`.
 Developer: senior (a `select!` loop over a socket with ordering rules; risk is in the details, not the size).
 
 **Scope (may be edited):**
@@ -95,6 +95,22 @@ There is no pin for the backlog `max(1)` (equivalent) or `TrySendError::Closed` 
 
 `run_watch` and its backoff table (separate finding, not in this function); `identify_or_resume`; `decode_op`; changing any wire behaviour, timeout or close code; Slack's `src/slack/watch.rs` (similar shape, its own spec); the status of `TrySendError::Closed`.
 
-## 7. Review record (pre-lock)
+## 7. Review record
 
-Consultant review (a2amx-consultant, m_11402): 10 findings, all accepted. F1 row claimed overflow unpinned, false (resume seq pinned at `gateway_queue.rs:149`); F2 pin 2 targeted an equivalent mutant; F3 the empty-backlog guard on filtered and `Other` dispatches had no pin (message-delivery path, now pin 2); F4 pin 3 needed a READY first; F5 stale line numbers; F6 `Heartbeat` and `Backlog` duplicated the close and the heartbeat send (now `Link` owns both); F7 the guard written three times (now once); F8 mutants named against new code; F9 acceptance listed untracked spec; F10 unstated signatures. Found by the consultant, missed by the architect draft.
+Models: architect Claude Sonnet 5.5; consultant Claude (model not exposed to the architect); developer (senior, agy) planning and working Gemini 4 Hydrogen (Medium), no advisor; tester (omp) planning and working opencode-go/deepseek-v4.1-flash, advisor attached but not exposed. BLOCKED/amend cycles: 0.
+
+| Where found | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| Draft review | consultant | Claimed the overflow was unpinned; its Resume sequence is pinned by `gateway_queue_reads_heartbeats_while_consumer_is_slow` (queue 2, seq 3) | Row corrected; pin 1 narrowed to the 4000 close code and reason |
+| Draft review | consultant | Pin 2 (queue 0) targeted an equivalent mutant: the limit check runs only with a non-empty backlog | Pin dropped, mutant recorded as equivalent |
+| Draft review | consultant | No pin for the empty-backlog guard on filtered and `Other` dispatches (message-delivery path) | New pin 2 |
+| Draft review | consultant | Pin 3 needed a READY session first, or Resume and Identify look the same | Pin 3 reworded |
+| Draft review | consultant | `Heartbeat` and `Backlog` duplicated the 4000 close and the heartbeat send; the guard was written three times | `Link` owns every socket write; guard written once in `on_dispatch` |
+| Draft review | consultant | Stale line numbers, mutants named against new code, untracked spec in acceptance, unstated signatures | Spec amended before lock |
+| Tester pass | tester | Heartbeat close reason, the op 1 answer clearing the ack flag and the drain order of the backlog were unpinned (the drain order is a message-delivery gap) | Three pins added (fix request 1) |
+| Tester pass | tester | Jitter of the first heartbeat (no seam), `Err`/end arm treated as `Continue` (suite hangs, no failing assertion; arm unchanged), `last_seq` kept on a dispatch without `s` | Three rows in `docs/verification-debt.md` |
+| Architect review | architect | A non-JSON text frame ending the connection (parse-failure arm to `Break(Transient)`) survived all 40 tests; missed by the draft, the consultant and the tester | Pin added (fix request 2) |
+| Architect review | architect | The new test file added 4 cs warnings (poll loop repeated 6 times, the dispatch JSON repeated, a 94-line fake); the spec required cs-clean only for `watch.rs` | Helpers and named fakes (fix request 3); file scores 10.00 |
+| Architect review | architect | Mutant "READY session created with no `resume_seq`" survives: equivalent, `follow_last_seq` overwrites it | Recorded as equivalent; the redundant initialization was left, behaviour preserved |
+
+Tag: `engineering` for the whole change (the shape follows from the duplicated sequence rule and the four jobs in one `select!` body). The cs score of `src/discord/watch.rs` went from 8.83 to 10.00, with no `warn:` line left in the file.
