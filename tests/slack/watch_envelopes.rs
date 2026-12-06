@@ -1,38 +1,13 @@
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use a2amx::slack::{Slack, SlackConfig};
 use serde_json::{Value, json};
 use tokio::sync::Notify;
 use tokio::time::timeout;
 
-use crate::common::fake_discord::{HttpReply, http_fake, next_json, send_json, ws_fake};
+use crate::common::fake_discord::{http_fake, next_json, send_json, ws_fake};
 
-fn slack_for_watch(api_base: &str) -> Slack {
-    let mut config = SlackConfig::new(
-        "xoxb-test-token".into(),
-        "xapp-test-token".into(),
-        "T12345678".into(),
-    );
-    config.api_base = api_base.to_owned();
-    config.reconnect_base = Duration::from_millis(10);
-    config.reconnect_max = Duration::from_millis(40);
-    config.stable_after = Duration::from_secs(30);
-    config.ping_every = Duration::from_secs(30);
-    config.request_timeout = Duration::from_secs(1);
-    Slack::new(config)
-}
-
-fn auth_ok() -> HttpReply {
-    HttpReply::json(
-        200,
-        json!({"ok": true, "team_id": "T12345678", "user_id": "UBOT12345"}),
-    )
-}
-
-fn open_ok(ws_url: &str) -> HttpReply {
-    HttpReply::json(200, json!({"ok": true, "url": ws_url}))
-}
+use super::watch::{auth_ok, open_ok, slack_for_watch};
 
 fn message_envelope(envelope_id: &str, text: &str) -> Value {
     json!({

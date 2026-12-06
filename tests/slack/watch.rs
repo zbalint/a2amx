@@ -15,7 +15,7 @@ use crate::common::fake_discord::{
     HttpReply, http_fake, next_json, next_raw_frame, send_json, ws_fake,
 };
 
-fn slack_for_watch(api_base: &str) -> Slack {
+pub(super) fn slack_for_watch(api_base: &str) -> Slack {
     let mut config = SlackConfig::new(
         "xoxb-test-token".into(),
         "xapp-test-token".into(),
@@ -30,14 +30,14 @@ fn slack_for_watch(api_base: &str) -> Slack {
     Slack::new(config)
 }
 
-fn auth_ok() -> HttpReply {
+pub(super) fn auth_ok() -> HttpReply {
     HttpReply::json(
         200,
         json!({"ok": true, "team_id": "T12345678", "user_id": "UBOT12345"}),
     )
 }
 
-fn open_ok(ws_url: &str) -> HttpReply {
+pub(super) fn open_ok(ws_url: &str) -> HttpReply {
     HttpReply::json(200, json!({"ok": true, "url": ws_url}))
 }
 
