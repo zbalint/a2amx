@@ -2,7 +2,7 @@
 
 ## 0. Status
 
-LOCKED (consultant review absorbed, section 7). Location: main checkout `/home/zbalint/workspace/a2amx`, branch `develop`, clean tree at the commit that locks this spec. Context: `a2amx-codescene-refactor-3j9-2026-12-06`. Developer plan file: `target/scratch/3j9/plan.md` (the architect's `/tmp` is private to its session).
+ACCEPTED (implementation committed with this record). Locked after consultant review (section 7). Location: main checkout `/home/zbalint/workspace/a2amx`, branch `develop`, clean tree at the commit that locks this spec. Context: `a2amx-codescene-refactor-3j9-2026-12-06`. Developer plan file: `target/scratch/3j9/plan.md` (the architect's `/tmp` is private to its session).
 Developer: junior (one field, one parameter, three test edits; the design is fixed below).
 
 **Scope (may be edited):**
@@ -68,3 +68,19 @@ Any other timing pin, a clock abstraction (the narrowed debt row needs one), the
 ## 7. Review record (pre-lock)
 
 Consultant findings, all accepted: (F1) the seam does not close the verification-debt row, because the default branch stays unpinned: the row is narrowed, not removed, and the surviving mutants are in section 4; (F2) the flaky pin has no `config` to set, so a `ws_config` helper is added in `tests/common/fake_discord.rs` and put in scope; (F3) `Option<f64>` carries a clamp and NaN question that cannot be pinned, so the field is `Option<Duration>`; (F4) the red evidence "1 of 10" misses about one time in four at the measured rate, so it is "until it fails, at most 40"; (F5) the race window is tens of milliseconds, stated in section 1, and the pin delay is 250 ms; (F6) the new pin measures from the identify and has fixed 250 to 550 ms bounds, and the repeat count for the probabilistic mutant is stated; (F7) the default is pinned by a config assertion; (F8) the plan file moves under `target/scratch/`; (F9) the tree commit and the `Debug` wording are corrected.
+
+## 8. Review record
+
+Models: architect Claude Sonnet 5.5; consultant Claude (pre-lock review only); developer (junior, omp) openai-codex/gpt-5.6-luna; tester (omp) opencode-go/deepseek-v4.1-flash. BLOCKED/amend cycles: 0.
+
+| Where found | By | Problem | Resolution | Tag |
+| --- | --- | --- | --- | --- |
+| Draft | architect | The draft claimed the seam closes the verification-debt row; it closes only the `Some` path | consultant F1: row narrowed, not removed | engineering |
+| Draft review | consultant | Eight further findings (flaky pin had no `config`; `Option<f64>` carried an unpinnable clamp; red evidence too weak for a 14% failure rate; ambiguous time origin; default unpinned; private `/tmp` plan path; wrong tree sha) | all absorbed (section 7) | engineering |
+| Tester pass | tester | Gap: the new pin could not tell the configured delay from the interval (fake interval 400 ms inside the 250-550 ms window) | fake interval 800 ms (fix request 1) | engineering |
+| Tester pass | tester | Gap: nothing pinned the cadence after the first heartbeat (`Heartbeat::sent` re-arming with the first delay survived) | pin `heartbeat_after_the_first_repeats_every_interval` (fix request 1) | engineering |
+| Tester pass | tester | Spec silent on whether the delay applies on every connection (each connection and resume takes it) | one doc sentence on the field | engineering |
+| Tester pass | tester | Survivors: `Debug` line (unobservable), `ws_config` `stable_after` line (unobservable), `None` default draw (no seam) | ledger rows in `docs/verification-debt.md` | engineering |
+| Tester pass | tester | `gateway_backlog::backlog_drains_in_arrival_order` failed once (Fatal 4004) in a mutant run; 0 of 6 baseline and 5 of 5 reruns green | not reproduced; recorded as a possible timing flake to watch | engineering |
+
+Result: the flaky pin passes 40 of 40 isolated runs (tester) and 30 of 30 (developer), from about 1 in 7 failing before; `cargo test --test discord` 43 passed, 8 of 8 consecutive runs (architect). Developer's full `cargo test` 1861 passed before fix request 1. `src/discord.rs` keeps one baseline cs warn (String Heavy Function Arguments, not in this spec's scope).

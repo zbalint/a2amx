@@ -21,6 +21,8 @@ pub struct DiscordConfig {
     pub request_timeout: Duration,
     pub max_retry_wait: Duration,
     pub identify_gap: Duration,
+    /// The wait before the first heartbeat; `None` waits the heartbeat interval times a fraction drawn from the clock (Discord's jitter rule, and the only value outside tests). The configured delay applies to every connection, including a resume after reconnect.
+    pub first_heartbeat_delay: Option<Duration>,
     pub stable_after: Duration,
 }
 
@@ -37,6 +39,7 @@ impl DiscordConfig {
             request_timeout: Duration::from_secs(30),
             max_retry_wait: Duration::from_secs(30),
             identify_gap: Duration::from_secs(5),
+            first_heartbeat_delay: None,
             stable_after: Duration::from_secs(60),
         }
     }
@@ -55,6 +58,7 @@ impl fmt::Debug for DiscordConfig {
             .field("request_timeout", &self.request_timeout)
             .field("max_retry_wait", &self.max_retry_wait)
             .field("identify_gap", &self.identify_gap)
+            .field("first_heartbeat_delay", &self.first_heartbeat_delay)
             .field("stable_after", &self.stable_after)
             .finish()
     }

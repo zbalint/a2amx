@@ -8,6 +8,7 @@ fn defaults_use_discord_gateway_and_api() {
     assert_eq!(config.reconnect_base, Duration::from_secs(1));
     assert_eq!(config.reconnect_max, Duration::from_secs(30));
     assert_eq!(config.queue, 1024);
+    assert_eq!(config.first_heartbeat_delay, None);
 }
 
 #[test]

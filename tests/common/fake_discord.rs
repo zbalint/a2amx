@@ -266,13 +266,17 @@ where
     socket.next().await?.ok()
 }
 
-pub fn discord_for_ws(url: &str, guild: &str) -> Discord {
+pub fn ws_config(url: &str, guild: &str) -> DiscordConfig {
     let mut config = DiscordConfig::new("bot-token".into(), guild.into());
     config.gateway_url = url.into();
     config.reconnect_base = Duration::from_millis(1);
     config.identify_gap = Duration::from_millis(1);
     config.stable_after = Duration::from_secs(30);
-    Discord::new(config)
+    config
+}
+
+pub fn discord_for_ws(url: &str, guild: &str) -> Discord {
+    Discord::new(ws_config(url, guild))
 }
 
 pub async fn hello<S>(socket: &mut WebSocketStream<S>, interval: u64)

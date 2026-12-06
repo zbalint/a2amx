@@ -205,7 +205,7 @@ async fn run_connection(
         sender,
         connection,
         socket: &mut socket,
-        heartbeat: Heartbeat::start(interval),
+        heartbeat: Heartbeat::start(interval, config.first_heartbeat_delay),
         backlog: Backlog::new(config.queue.max(1)),
     }
     .run()
@@ -348,14 +348,17 @@ struct Heartbeat {
 }
 
 impl Heartbeat {
-    fn start(interval: Duration) -> Heartbeat {
-        let jitter = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map(|duration| (duration.subsec_nanos() as f64) / 1_000_000_000.0)
-            .unwrap_or(0.0);
+    fn start(interval: Duration, first_delay: Option<Duration>) -> Heartbeat {
+        let delay = first_delay.unwrap_or_else(|| {
+            let jitter = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map(|duration| (duration.subsec_nanos() as f64) / 1_000_000_000.0)
+                .unwrap_or(0.0);
+            interval.mul_f64(jitter)
+        });
         Heartbeat {
             interval,
-            timer: Box::pin(tokio::time::sleep(interval.mul_f64(jitter))),
+            timer: Box::pin(tokio::time::sleep(delay)),
             acknowledged: true,
         }
     }

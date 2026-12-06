@@ -1,5 +1,5 @@
 use super::*;
-use common::fake_discord::next_raw_frame;
+use common::fake_discord::{next_raw_frame, ws_config};
 
 async fn wait_for_slot<T: Clone>(slot: &Mutex<Option<T>>, deadline: Duration) -> T {
     timeout(deadline, async {
@@ -240,10 +240,97 @@ async fn server_heartbeat_request_without_ack_ends_in_zombie_close() {
         }
     })
     .await;
-    let discord = discord_for_ws(&fake.url, "123");
+    let mut config = ws_config(&fake.url, "123");
+    config.first_heartbeat_delay = Some(Duration::from_millis(250));
+    let discord = Discord::new(config);
     let _watch = discord.watch();
     let code = wait_for_slot(&closed, Duration::from_secs(2)).await;
     assert_eq!(code, 4000);
+}
+
+#[tokio::test]
+async fn first_heartbeat_waits_the_configured_delay() {
+    let elapsed = Arc::new(Mutex::new(None));
+    let elapsed_slot = Arc::clone(&elapsed);
+    let fake = ws_fake(1, move |_index, mut socket| {
+        let elapsed_slot = Arc::clone(&elapsed_slot);
+        async move {
+            hello(&mut socket, 800).await;
+            let identify = next_raw_frame(&mut socket).await.unwrap();
+            let identified_at = Instant::now();
+            let Message::Text(text) = identify else {
+                panic!("expected identify text frame");
+            };
+            let identify: Value = serde_json::from_str(&text).unwrap();
+            assert_eq!(identify["op"], 2);
+            send_json(
+                &mut socket,
+                json!({"op":0,"s":1,"t":"READY","d":{"session_id":"session"}}),
+            )
+            .await;
+            let first = next_raw_frame(&mut socket).await.unwrap();
+            *elapsed_slot.lock().unwrap() = Some((identified_at.elapsed(), first));
+        }
+    })
+    .await;
+    let mut config = ws_config(&fake.url, "123");
+    config.first_heartbeat_delay = Some(Duration::from_millis(300));
+    let _watch = Discord::new(config).watch();
+    let (elapsed, first) = wait_for_slot(&elapsed, Duration::from_secs(1)).await;
+    assert!(elapsed >= Duration::from_millis(250));
+    assert!(elapsed <= Duration::from_millis(550));
+    let Message::Text(text) = first else {
+        panic!("expected heartbeat text frame, got {first:?}");
+    };
+    let value: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(value["op"], 1);
+}
+
+#[tokio::test]
+async fn heartbeat_after_the_first_repeats_every_interval() {
+    let gap = Arc::new(Mutex::new(None));
+    let gap_slot = Arc::clone(&gap);
+    let fake = ws_fake(1, move |_index, mut socket| {
+        let gap_slot = Arc::clone(&gap_slot);
+        async move {
+            hello(&mut socket, 200).await;
+            let identify = next_raw_frame(&mut socket).await.unwrap();
+            let Message::Text(text) = identify else {
+                panic!("expected identify text frame");
+            };
+            let identify: Value = serde_json::from_str(&text).unwrap();
+            assert_eq!(identify["op"], 2);
+            send_json(
+                &mut socket,
+                json!({"op":0,"s":1,"t":"READY","d":{"session_id":"session"}}),
+            )
+            .await;
+            let first = next_raw_frame(&mut socket).await.unwrap();
+            let first_received = Instant::now();
+            send_json(&mut socket, json!({"op":11,"d":null})).await;
+            let second = next_raw_frame(&mut socket).await.unwrap();
+            let second_received = Instant::now();
+            *gap_slot.lock().unwrap() = Some((
+                second_received.duration_since(first_received),
+                first,
+                second,
+            ));
+        }
+    })
+    .await;
+    let mut config = ws_config(&fake.url, "123");
+    config.first_heartbeat_delay = Some(Duration::from_millis(50));
+    let _watch = Discord::new(config).watch();
+    let (gap, first, second) = wait_for_slot(&gap, Duration::from_secs(1)).await;
+    assert!(gap >= Duration::from_millis(150));
+    assert!(gap <= Duration::from_millis(450));
+    for frame in [first, second] {
+        let Message::Text(text) = frame else {
+            panic!("expected heartbeat text frame, got {frame:?}");
+        };
+        let value: Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(value["op"], 1);
+    }
 }
 
 async fn serve_backlog_first_connection(
