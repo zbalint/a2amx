@@ -132,17 +132,25 @@ impl Gateway {
         daemon: &mut Client,
         event: Event,
     ) -> anyhow::Result<Option<String>> {
-        if event.bot.is_some()
-            || event.author != self.paired_author
-            || !self.record_id(&event.channel, event.message_id).await?
-        {
+        if event.bot.is_some() || event.author != self.paired_author {
+            return Ok(None);
+        }
+        if !self.record_id(&event.channel, event.message_id).await? {
             return Ok(None);
         }
         if event.channel == self.control_channel {
             return self.control_line(daemon, &event.text).await;
         }
         if let Some(address) = self.channels.get(&event.channel).cloned() {
-            return self.deliver_line(daemon, &address, &event.text).await;
+            return deliver(
+                daemon,
+                Request::HumanInbound {
+                    to: address,
+                    body: event.text.clone(),
+                },
+                refusal_line,
+            )
+            .await;
         }
         Ok(Some("that channel is not linked to a running agent".into()))
     }
@@ -162,8 +170,16 @@ impl Gateway {
             return Ok(None);
         }
         let reply = if let Some(address) = self.channels.get(&event.channel).cloned() {
-            self.deliver_bot_line(daemon, &address, bot, &event.text)
-                .await?
+            deliver(
+                daemon,
+                Request::BotInbound {
+                    to: address,
+                    bot: bot.to_owned(),
+                    body: event.text.clone(),
+                },
+                bot_refusal_line,
+            )
+            .await?
         } else {
             Some("that channel is not linked to a running agent".into())
         };
@@ -206,13 +222,7 @@ impl Gateway {
                 self.held = Some(message);
             }
             if let Some(message) = self.held.as_ref() {
-                let Some(tags) = resolve_outbound_tags(
-                    message,
-                    &self.paired_author,
-                    &self.allowed_bots,
-                    self.away_tag,
-                    &self.away_tag_bots,
-                ) else {
+                let Some(tags) = self.outbound_tags(message) else {
                     let id = message.id.clone();
                     report_done(daemon, &id, false).await?;
                     self.held = None;
@@ -283,11 +293,7 @@ impl Gateway {
         text: &str,
     ) -> anyhow::Result<Option<String>> {
         let code = text.trim();
-        if code.len() != 12
-            || !code
-                .bytes()
-                .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
-        {
+        if !is_lease_code(code) {
             return Ok(Some("send the code that a2amx team up printed".into()));
         }
         let response = daemon
@@ -304,68 +310,41 @@ impl Gateway {
         ))
     }
 
-    async fn deliver_line(
-        &self,
-        daemon: &mut Client,
-        address: &str,
-        text: &str,
-    ) -> anyhow::Result<Option<String>> {
-        let response = daemon
-            .request(Request::HumanInbound {
-                to: address.to_owned(),
-                body: text.to_owned(),
-            })
-            .await?;
-        Ok(match response {
-            Response::Accepted { .. } => None,
-            Response::Failed { code, .. } => Some(refusal_line(&code).into()),
-            _ => Some("the message could not be delivered".into()),
-        })
-    }
-
-    async fn deliver_bot_line(
-        &self,
-        daemon: &mut Client,
-        address: &str,
-        bot: &str,
-        text: &str,
-    ) -> anyhow::Result<Option<String>> {
-        let response = daemon
-            .request(Request::BotInbound {
-                to: address.to_owned(),
-                bot: bot.to_owned(),
-                body: text.to_owned(),
-            })
-            .await?;
-        Ok(match response {
-            Response::Accepted { .. } => None,
-            Response::Failed { code, .. } => Some(bot_refusal_line(&code).into()),
-            _ => Some("the message could not be delivered".into()),
-        })
+    fn outbound_tags(&self, message: &HumanOutboundMessage) -> Option<Vec<String>> {
+        if message.to == messaging::HUMAN_SESSION {
+            if !self.away_tag || !message.owner_away {
+                return Some(Vec::new());
+            }
+            let mut tags = Vec::with_capacity(1 + self.away_tag_bots.len());
+            tags.push(self.paired_author.to_owned());
+            if message.sender_receives {
+                tags.extend(self.away_tag_bots.iter().cloned());
+            }
+            return Some(tags);
+        }
+        let name = messaging::parse_bot_address(&message.to)?;
+        let user_id = self.allowed_bots.get(name)?;
+        Some(vec![user_id.clone()])
     }
 }
+async fn deliver(
+    daemon: &mut Client,
+    request: Request,
+    refusal: fn(&str) -> &'static str,
+) -> anyhow::Result<Option<String>> {
+    let response = daemon.request(request).await?;
+    Ok(match response {
+        Response::Accepted { .. } => None,
+        Response::Failed { code, .. } => Some(refusal(&code).into()),
+        _ => Some("the message could not be delivered".into()),
+    })
+}
 
-fn resolve_outbound_tags(
-    message: &HumanOutboundMessage,
-    paired_author: &str,
-    allowed_bots: &HashMap<String, String>,
-    away_tag: bool,
-    away_tag_bots: &[String],
-) -> Option<Vec<String>> {
-    if message.to == messaging::HUMAN_SESSION {
-        if !away_tag || !message.owner_away {
-            return Some(Vec::new());
-        }
-        let mut tags = Vec::with_capacity(1 + away_tag_bots.len());
-        tags.push(paired_author.to_owned());
-        if message.sender_receives {
-            tags.extend(away_tag_bots.iter().cloned());
-        }
-        return Some(tags);
-    }
-    let name = messaging::parse_bot_address(&message.to)?;
-    let user_id = allowed_bots.get(name)?;
-    Some(vec![user_id.clone()])
+fn is_lease_code(text: &str) -> bool {
+    text.len() == 12
+        && text
+            .bytes()
+            .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
 }
 
 fn render_outbound(message: &HumanOutboundMessage, channel: &str, tags: Vec<String>) -> Outbound {
@@ -414,6 +393,15 @@ fn bot_refusal_line(code: &str) -> &'static str {
     }
 }
 
+fn cut_point(window: &[char]) -> usize {
+    window
+        .iter()
+        .rposition(|c| *c == '\n')
+        .or_else(|| window.iter().rposition(|c| *c == ' '))
+        .filter(|&index| index > 0)
+        .unwrap_or(window.len())
+}
+
 pub fn split_message(text: &str, max_chars: usize) -> Vec<String> {
     if text.is_empty() || max_chars == 0 {
         return Vec::new();
@@ -423,22 +411,14 @@ pub fn split_message(text: &str, max_chars: usize) -> Vec<String> {
     let mut start = 0;
     while start < chars.len() {
         let end = (start + max_chars).min(chars.len());
-        let mut cut = end;
-        if end < chars.len() {
-            let window = &chars[start..end];
-            if let Some(index) = window.iter().rposition(|character| *character == '\n') {
-                if start + index > start {
-                    cut = start + index;
-                }
-            } else if let Some(index) = window.iter().rposition(|character| *character == ' ')
-                && start + index > start
-            {
-                cut = start + index;
-            }
-        }
+        let cut = if end < chars.len() {
+            start + cut_point(&chars[start..end])
+        } else {
+            end
+        };
         pieces.push(chars[start..cut].iter().collect());
         start = cut;
-        while start < chars.len() && (chars[start] == '\n' || chars[start] == ' ') {
+        while start < chars.len() && matches!(chars[start], '\n' | ' ') {
             start += 1;
         }
     }

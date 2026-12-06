@@ -2,7 +2,7 @@
 
 ## 0. Status
 
-LOCKED, amended after the consultant's pre-lock review (7 findings, section 7). Location: main checkout `/home/zbalint/workspace/a2amx`, branch `develop`, clean tree at `8368cea`. Context: `a2amx-codescene-refactor-3j8-2026-12-06`. Plan file for the developer: `/tmp/a2amx-3j8-developer-plan.md`.
+ACCEPTED (implementation committed with this record). Locked, amended after the consultant's pre-lock review (7 findings, section 7). Location: main checkout `/home/zbalint/workspace/a2amx`, branch `develop`, clean tree at `8368cea`. Context: `a2amx-codescene-refactor-3j8-2026-12-06`. Plan file for the developer: `/tmp/a2amx-3j8-developer-plan.md`.
 Developer: junior (behaviour-preserving moves inside one 507-line module with 14 dense tests; the design is fixed below).
 
 **Scope (may be edited):**
@@ -76,3 +76,18 @@ Behaviour changes of any kind, `tests/gateway.rs` (itself has cs findings; a lat
 ## 7. Review record (pre-lock)
 
 Consultant findings, all accepted: (1) `cut_point` must take the window only and keep the index-0 newline rule (a trap that changes `"\nab cd"`); (2) three split mutants survive today (priority, `> start`, final window), now pins; (3) the `bot.is_some()` guard is unpinned on the delivery path, now a pin; (4) the lease code length and character-class upper bound are unpinned, now a pin; (5) `deliver` and `is_lease_code` are not needless wrappers, kept; (6) cs expectations; (7) the claims row for the existing tests no longer implies coverage.
+
+## 8. Review record
+
+Models: architect Claude Sonnet 5.5; consultant Claude (pre-lock review only); developer (junior, omp) openai-codex/gpt-5.6-luna; tester (omp) opencode-go/deepseek-v4.1-flash. BLOCKED/amend cycles: 0. Amendment during implementation (architect, after the developer's report): the `split_message` tests, old and new, moved to the new `tests/gateway_split.rs` (section 0 had allowed only appends to `tests/gateway.rs`).
+
+| Where found | By | Problem | Resolution | Tag |
+| --- | --- | --- | --- | --- |
+| Draft review | consultant | `cut_point(chars, start, end)` shape hid a trap: a newline at window index 0 blocks the space fallback; a "newline above 0, else space" version changes `"\nab cd"` | target shape changed to `cut_point(window)` with the exact rule and a worked example | engineering |
+| Draft review | consultant | Three split mutants, the bot-guard operand, and the lease-code length and `a..=f` bound had no pin; the claims row implied coverage from test names | five pins added before the change; claims row reworded | engineering |
+| Architect review | architect | The developer's appended pins added a Low Cohesion warn to `tests/gateway.rs` (verified in a scratch copy: absent without the three split pins) | split tests, old and new, moved to `tests/gateway_split.rs` (fix request 1); the file is a pure-function target | engineering |
+| Tester pass | tester | Gap: `max_chars == 0` has no test (deleting the guard hangs for non-empty text) | pin `split_message_with_a_zero_limit_returns_no_pieces` (fix request 2) | engineering |
+| Tester pass | tester | Gap: `outbound_tags` falls back to the raw address if `parse_bot_address` fails; the real daemon never sends such an address, so no test reached the branch | pin through a bounded fake daemon (`gateway_outbound_drops_a_non_human_address_that_is_not_a_bot_address`) (fix request 2) | engineering |
+| Developer, tested by the architect | developer, architect | Whole `cargo test` failed 2 of 2 runs for the developer at `tests/discord/gateway_backlog.rs` `server_heartbeat_request_without_ack_ends_in_zombie_close`; the architect reproduced it in 2 of 6 isolated runs. It is a 3j6 pin the architect accepted after three green runs without analysing what the random first-heartbeat jitter does to it | not a 3j8 change; spec 3j9 adds a jitter seam. Architect miss | engineering |
+
+Result: `src/gateway.rs` cs score 10.00 (7 findings cleared); `tests/gateway_split.rs` 10.00; `tests/gateway.rs` keeps its 7 baseline warns, no new one; `tests/gateway_bot_reply.rs` keeps its 1 baseline warn. Tester: 20 of 20 named mutants killed; the 2 survivors became pins and were killed by the developer (guard deletion by `timeout 60`, fallback mutant by the new pin). Fresh architect run: `cargo test` 1860 passed, 0 failed; clippy `-D warnings` and `fmt --check` clean. No verification-debt rows added.

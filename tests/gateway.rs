@@ -3,7 +3,7 @@
 mod common;
 
 use a2amx::client::Client;
-use a2amx::gateway::{Event, Gateway, MAX_CHAT_CHARS, Next, UNREACHABLE_LINE, split_message};
+use a2amx::gateway::{Event, Gateway, Next, UNREACHABLE_LINE};
 use a2amx::harness::{Deliver, Harness};
 use a2amx::messaging::{HUMAN_SESSION, HUMAN_SUBJECT, RemoteMode};
 use a2amx::wire::{NewSession, Request, Response};
@@ -12,7 +12,6 @@ use common::{
     issue_and_redeem, issue_code, new_session_request_with_remote, start_confined_daemon,
     start_confined_daemon_with_limits, team_scope,
 };
-use proptest::prelude::*;
 use std::collections::HashSet;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
@@ -67,38 +66,6 @@ async fn list_messages(admin: &mut Client) -> Vec<a2amx::wire::MessageInfo> {
     {
         Response::Messages { messages } => messages,
         response => panic!("expected messages, got {response:?}"),
-    }
-}
-
-#[test]
-fn split_message_uses_newline_then_space_and_never_splits_scalars() {
-    assert_eq!(split_message("one\ntwo three", 7), ["one", "two", "three"]);
-    assert_eq!(split_message("abcdefghij", 5), ["abcde", "fghij"]);
-    let text = "é".repeat(MAX_CHAT_CHARS + 1);
-    let pieces = split_message(&text, MAX_CHAT_CHARS);
-    assert_eq!(pieces.len(), 2);
-    assert!(
-        pieces
-            .iter()
-            .all(|piece| piece.chars().count() <= MAX_CHAT_CHARS)
-    );
-    assert_eq!(pieces.concat(), text);
-}
-
-proptest! {
-    #![proptest_config(ProptestConfig::with_cases(128))]
-
-    #[test]
-    fn split_message_preserves_non_whitespace_chars(
-        text in "[\\u{0}-\\u{10ffff}]{0,300}",
-        max_chars in 1usize..=80,
-    ) {
-        let pieces = split_message(&text, max_chars);
-        prop_assert!(pieces.iter().all(|piece| !piece.is_empty()));
-        prop_assert!(pieces.iter().all(|piece| piece.chars().count() <= max_chars));
-        let input_non_whitespace: String = text.chars().filter(|character| !character.is_whitespace()).collect();
-        let output_non_whitespace: String = pieces.iter().flat_map(|piece| piece.chars()).filter(|character| !character.is_whitespace()).collect();
-        prop_assert_eq!(output_non_whitespace, input_non_whitespace);
     }
 }
 
@@ -898,4 +865,66 @@ fn gateway_rejects_control_binding() {
             .bind_channel("control".into(), "agent@host-a".into())
             .is_err()
     );
+}
+
+#[tokio::test]
+async fn gateway_ignores_a_bot_event_even_from_the_paired_author() {
+    let Some((dir, daemon)) = start_confined_daemon().await else {
+        return;
+    };
+    let mut admin = Client::connect(dir.path()).await.unwrap();
+    let fixture = tempfile::tempdir().unwrap();
+    let _recipient = create_confined_with_team(
+        &mut admin,
+        fixture.path(),
+        "bot-filter-target",
+        Some(RemoteMode::Both),
+        Some(team_scope("bot-filter-team")),
+    )
+    .await;
+    let mut daemon_gateway = gateway_client(dir.path(), daemon.addrs()[0]).await;
+    issue_and_redeem(&mut admin, &mut daemon_gateway, "bot-filter-team").await;
+    let state_path = gateway_state(dir.path());
+    let mut gateway =
+        Gateway::new(state_path.clone(), "paired-owner".into(), "control".into()).unwrap();
+    gateway
+        .bind_channel("agent".into(), "bot-filter-target@host-a".into())
+        .unwrap();
+    let mut bot_event = event("agent", 1, "paired-owner", "ignored");
+    bot_event.bot = Some("assistant".into());
+
+    assert_eq!(
+        gateway
+            .inbound(&mut daemon_gateway, bot_event)
+            .await
+            .unwrap(),
+        None
+    );
+    assert!(!state_path.exists());
+    assert!(list_messages(&mut admin).await.is_empty());
+    daemon.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn gateway_control_channel_rejects_near_miss_lease_codes() {
+    let Some((dir, daemon)) = start_confined_daemon().await else {
+        return;
+    };
+    let mut daemon_gateway = gateway_client(dir.path(), daemon.addrs()[0]).await;
+    let mut gateway =
+        Gateway::new(gateway_state(dir.path()), "owner".into(), "control".into()).unwrap();
+    for (message_id, text) in [(1, "0123456789abc"), (2, "00000000000g")] {
+        assert_eq!(
+            gateway
+                .inbound(
+                    &mut daemon_gateway,
+                    event("control", message_id, "owner", text),
+                )
+                .await
+                .unwrap()
+                .as_deref(),
+            Some("send the code that a2amx team up printed")
+        );
+    }
+    daemon.shutdown().await.unwrap();
 }
