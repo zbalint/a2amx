@@ -2,10 +2,10 @@
 
 ## 0. Status
 
-LOCKED (consultant review absorbed, section 7). Location: main checkout `/home/zbalint/workspace/a2amx`, branch `develop`, clean tree at the commit that locks this spec. Context: `a2amx-codescene-refactor-3j10-2026-12-06`. Developer plan file: `target/scratch/3j10/plan.md`.
+ACCEPTED (implementation committed with this record). Locked after consultant review (section 7); amendment 1 and the section 8 scope changes below. Location: main checkout `/home/zbalint/workspace/a2amx`, branch `develop`, clean tree at the commit that locks this spec. Context: `a2amx-codescene-refactor-3j10-2026-12-06`. Developer plan file: `target/scratch/3j10/plan.md`.
 Developer: junior (behaviour-preserving moves in one 252-line module; the design is fixed below).
 
-**Scope (may be edited):** `src/team/validate.rs`; named pins appended to `tests/team/team_config.rs` (the existing `activity notices would loop` test is there), `tests/team/reset_and_validation.rs` and `tests/team/dry_run.rs`. No existing test is edited or moved.
+**Scope (may be edited):** `src/team/validate.rs`; named pins appended to `tests/team/team_config.rs` (the existing `activity notices would loop` test is there), `tests/team/reset_and_validation.rs` and `tests/team/dry_run.rs`. No existing test is edited. (Scope change 1, section 8: the pure `parse_characterizes_*` tests and `assert_validation_error` move to the new `tests/team/validation_errors.rs`, with `mod validation_errors;` in `tests/team/main.rs`.)
 **Does not touch:** `src/team.rs`, `src/team/directory.rs` (its own spec: it decides which directories a session may not run in, a safety path), `src/commands/`, `docs/` (no responsibility moves), `CHANGELOG.md` (no user-visible change), `Cargo.toml`, `.semgrep/`, `scripts/`, every other test.
 Public test seam: `team::parse(text, cwd, flag)` as `tests/team/*` already uses it; no private function is tested directly.
 
@@ -70,3 +70,22 @@ Behaviour changes of any kind, `src/team/directory.rs`, the cs findings of the t
 ## 7. Review record (pre-lock)
 
 Consultant findings, all accepted: (F1) the draft's claims row said the prefixes were pinned; probed, three are and two are not, and the append-system-prompt-file path has no team test; (F2) the "enter the ring from outside" pin as drafted could not reach the ring (edges point from watched to watcher); the file order in section 4 is the worked one; (F3) three mutants are equivalent; (F4) six map_err repeats, not five, including `validate_session_confine`; (F5) `in_session` must format, not `.context`, and the search must start from file order and keep its `break`; (F6) the precedence tests pin resolution order for some pairs, so the pairwise-swap mutant is a known gap row, not a mutant; (F7) the append-system-prompt-file validator is now pinned here; (F8) pin 1 confirmed needed. Amendment 1 (developer BLOCKED, architect probe): item 7, `ensure`.
+
+## 8. Review record
+
+Models: architect Claude Sonnet 5.5; consultant Claude (pre-lock review only); developer (junior, omp) openai-codex/gpt-5.6-luna; tester (omp) opencode-go/deepseek-v4.1-flash. BLOCKED/amend cycles: 1 (amendment 1, `ensure`).
+
+| Where found | By | Problem | Resolution | Tag |
+| --- | --- | --- | --- | --- |
+| Draft | architect | Claimed existing tests pin the `session NAME:` prefixes (three of five are not); the "enter the ring from outside" pin could not reach the ring | consultant F1, F2: corrected before the lock (`#review-miss`: probe assertions, not test names) | engineering |
+| Draft review | consultant | Equivalent mutants unnamed, six `map_err` repeats not five, `in_session` must format not `.context`, resolution order pinned by precedence cases | all absorbed (section 7) | engineering |
+| Implementation | developer | BLOCKED: the locked let-else + bail! + `in_session` shape left a CodeScene Code Duplication warn on the reset and heartbeat validators | amendment 1: `ensure(session, condition, rule)` with six callers; probed in a scratch copy (10.00) before the amendment | cs-driven, but the result reads clearer (one error format named once) |
+| Architect review | architect | The three new parse pins gave `tests/team/reset_and_validation.rs` a new Low Cohesion warn (8.81 to 7.78) | fix request 1: pure parse tests moved to `tests/team/validation_errors.rs` (10.00); spec scope amended (section 0) | cs-driven (two responsibilities in one test file: the async daemon tests and the pure parse tests) |
+| Tester pass | tester | Gap: reversing the push order in `watcher_edges` survived (no fixture with two watchers of one watched name) | pin `activity_cycle_follows_watchers_in_file_order_from_a_shared_watched_name` (fix request 2) | engineering |
+| Tester pass | tester | Gap: four check-order swaps survived (reset/links, links/heartbeat, activity/confine options, remote/role) | four pins `parse_checks_*_before_*` (fix request 2); the architect had planned a debt row and closed them instead | engineering |
+| Tester pass | tester | Name/duplicate and confine-options/remote swaps are equivalent (a session cannot fail both); the spec had listed confine-options/remote as unpinned | recorded as equivalent, no pin | engineering |
+| Tester pass | tester | The spec did not say the scope included moving existing tests | section 0 amended | engineering |
+
+Surviving mutants, all named: equivalent: dropping the `names.contains` filter, either DFS done marker, the `usize::MAX` sort fallback, the name/duplicate and confine-options/remote swaps, and the `join_with_and` empty and single arms (unreachable through `team::parse`). The map-key start-order mutant is killed with probability 1 - 2^-32 per run by the 32-parse loop (the developer saw 10 of 10 killed): a randomized seam, no debt row. No verification-debt row is added.
+
+Result: `cargo test --test team` 144 passed; the developer's whole `cargo test` 1870 passed before the final pins and the architect's fresh whole run is recorded in the commit. `src/team/validate.rs` cs 10.00 with no warn; `tests/team/validation_errors.rs` 10.00; `tests/team/team_config.rs` and `tests/team/dry_run.rs` keep only their base warns (same count, shifted line numbers).

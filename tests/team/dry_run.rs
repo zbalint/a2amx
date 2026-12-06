@@ -273,6 +273,33 @@ async fn dry_run_rejects_existing_relative_omp_prompt_file() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn dry_run_prefixes_confine_prompt_option_errors_with_session_name() {
+    let (state, _daemon) = common::start_daemon().await;
+    let project = tempfile::tempdir().unwrap();
+    let user_home = tempfile::tempdir().unwrap();
+    let runtime_dir = tempfile::tempdir().unwrap();
+    std::fs::File::create(project.path().join("prompt.txt")).unwrap();
+    std::fs::write(
+        project.path().join("invalid-omp.toml"),
+        "team = \"demo\"\n[confine]\nenabled = true\n[[session]]\nname = \"omp\"\ncommand = [\"omp\", \"--append-system-prompt=prompt.txt\"]\ncwd = \".\"\n",
+    )
+    .unwrap();
+    let output = run_binary_in_with_home_and_runtime(
+        state.path(),
+        project.path(),
+        user_home.path(),
+        runtime_dir.path(),
+        &["team", "up", "--dry-run", "--file", "invalid-omp.toml"],
+    )
+    .unwrap();
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains(
+        "session demo-omp: confinement cannot use an existing file as OMP's append-system-prompt value"
+    ));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn dry_run_prints_exact_private_team_report() {
     let (dir, _daemon) = common::start_daemon().await;
     std::fs::write(

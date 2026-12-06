@@ -7,31 +7,43 @@ use super::TeamSession;
 use crate::harness::Harness;
 use crate::messaging::{parse_interval, validate_name, validate_reset_steps, validate_role};
 
+fn in_session<T, E: std::fmt::Display>(
+    session: &TeamSession,
+    result: Result<T, E>,
+) -> anyhow::Result<T> {
+    result.map_err(|error| anyhow::anyhow!("session {}: {error}", session.name))
+}
+
+fn ensure(session: &TeamSession, condition: bool, rule: &str) -> anyhow::Result<()> {
+    if !condition {
+        bail!("session {}: {rule}", session.name);
+    }
+    Ok(())
+}
 fn validate_activity(session: &TeamSession) -> anyhow::Result<()> {
     let Some(activity) = &session.activity else {
         return Ok(());
     };
-    if session.watch.is_empty() {
-        bail!("session {}: activity needs a non-empty watch", session.name);
-    }
-    if activity.working_after.is_none() && activity.idle_after.is_none() {
-        bail!(
-            "session {}: activity needs at least one duration",
-            session.name
-        );
-    }
+    ensure(
+        session,
+        !session.watch.is_empty(),
+        "activity needs a non-empty watch",
+    )?;
+    ensure(
+        session,
+        activity.working_after.is_some() || activity.idle_after.is_some(),
+        "activity needs at least one duration",
+    )?;
     if let Some(value) = &activity.working_after {
-        parse_interval(value, "activity working_after")
-            .map_err(|error| anyhow::anyhow!("session {}: {error}", session.name))?;
+        in_session(session, parse_interval(value, "activity working_after"))?;
     }
     if let Some(value) = &activity.idle_after {
-        parse_interval(value, "activity idle_after")
-            .map_err(|error| anyhow::anyhow!("session {}: {error}", session.name))?;
+        in_session(session, parse_interval(value, "activity idle_after"))?;
     }
     Ok(())
 }
 
-fn activity_cycle(sessions: &[TeamSession]) -> Option<Vec<&str>> {
+fn watcher_edges(sessions: &[TeamSession]) -> HashMap<&str, Vec<&str>> {
     let names = sessions
         .iter()
         .map(|session| session.name.as_str())
@@ -47,42 +59,55 @@ fn activity_cycle(sessions: &[TeamSession]) -> Option<Vec<&str>> {
             }
         }
     }
-    fn visit<'a>(
-        node: &'a str,
-        edges: &HashMap<&'a str, Vec<&'a str>>,
-        state: &mut HashMap<&'a str, u8>,
-        stack: &mut Vec<&'a str>,
-    ) -> Option<Vec<&'a str>> {
-        match state.get(node).copied() {
-            Some(1) => {
-                let start = stack.iter().position(|entry| *entry == node)?;
-                Some(stack[start..].to_vec())
-            }
-            Some(2) => None,
-            _ => {
-                state.insert(node, 1);
-                stack.push(node);
-                for next in edges.get(node).into_iter().flatten() {
-                    if let Some(cycle) = visit(next, edges, state, stack) {
-                        return Some(cycle);
-                    }
+    edges
+}
+
+fn visit_node<'a>(
+    node: &'a str,
+    edges: &HashMap<&'a str, Vec<&'a str>>,
+    state: &mut HashMap<&'a str, u8>,
+    stack: &mut Vec<&'a str>,
+) -> Option<Vec<&'a str>> {
+    match state.get(node).copied() {
+        Some(1) => {
+            let start = stack.iter().position(|entry| *entry == node)?;
+            Some(stack[start..].to_vec())
+        }
+        Some(2) => None,
+        _ => {
+            state.insert(node, 1);
+            stack.push(node);
+            for next in edges.get(node).into_iter().flatten() {
+                if let Some(cycle) = visit_node(next, edges, state, stack) {
+                    return Some(cycle);
                 }
-                stack.pop();
-                state.insert(node, 2);
-                None
             }
+            stack.pop();
+            state.insert(node, 2);
+            None
         }
     }
+}
+
+fn find_cycle<'a>(
+    sessions: &'a [TeamSession],
+    edges: &HashMap<&'a str, Vec<&'a str>>,
+) -> Option<Vec<&'a str>> {
     let mut state = HashMap::new();
     let mut stack = Vec::new();
     let mut cycle = None;
     for session in sessions {
-        if let Some(found) = visit(session.name.as_str(), &edges, &mut state, &mut stack) {
+        if let Some(found) = visit_node(session.name.as_str(), edges, &mut state, &mut stack) {
             cycle = Some(found);
             break;
         }
     }
-    let mut cycle = cycle?;
+    cycle
+}
+
+fn activity_cycle(sessions: &[TeamSession]) -> Option<Vec<&str>> {
+    let edges = watcher_edges(sessions);
+    let mut cycle = find_cycle(sessions, &edges)?;
     cycle.sort_by_key(|name| {
         sessions
             .iter()
@@ -124,7 +149,6 @@ pub(super) fn validate_sessions(sessions: &[TeamSession]) -> anyhow::Result<()> 
     }
     Ok(())
 }
-
 fn validate_session_confine_options(session: &TeamSession) -> anyhow::Result<()> {
     if session.confine.is_some() {
         let harness = Harness::infer(&session.command);
@@ -148,13 +172,11 @@ fn validate_session_confine_options(session: &TeamSession) -> anyhow::Result<()>
 }
 
 fn validate_session_remote_options(session: &TeamSession) -> anyhow::Result<()> {
-    if session.remote.is_some() && session.confine.is_none() {
-        bail!(
-            "session {}: remote messaging needs a confined session",
-            session.name
-        );
-    }
-    Ok(())
+    ensure(
+        session,
+        session.remote.is_none() || session.confine.is_some(),
+        "remote messaging needs a confined session",
+    )
 }
 
 /// Validate confinement options that depend on the session's resolved working directory.
@@ -162,8 +184,10 @@ pub fn validate_session_confine(session: &TeamSession, cwd: &Path) -> anyhow::Re
     validate_session_confine_options(session)?;
     if session.confine.is_some() {
         let harness = Harness::infer(&session.command);
-        crate::harness::validate_prompt_options(&session.command, harness, cwd)
-            .map_err(|error| anyhow::anyhow!("session {}: {error}", session.name))?;
+        in_session(
+            session,
+            crate::harness::validate_prompt_options(&session.command, harness, cwd),
+        )?;
     }
     Ok(())
 }
@@ -174,9 +198,11 @@ fn validate_session_name(index: usize, session: &TeamSession) -> anyhow::Result<
 }
 
 fn validate_session_command(session: &TeamSession) -> anyhow::Result<()> {
-    if session.command.is_empty() {
-        bail!("session {}: command must not be empty", session.name);
-    }
+    ensure(
+        session,
+        !session.command.is_empty(),
+        "command must not be empty",
+    )?;
     if session.command[0].chars().any(char::is_whitespace) {
         bail!(
             "session {}: command[0] {:?} contains whitespace; give each argument as its own array element",
@@ -188,17 +214,15 @@ fn validate_session_command(session: &TeamSession) -> anyhow::Result<()> {
 }
 
 fn validate_session_reset(session: &TeamSession) -> anyhow::Result<()> {
-    if let Some(reset) = &session.reset {
-        if reset.is_empty() {
-            bail!(
-                "session {}: reset must contain at least one step",
-                session.name
-            );
-        }
-        validate_reset_steps(reset)
-            .map_err(|error| anyhow::anyhow!("session {}: {error}", session.name))?;
-    }
-    Ok(())
+    let Some(reset) = &session.reset else {
+        return Ok(());
+    };
+    ensure(
+        session,
+        !reset.is_empty(),
+        "reset must contain at least one step",
+    )?;
+    in_session(session, validate_reset_steps(reset))
 }
 
 fn validate_session_links(session: &TeamSession) -> anyhow::Result<()> {
@@ -222,23 +246,20 @@ fn validate_session_links(session: &TeamSession) -> anyhow::Result<()> {
 }
 
 fn validate_session_heartbeat(session: &TeamSession) -> anyhow::Result<()> {
-    if let Some(value) = &session.heartbeat {
-        if session.watch.is_empty() {
-            bail!(
-                "session {}: heartbeat needs a non-empty watch",
-                session.name
-            );
-        }
-        parse_interval(value, "heartbeat")
-            .map_err(|error| anyhow::anyhow!("session {}: {error}", session.name))?;
-    }
-    Ok(())
+    let Some(value) = &session.heartbeat else {
+        return Ok(());
+    };
+    ensure(
+        session,
+        !session.watch.is_empty(),
+        "heartbeat needs a non-empty watch",
+    )?;
+    in_session(session, parse_interval(value, "heartbeat")).map(|_| ())
 }
 
 fn validate_session_role(session: &TeamSession) -> anyhow::Result<()> {
     if let Some(role) = &session.role {
-        validate_role(role)
-            .map_err(|error| anyhow::anyhow!("session {}: {error}", session.name))?;
+        in_session(session, validate_role(role))?;
     }
     Ok(())
 }
