@@ -342,3 +342,23 @@ fn malformed_permissions_are_reported_before_malformed_trusted_workspaces() {
         "--settings permissions.allow must be an array"
     );
 }
+
+#[test]
+fn an_existing_a2amx_rule_is_not_duplicated() {
+    let dir = tempdir().unwrap();
+    let argv = wire_agy_argv(
+        vec![
+            "agy".into(),
+            "--settings".into(),
+            json!({"permissions": {"allow": ["mcp(a2amx_tools/*)"]}}).to_string(),
+        ],
+        Path::new("/x/a2amx"),
+        Path::new("/work"),
+        dir.path(),
+    )
+    .unwrap();
+    assert_eq!(
+        settings(&argv)["permissions"]["allow"],
+        json!(["mcp(a2amx_tools/*)"])
+    );
+}
