@@ -139,8 +139,16 @@ fn rejects_malformed_tokens() {
 
 #[test]
 fn looks_only_at_the_last_three_rows() {
-    assert_eq!(read(24, &[(19, "5h 0% left")]), None);
+    assert_eq!(read(24, &[(21, "5h 0% left")]), None);
     assert_eq!(read(24, &[(22, "5h 0% left")]), info(Some(0), None));
+}
+
+#[test]
+fn the_leftmost_token_of_a_window_in_a_row_wins() {
+    assert_eq!(
+        read(24, &[(24, "5h 10% left 5h 90% left")]),
+        info(Some(10), None)
+    );
 }
 
 #[test]

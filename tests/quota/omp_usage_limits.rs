@@ -36,7 +36,8 @@ fn a_limit_missing_a_field_is_skipped_and_the_others_are_kept() {
 fn only_the_5h_and_7d_ids_name_a_window() {
     let five_hour = r#"{"window":{"id":"5h"},"amount":{"remainingFraction":0.3}}"#;
     for id in ["weekly", "5H", "1h"] {
-        let other = format!(r#"{{"window":{{"id":"{id}"}},"amount":{{"remainingFraction":0.9}}}}"#);
+        // Lower than the 5h value: an accepted id would win the lowest-percent merge and show.
+        let other = format!(r#"{{"window":{{"id":"{id}"}},"amount":{{"remainingFraction":0.1}}}}"#);
         assert_eq!(
             parse_limits(&format!("{five_hour},{other}")),
             left(Some(30), None),
