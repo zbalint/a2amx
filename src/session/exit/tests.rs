@@ -286,7 +286,7 @@ tty.setraw(0)
 record = open(sys.argv[1], "w", buffering=1)
 cols = os.get_terminal_size().columns
 sys.stdout.write("\x1b[?2004h\x1b[?25h\x1b[2J\x1b[1;1Hfixture-ready")
-sys.stdout.write("\x1b[3;1H" + "─" * cols + "\x1b[5;1H" + "─" * cols + "\x1b[4;1H❯ ")
+sys.stdout.write("\x1b[3;1H" + "─" * cols + "\x1b[5;1H" + "─" * cols + "\x1b[4;1H\u276f\u00a0")
 sys.stdout.flush()
 seen = 0
 while True:

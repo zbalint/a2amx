@@ -150,7 +150,7 @@ async fn teardown_grace_waits_three_seconds_before_sigkill() {
             elapsed < Duration::from_secs(8),
             "child survived past 8s after drop"
         );
-        std::thread::sleep(Duration::from_millis(50));
+        tokio::time::sleep(Duration::from_millis(50)).await;
     }
     assert!(
         saw_alive_after_2s,
@@ -180,7 +180,7 @@ async fn teardown_prompt_kills_default_hup_child_within_two_seconds() {
             t0.elapsed() < Duration::from_secs(2),
             "default-HUP child survived past 2s after drop"
         );
-        std::thread::sleep(Duration::from_millis(20));
+        tokio::time::sleep(Duration::from_millis(20)).await;
     }
 }
 
