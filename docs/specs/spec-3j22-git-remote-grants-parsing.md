@@ -2,7 +2,7 @@
 
 ## 0. Status
 
-LOCKED (consultant review absorbed, section 8). Location: main checkout `/home/zbalint/workspace/a2amx`, branch `develop`, clean tree at the commit that locks this spec. Context: `a2amx-codescene-refactor-3j22-2026-12-07`. Developer plan file: `target/scratch/3j22/plan.md`.
+ACCEPTED (consultant review absorbed, section 8; review record section 9). Location: main checkout `/home/zbalint/workspace/a2amx`, branch `develop`, clean tree at the commit that locks this spec. Context: `a2amx-codescene-refactor-3j22-2026-12-07`. Developer plan file: `target/scratch/3j22/plan.md`.
 Developer: junior (one pure file, no I/O, no safety path; the tests already pin the behaviour).
 
 **Scope (may be edited):** `src/suggest.rs` only.
@@ -61,3 +61,19 @@ Mutants, each to be killed by a named test or classified: (1) `remote_urls` igno
 ## 8. Review record (pre-lock)
 
 Consultant findings: F1 (high, security path: a url key outside a remote section would over-grant host credentials) the "other sections" fixture was dropped by the key check, so mutant 1 survived (accepted: the architect added three pins before the lock and showed them failing under mutants 1, 2, 6 and 15); F2 mutant 2 unpinned (same pins); F3 mutant 6 unpinned (pin); F4 mutant 12 is equivalent, so the grant order inside `url_grants` is not a requirement (accepted); F5 mutant 14 as worded did not compile (reworded to `take(1)`); F6 mutant 9 vague (reworded); F7 line trim and header fall-through (trim pinned, fall-through classified equivalent); F8 design read: all three functions are real responsibilities, `is_ssh_url` is `engineering` (scp form worth a name, a comment added); F9 the `found`-no-longer-a-Vec requirement dropped.
+
+## 9. Review record
+
+Models: architect Claude Sonnet 5.5; consultant Claude Opus 5.5 (pre-lock review only); developer (junior, omp) openai-codex/gpt-5.6-luna; tester (omp) opencode-go/deepseek-v4.1-flash (advisor model not exposed). BLOCKED/amend cycles: 0.
+
+| Where found | By | Problem | Resolution | Tag |
+| --- | --- | --- | --- | --- |
+| Draft review | consultant | F1 (high, security path): the claim that tests pin every branch was false; the "other sections" fixture is dropped by the key check, so ignoring `in_remote` (which would grant host credentials from any section's `url` key) survived | three pins added by the architect before the lock, each shown failing under its mutant on the unchanged code | engineering |
+| Draft review | consultant | F2, F3, F7: the `[remote ` header prefix, the lone quote and the line trim were unpinned | the same pins | engineering |
+| Draft review | consultant | F4: mutant 12 (grant order inside `url_grants`) is equivalent, not observable | reclassified; the order is not a requirement | engineering |
+| Draft review | consultant | F5, F6: mutant 14 did not compile as worded, mutant 9 was vague | reworded | engineering |
+| Draft review | consultant | F8: `is_ssh_url` is a real responsibility (the scp form is non-obvious) | tagged `engineering`, one-line scp comment | engineering |
+| Implementation | developer | first version failed clippy (`let ... else` that only returns, `question_mark`) | replaced by `split_once(...)?` | engineering |
+| Tester pass | tester (advisor) | Two mutants the tester's 18 did not include survived the 28 tests: dropping the `url`/`pushurl` key filter (a real `fetch = +refs/heads/*:refs/remotes/origin/*` line has a `:` and no `://`, so it would grant `ssh`) and a sticky `in_remote` (a later `[submodule]` `url` would over-grant). Both are over-grants of host credentials, present in the code before this spec | two pins added by the architect (`other_keys_of_a_remote_section_grant_nothing`, `a_url_key_after_a_remote_section_in_another_section_is_ignored`), each shown failing under its mutant | engineering |
+
+Tester pass: 18 mutants run by the tester (the spec's 15 plus `.flat_map(...).next()`, `gh` also when only credentials exist, and removing the non-ssh/non-https guard), 17 killed, 1 equivalent (12); 10 spec-silent malformed configs gave identical output on the old and new code; no problem in the diff. Two more mutants, raised by the tester's advisor afterwards and run by the architect in the checkout (pure file, restored by checksum), are in the table above. Result: cs `suggest.rs` 9.09 to 10.00.

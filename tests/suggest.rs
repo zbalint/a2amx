@@ -384,3 +384,20 @@ fn a_value_with_only_one_quote_is_not_unquoted() {
     let config = "[remote \"origin\"]\nurl = \"https://example.invalid/a.git\n";
     assert!(suggest::git_remote_grants(config, |_| true).is_empty());
 }
+
+#[test]
+fn other_keys_of_a_remote_section_grant_nothing() {
+    let config = "[remote \"origin\"]\nfetch = +refs/heads/*:refs/remotes/origin/*\nurl = https://example.invalid/a.git\n";
+    assert_eq!(
+        suggest::git_remote_grants(config, |path| path == "~/.config/gh"),
+        vec!["gh"]
+    );
+    let config = "[remote \"origin\"]\nfetch = +refs/heads/*:refs/remotes/origin/*\n";
+    assert!(suggest::git_remote_grants(config, |_| true).is_empty());
+}
+
+#[test]
+fn a_url_key_after_a_remote_section_in_another_section_is_ignored() {
+    let config = "[remote \"origin\"]\nurl = https://example.invalid/a.git\n[submodule \"lib\"]\nurl = git@host-a:lib.git\n";
+    assert!(suggest::git_remote_grants(config, |_| false).is_empty());
+}

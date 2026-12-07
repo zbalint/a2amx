@@ -17,43 +17,58 @@ pub fn detect(has_file: impl Fn(&str) -> bool) -> Vec<&'static str> {
 
 /// Grants requested by the remotes in a git config, in grant-table order.
 pub fn git_remote_grants(config: &str, has_host_path: impl Fn(&str) -> bool) -> Vec<&'static str> {
-    let mut found = Vec::new();
+    table_order(remote_urls(config).flat_map(|url| url_grants(url, &has_host_path)))
+}
+
+/// Remote URL values found in the git config.
+fn remote_urls(config: &str) -> impl Iterator<Item = &str> {
     let mut in_remote = false;
-    for raw_line in config.lines() {
+    config.lines().filter_map(move |raw_line| {
         let line = raw_line.trim();
         if line.starts_with('[') {
             in_remote = line.starts_with("[remote ");
-            continue;
+            return None;
         }
         if !in_remote {
-            continue;
+            return None;
         }
-        let Some((key, raw_value)) = line.split_once('=') else {
-            continue;
-        };
+        let (key, raw_value) = line.split_once('=')?;
         if !(key.trim().eq_ignore_ascii_case("url") || key.trim().eq_ignore_ascii_case("pushurl")) {
-            continue;
+            return None;
         }
         let value = raw_value.trim();
         let value = value
             .strip_prefix('"')
             .and_then(|value| value.strip_suffix('"'))
             .unwrap_or(value);
-        if value.starts_with("ssh://")
-            || value.starts_with("git+ssh://")
-            || (!value.contains("://") && value.contains(':'))
-        {
-            found.push("ssh");
-        } else if value.starts_with("https://") {
-            if has_host_path("~/.config/gh") {
-                found.push("gh");
-            }
-            if has_host_path("~/.git-credentials") || has_host_path("~/.config/git/credentials") {
-                found.push("git-credentials");
-            }
-        }
+        Some(value)
+    })
+}
+
+/// Grants requested by one remote URL.
+fn url_grants(url: &str, has_host_path: &impl Fn(&str) -> bool) -> Vec<&'static str> {
+    if is_ssh_url(url) {
+        return vec!["ssh"];
     }
-    table_order(found)
+    if !url.starts_with("https://") {
+        return Vec::new();
+    }
+    let mut grants = Vec::new();
+    if has_host_path("~/.config/gh") {
+        grants.push("gh");
+    }
+    if has_host_path("~/.git-credentials") || has_host_path("~/.config/git/credentials") {
+        grants.push("git-credentials");
+    }
+    grants
+}
+
+/// Whether a remote URL uses SSH.
+fn is_ssh_url(url: &str) -> bool {
+    url.starts_with("ssh://")
+        || url.starts_with("git+ssh://")
+        // Scp form: host:path.
+        || (!url.contains("://") && url.contains(':'))
 }
 
 /// What auto adds and `confine suggest` prints: cache plus detected grants.
