@@ -312,3 +312,33 @@ fn agy_empty_gemini_dir_ignores_cwd_decoy() {
         String::from_utf8_lossy(&output.stderr)
     );
 }
+
+fn rejected_settings_message(user_settings: serde_json::Value) -> String {
+    let dir = tempdir().unwrap();
+    wire_agy_argv(
+        vec!["agy".into(), "--settings".into(), user_settings.to_string()],
+        Path::new("/x/a2amx"),
+        Path::new("/work"),
+        dir.path(),
+    )
+    .unwrap_err()
+    .to_string()
+}
+
+#[test]
+fn non_object_permissions_are_rejected_with_the_allow_message() {
+    assert_eq!(
+        rejected_settings_message(json!({"permissions": "bad"})),
+        "--settings permissions.allow must be an array"
+    );
+}
+
+#[test]
+fn malformed_permissions_are_reported_before_malformed_trusted_workspaces() {
+    assert_eq!(
+        rejected_settings_message(
+            json!({"permissions": {"allow": "bad"}, "trustedWorkspaces": "bad"})
+        ),
+        "--settings permissions.allow must be an array"
+    );
+}
