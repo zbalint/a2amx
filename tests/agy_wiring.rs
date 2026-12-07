@@ -362,3 +362,30 @@ fn an_existing_a2amx_rule_is_not_duplicated() {
         json!(["mcp(a2amx_tools/*)"])
     );
 }
+
+#[test]
+fn an_existing_rule_or_workspace_behind_other_entries_is_not_duplicated() {
+    let dir = tempdir().unwrap();
+    let argv = wire_agy_argv(
+        vec![
+            "agy".into(),
+            "--settings".into(),
+            json!({
+                "permissions": {"allow": ["mcp(other/*)", "mcp(a2amx_tools/*)"], "deny": ["mcp(bad/*)"]},
+                "trustedWorkspaces": ["/elsewhere", "/work"]
+            })
+            .to_string(),
+        ],
+        Path::new("/x/a2amx"),
+        Path::new("/work"),
+        dir.path(),
+    )
+    .unwrap();
+    let actual = settings(&argv);
+    assert_eq!(
+        actual["permissions"]["allow"],
+        json!(["mcp(other/*)", "mcp(a2amx_tools/*)"])
+    );
+    assert_eq!(actual["permissions"]["deny"], json!(["mcp(bad/*)"]));
+    assert_eq!(actual["trustedWorkspaces"], json!(["/elsewhere", "/work"]));
+}

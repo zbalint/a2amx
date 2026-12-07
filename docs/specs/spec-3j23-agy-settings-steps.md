@@ -2,7 +2,7 @@
 
 ## 0. Status
 
-LOCKED (consultant review absorbed, section 8). Location: main checkout `/home/zbalint/workspace/a2amx`, branch `develop`, clean tree at the commit that locks this spec. Context: `a2amx-codescene-refactor-3j23-2026-12-07`. Developer plan file: `target/scratch/3j23/plan.md`.
+ACCEPTED (consultant review absorbed, section 8; review record section 9). Location: main checkout `/home/zbalint/workspace/a2amx`, branch `develop`, clean tree at the commit that locks this spec. Context: `a2amx-codescene-refactor-3j23-2026-12-07`. Developer plan file: `target/scratch/3j23/plan.md`.
 Developer: junior (three small extractions in one function; the settings JSON it writes is pinned byte-for-byte by `tests/agy_wiring.rs`).
 
 **Scope (may be edited):** `src/harness.rs` only, the body of `wire_agy_argv` and new private functions placed right after it.
@@ -58,3 +58,19 @@ The argument counts of `wire_claude_argv`, `wire_claude_channel_argv` and `wire_
 ## 8. Review record (pre-lock)
 
 Consultant findings: F1 (high) the rule's presence check was unpinned and the claim "pinned" false: pin added (`an_existing_a2amx_rule_is_not_duplicated`), claims row corrected; F2 (medium) `workspace_paths` is a single-caller helper that exists to remove a bump, while the push-unless-present logic is duplicated: replaced by `push_unique` (probe 9.68, same score); allow_agy_tool and trust_workspace tagged `engineering`; F3 the `current_exe` test named in section 5; F4 mutants 6b, 6c, 6d added; F5 the pins are stated as being in the lock commit.
+
+## 9. Review record
+
+Models: architect Claude Sonnet 5.5; consultant Claude Opus 5.5 (pre-lock review only); developer (junior, omp) openai-codex/gpt-5.6-luna (advisor model not exposed); tester (omp) opencode-go/deepseek-v4.1-flash (configured plan and advisor models not exercised). BLOCKED/amend cycles: 0.
+
+| Where found | By | Problem | Resolution | Tag |
+| --- | --- | --- | --- | --- |
+| Draft | architect | Probe of the first shape (trusted-workspaces block moved whole) still had the Bumpy Road | the `for`-with-`if` replaced by `push_unique` calls | engineering |
+| Draft review | consultant | F1 (high): the claim that the rule's presence check is pinned was false; mutant 2 would survive | pin `an_existing_a2amx_rule_is_not_duplicated` added before the lock, shown failing under mutant 2 | engineering |
+| Draft review | consultant | F2: `workspace_paths` was a single-caller helper that only removed a bump, while the push-unless-present logic existed twice | replaced by one `push_unique`; same score | engineering |
+| Draft review | consultant | F3, F4, F5: `current_exe` test not named, mutants 6b to 6d missing, pins described as future | spec text corrected | engineering |
+| Tester pass | tester | E1: `push_unique` that only compares the first element survived; every pin put the rule or cwd at index 0 | pin `an_existing_rule_or_workspace_behind_other_entries_is_not_duplicated` added by the architect, shown failing under E1 | engineering |
+| Tester pass | tester (advisor, after the REPORT) | Static note: nothing pinned sibling keys under `permissions` or extra existing `trustedWorkspaces` entries (a `retain` on `permissions` or a `clear` of the list would survive) | the same pin extended (a `deny` key, an existing `/elsewhere` workspace); the `retain` mutant shown failing | engineering |
+| Process | developer | the REPORT took over an hour of wall time with no command running for 17 minutes (a status query was needed) | none; recorded | none |
+
+Tester pass: 14 mutants (the spec's 13 and E1), 13 killed at the time, 1 gap closed by the pin above; 13 old-versus-new cases (malformed permissions, allow, trustedWorkspaces, empty cwd, symlink loop) gave byte-identical output. The order of pushing the given path and canonicalizing changed (old code canonicalized first): unobservable, no seam. Result: cs `harness.rs` 9.53 to 9.68; the three argument-count warns remain for the next spec.

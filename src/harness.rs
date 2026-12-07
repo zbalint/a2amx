@@ -760,7 +760,17 @@ pub fn wire_agy_argv(
         "queuedMessages".to_owned(),
         serde_json::Value::String("queue".to_owned()),
     );
-    let permissions = object
+    allow_agy_tool(object)?;
+    trust_workspace(object, cwd)?;
+    Ok(insert_extras(
+        argv,
+        vec!["--settings".to_owned(), settings.to_string()],
+    ))
+}
+
+/// Add the Agy MCP tool permission without duplicating an existing rule.
+fn allow_agy_tool(settings: &mut serde_json::Map<String, serde_json::Value>) -> anyhow::Result<()> {
+    let permissions = settings
         .entry("permissions".to_owned())
         .or_insert_with(|| serde_json::json!({}));
     let permissions = permissions
@@ -772,41 +782,37 @@ pub fn wire_agy_argv(
     let allow = allow
         .as_array_mut()
         .ok_or_else(|| anyhow!("--settings permissions.allow must be an array"))?;
-    let rule = crate::agy::tool_rule();
-    if !allow
-        .iter()
-        .any(|value| value.as_str() == Some(rule.as_str()))
-    {
-        allow.push(serde_json::Value::String(rule));
-    }
-    let trusted = object
-        .entry("trustedWorkspaces")
+    push_unique(allow, crate::agy::tool_rule());
+    Ok(())
+}
+
+/// Add the given and canonical workspace paths without duplicates.
+fn trust_workspace(
+    settings: &mut serde_json::Map<String, serde_json::Value>,
+    cwd: &Path,
+) -> anyhow::Result<()> {
+    let trusted = settings
+        .entry("trustedWorkspaces".to_owned())
         .or_insert_with(|| serde_json::Value::Array(Vec::new()));
     let trusted = trusted
         .as_array_mut()
         .ok_or_else(|| anyhow!("--settings trustedWorkspaces must be an array"))?;
-    let cwd_path = cwd;
-    let cwd = cwd_path.to_string_lossy().into_owned();
-    let mut workspace_paths = vec![cwd.clone()];
+    push_unique(trusted, cwd.to_string_lossy().into_owned());
     // shortcut: resolve once at wiring; resolve at spawn if renames, re-links, or mount namespaces ever diverge.
-    if let Ok(canonical) = fs::canonicalize(cwd_path) {
-        let canonical = canonical.to_string_lossy().into_owned();
-        if canonical != cwd {
-            workspace_paths.push(canonical);
-        }
+    if let Ok(canonical) = fs::canonicalize(cwd) {
+        push_unique(trusted, canonical.to_string_lossy().into_owned());
     }
-    for workspace in workspace_paths {
-        if !trusted
-            .iter()
-            .any(|value| value.as_str() == Some(workspace.as_str()))
-        {
-            trusted.push(serde_json::Value::String(workspace));
-        }
+    Ok(())
+}
+
+/// Push a string unless the list already contains it.
+fn push_unique(list: &mut Vec<serde_json::Value>, item: String) {
+    if !list
+        .iter()
+        .any(|value| value.as_str() == Some(item.as_str()))
+    {
+        list.push(serde_json::Value::String(item));
     }
-    Ok(insert_extras(
-        argv,
-        vec!["--settings".to_owned(), settings.to_string()],
-    ))
 }
 
 fn separate_settings_value(
