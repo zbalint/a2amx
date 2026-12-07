@@ -356,3 +356,31 @@ fn binary_suggests_static_text_for_a_directory_with_newline_and_hash() {
         suggest::render(&["cargo", "cache"]).as_bytes()
     );
 }
+
+#[test]
+fn url_keys_outside_remote_sections_are_ignored() {
+    for header in [
+        "[branch \"main\"]",
+        "[remotes \"origin\"]",
+        "[remote]",
+        "[core]",
+    ] {
+        let config = format!("{header}\nurl = git@host-a:x.git\npushurl = git@host-a:x.git\n");
+        assert!(
+            suggest::git_remote_grants(&config, |_| true).is_empty(),
+            "{header}"
+        );
+    }
+}
+
+#[test]
+fn an_indented_remote_header_still_opens_the_section() {
+    let config = "  [remote \"origin\"]\nurl = git@host-a:x.git\n";
+    assert_eq!(suggest::git_remote_grants(config, |_| false), vec!["ssh"]);
+}
+
+#[test]
+fn a_value_with_only_one_quote_is_not_unquoted() {
+    let config = "[remote \"origin\"]\nurl = \"https://example.invalid/a.git\n";
+    assert!(suggest::git_remote_grants(config, |_| true).is_empty());
+}
