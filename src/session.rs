@@ -25,6 +25,8 @@ mod reset;
 mod spawn;
 #[cfg(test)]
 mod test_support;
+#[cfg(test)]
+mod tests;
 
 pub(crate) use native::NativeGuard;
 pub(crate) use spawn::{mark_inherited_fds_cloexec, spawn_on_worker};
@@ -271,11 +273,7 @@ impl Session {
     }
 
     pub(crate) fn observe_ready(&self, state: &State) -> bool {
-        let ready = harness::ready(
-            self.harness,
-            &state.emulator.screen(),
-            state.emulator.is_scrolled(),
-        );
+        let ready = self.composer_ready(state);
         if ready && !self.ready_latched.load(Ordering::Acquire) {
             // A Generic session never starts, so its latch ends no start; stamping it would
             // hide the first idle notice of a watched Generic peer.
@@ -441,6 +439,37 @@ impl Session {
         capped
     }
 
+    fn composer_ready(&self, state: &State) -> bool {
+        harness::ready(
+            self.harness,
+            &state.emulator.screen(),
+            state.emulator.is_scrolled(),
+        )
+    }
+
+    /// Whether the composer can take a delivery: ready, and for Agy also empty (`agy_composer_idle` implies ready).
+    fn composer_accepts_delivery(&self, state: &State) -> bool {
+        match self.harness {
+            Harness::Agy => {
+                harness::agy_composer_idle(&state.emulator.screen(), state.emulator.is_scrolled())
+            }
+            _ => self.composer_ready(state),
+        }
+    }
+
+    /// Clears the draft for good once the child exited; true when it must not be pasted now.
+    fn draft_must_wait(&self, state: &mut State) -> bool {
+        if state.exit_code.is_some() {
+            state.restore = None;
+            return true;
+        }
+        !self.composer_ready(state)
+    }
+
+    fn can_deliver(&self, state: &State) -> bool {
+        state.exit_code.is_none() && state.hold.is_none() && self.composer_accepts_delivery(state)
+    }
+
     pub(crate) async fn restore_draft(&self) {
         if self.lock().restore.is_none() {
             return;
@@ -448,17 +477,7 @@ impl Session {
         let _gate = self.input_gate.lock().await;
         {
             let mut state = self.lock();
-            if state.exit_code.is_some() {
-                state.restore = None;
-                return;
-            }
-            if state.restore.is_none()
-                || !harness::ready(
-                    self.harness,
-                    &state.emulator.screen(),
-                    state.emulator.is_scrolled(),
-                )
-            {
+            if self.draft_must_wait(&mut state) || state.restore.is_none() {
                 return;
             }
         }
@@ -469,17 +488,9 @@ impl Session {
             return;
         };
         let mut state = self.lock();
-        if state.exit_code.is_some() {
-            state.restore = None;
-            return;
-        }
         // Human input can cancel restoration while reserving waits; never paste
         // an old draft over that input, or into a newly displayed dialog.
-        if !harness::ready(
-            self.harness,
-            &state.emulator.screen(),
-            state.emulator.is_scrolled(),
-        ) {
+        if self.draft_must_wait(&mut state) {
             return;
         }
         if let Some(text) = state.restore.take() {
@@ -497,19 +508,7 @@ impl Session {
         if self.harness == Harness::Agy && self.draft_is_stale(&state) {
             state.hold = None;
         }
-        if state.exit_code.is_some()
-            || state.hold.is_some()
-            || !harness::ready(
-                self.harness,
-                &state.emulator.screen(),
-                state.emulator.is_scrolled(),
-            )
-            || (self.harness == Harness::Agy
-                && !harness::agy_composer_idle(
-                    &state.emulator.screen(),
-                    state.emulator.is_scrolled(),
-                ))
-        {
+        if !self.can_deliver(&state) {
             return None;
         }
         Some(Delivery {
@@ -633,13 +632,7 @@ impl Delivery<'_> {
             ));
         }
         let human_input = state.hold.is_some();
-        if human_input
-            || !harness::ready(
-                self.session.harness,
-                &state.emulator.screen(),
-                state.emulator.is_scrolled(),
-            )
-        {
+        if human_input || !self.session.composer_ready(state) {
             state.hold = Some(Hold::UnsubmittedEnvelope);
             return Some(DeliveryOutcome::Unsubmitted(
                 if human_input {

@@ -2,7 +2,7 @@
 
 ## 0. Status
 
-LOCKED (consultant review absorbed, section 8). Location: main checkout `/home/zbalint/workspace/a2amx`, branch `develop`, clean tree at the commit that locks this spec. Context: `a2amx-codescene-refactor-3j17-2026-12-07`. Developer plan file: `target/scratch/3j17/plan.md`.
+ACCEPTED (consultant review absorbed, section 8; review record, section 9). Location: main checkout `/home/zbalint/workspace/a2amx`, branch `develop`, clean tree at the commit that locks this spec. Context: `a2amx-codescene-refactor-3j17-2026-12-07`. Developer plan file: `target/scratch/3j17/plan.md`.
 Developer: senior (these two functions decide when a message or a restored human draft is typed into a live composer: a wrong gate types over human input).
 
 **Scope (may be edited):** `src/session.rs` (`restore_draft`, `begin_delivery`, `observe_ready` and `Delivery::recheck`, whose readiness call becomes `composer_ready`, and four private methods added next to them, section 3); a new in-crate test module `src/session/tests.rs` declared by `#[cfg(test)] mod tests;` after the existing `#[cfg(test)] mod test_support;` lines near the top of `session.rs` (`test_support` is reused: its helpers are `pub(super)`).
@@ -71,3 +71,18 @@ In a scratch snapshot (`target/scratch/3j17-tester/`, `CARGO_TARGET_DIR=/home/zb
 ## 8. Review record (pre-lock)
 
 Consultant findings, all accepted: (F1, blocker) the call is written five times in `session.rs` and once in `reset.rs`, not three: `observe_ready` and `recheck` join the scope, `reset.rs:168` is a follow-up; (F2, blocker) pin 6 cannot use Claude (the Agy screen is not Claude-ready): Generic; (F3, blocker) the Agy stale-draft hold clear had no pin: pins 7 and 8; (F4) exit pins must leave a not-ready screen (pin 3) or a ready one (pin 4) behind; (F5) the helper that clears the draft is named `draft_must_wait` with a doc line; (F6) `composer_idle` replaced by `composer_accepts_delivery`, a match without the redundant ready call (probed 10.00); (F7) the inner state-lock block and the gate across the reserve stated; (F8) the test module line wording; (F9) phase-two mutants pre-classified no seam, the exit-clear mutant added, Generic used for the simple pins. Falsified by the consultant and held: the phase-one reorder is unobservable, the callers, the 10.00 probe.
+
+## 9. Review record
+
+Models: architect Claude Sonnet 5.5; consultant Claude (pre-lock review only); developer (senior, agy) Gemini 4 Hydrogen; tester (omp) opencode-go/deepseek-v4.1-flash. BLOCKED/amend cycles: 0.
+
+| Where found | By | Problem | Resolution | Tag |
+| --- | --- | --- | --- | --- |
+| Draft review | consultant | Nine findings (section 8); three blockers: the readiness call is written five times in `session.rs`, not three; pin 6 could not use Claude; the Agy stale-draft hold clear had no pin | all absorbed before the lock | engineering |
+| Draft review | architect | Miss: the claims table said three copies and "the one place"; the architect had grepped one function, not the file | corrected; `observe_ready` and `recheck` joined the scope | engineering |
+| Implementation | developer | Claimed the phase-two seam (readiness changing while `reserve` waits) does not exist | contested by the tester with a probe (hold all 256 input permits from the in-crate test, feed the screen, release one); false | engineering |
+| Tester pass | tester | Gaps: phase two (M13), the gate held across the reserve (M17a), the scrolled viewport (M19) | the architect added `restore_draft_holds_the_gate_and_rechecks_the_screen_while_the_queue_is_full` and `begin_delivery_refuses_while_the_viewport_is_scrolled_back`, each shown failing under its mutant | engineering |
+| Architect review | architect | The new Agy fixture marker was printed before the composer: one run of `begin_delivery_for_agy_needs_an_empty_composer` failed (the marker is visible before the emulator has the composer) | the marker is written last (cursor saved and restored); eight clean reruns. The 3j16 fixture waits on the screen too and has not shown it, but shares the pattern | engineering |
+| Tester pass | tester | Survivors M11, M16 (no seam), M15a, M17b (gap), M15b (killed outside the pins by a broker test) | two rows in `docs/verification-debt.md` | engineering |
+
+Result: 13 pins in `src/session/tests.rs`. Tester: 21 mutants, 13 killed by the developer's pins, 3 more (M13, M17a, M19) after the architect's two pins, 1 (M15b) by a broker test, 4 survivors (M11 and M16 no seam, M15a and M17b gap). cs: `session.rs` 9.09 to 10.00. The helper split is `engineering` (the consultant's F6 removed the redundant ready call); `reset.rs:168` still has its own readiness call (follow-up, not in scope). Fresh checks by the architect: `cargo test --no-fail-fast` 1952 passed, 3 ignored, clippy and fmt clean; whole tree 813 to 811. The first full run failed 26 of the 27 tests in `tests/delivery.rs` ("condition becomes true: Elapsed", 71 s) while the tester had just finished; `cargo test --test delivery` alone (27 passed) and a second full run passed, and the cause is unknown: recorded as an unexplained one-off, not as a flake with a known reason.
