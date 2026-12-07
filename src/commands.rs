@@ -1,5 +1,6 @@
 //! Command dispatch over the CLI.
 
+mod config;
 mod daemon;
 mod gateway;
 mod grants;
@@ -13,7 +14,7 @@ use self::{
     gateway::{
         run_gateway, run_gateway_status, run_gateway_stop, run_gateway_token, run_gateway_up,
     },
-    grants::auto_grants_for,
+    grants::run_confine_suggest,
     home::resolve_home,
     launch::run_new,
     sessions::{
@@ -31,56 +32,20 @@ use crate::hook;
 use crate::mcp;
 use crate::statusline;
 use crate::terminal::write_stdout;
-use anyhow::{Context, anyhow, bail};
+use anyhow::Result;
 use std::path::PathBuf;
+use std::process::ExitCode;
 
-pub async fn run(cli: Cli) -> anyhow::Result<std::process::ExitCode> {
-    let home_arg = cli.home;
-    match &cli.command {
-        Command::Mcp { channel, optional } => {
-            return mcp::run(*channel, *optional)
-                .await
-                .map(|_| std::process::ExitCode::SUCCESS);
-        }
-        Command::Hook => return hook::run().await.map(|_| std::process::ExitCode::SUCCESS),
-        Command::Statusline { report, harness } => {
-            return statusline::run(*report, *harness)
-                .await
-                .map(|_| std::process::ExitCode::SUCCESS);
-        }
-        Command::OmpBridge => return bridge::run().await.map(|_| std::process::ExitCode::SUCCESS),
-        Command::Confine {
-            action: ConfineAction::List,
-        } => {
-            write_stdout(crate::grant::render_list().into_bytes()).await?;
-            return Ok(std::process::ExitCode::SUCCESS);
-        }
-        Command::Confine {
-            action: ConfineAction::Suggest { dir },
-        } => {
-            let dir = match dir {
-                Some(dir) => dir.clone(),
-                None => std::env::current_dir()?,
-            };
-            let host_home = std::env::var_os("HOME")
-                .map(PathBuf::from)
-                .unwrap_or_default();
-            let found = tokio::task::spawn_blocking(move || -> anyhow::Result<_> {
-                let metadata = std::fs::metadata(&dir)
-                    .with_context(|| format!("cannot read project directory {}", dir.display()))?;
-                if !metadata.is_dir() {
-                    bail!("cannot read project directory {}", dir.display());
-                }
-                Ok(auto_grants_for(&dir, &host_home))
-            })
-            .await??;
-            let grants = found.iter().map(|(name, _)| *name).collect::<Vec<_>>();
-            write_stdout(crate::suggest::render(&grants).into_bytes()).await?;
-            return Ok(std::process::ExitCode::SUCCESS);
-        }
-        _ => {}
+fn succeeded(result: Result<()>) -> Result<ExitCode> {
+    result.map(|()| ExitCode::SUCCESS)
+}
+
+pub async fn run(cli: Cli) -> Result<ExitCode> {
+    if let Some(outcome) = run_without_home(&cli.command).await {
+        return outcome;
     }
-    let home = resolve_home(home_arg)?;
+
+    let home = resolve_home(cli.home)?;
     let client_overrides = crate::config::ClientOverrides {
         prefix: cli.prefix,
         viewer_after_secs: cli.viewer_after,
@@ -95,128 +60,146 @@ pub async fn run(cli: Cli) -> anyhow::Result<std::process::ExitCode> {
         prefix: loaded_client.settings.prefix,
         viewer_after: loaded_client.settings.viewer_after,
     };
-    let result = match cli.command {
-        Command::Gateway { action } => match action {
-            GatewayAction::Token { app } => run_gateway_token(&home, app).await,
-            GatewayAction::Up { pair, foreground } => run_gateway_up(home, pair, foreground).await,
-            GatewayAction::Stop => return run_gateway_stop(&home).await,
-            GatewayAction::Status => return run_gateway_status(&home).await,
-            GatewayAction::Run { pair, pair_only } => run_gateway(home, pair, pair_only).await,
-        },
+
+    match cli.command {
+        Command::Gateway { action } => run_gateway_action(home, action).await,
         Command::Config {
             action: ConfigAction::Show,
-        } => {
-            let env_value = match std::env::var("A2AMX_OWNER_AWAY_SECS") {
-                Ok(value) => Some(
-                    value
-                        .parse::<u64>()
-                        .with_context(|| "A2AMX_OWNER_AWAY_SECS must be an integer")?,
-                ),
-                Err(std::env::VarError::NotPresent) => None,
-                Err(error) => return Err(anyhow!("cannot read A2AMX_OWNER_AWAY_SECS: {error}")),
-            };
-            let layout = crate::layout::Layout::new(home.clone());
-            let client_overrides = show_client_overrides.clone();
-            let output = tokio::task::spawn_blocking(move || {
-                let mut output = crate::config::show_daemon(&layout, env_value)?;
-                output.push('\n');
-                output.push_str(&crate::config::show_gateway(&layout)?);
-                output.push('\n');
-                output.push_str(&crate::config::show_client(&layout, &client_overrides)?);
-                Ok::<_, anyhow::Error>(output)
-            })
-            .await??;
-            write_stdout(output.into_bytes()).await
-        }
-        Command::Daemon { action } => match action {
-            DaemonAction::Start {
-                listen,
-                host_name,
-                foreground,
-                owner_away_secs,
-            } => {
-                if foreground {
-                    run_daemon(home, listen, host_name, owner_away_secs).await
-                } else {
-                    run_daemon_background(home, listen, host_name, owner_away_secs).await
-                }
-            }
-            DaemonAction::Status => return run_daemon_status(home).await,
-            DaemonAction::Stop { yes, now } => run_stop(home, yes, now).await,
-        },
-        options @ Command::New { .. } => run_new(home, attach_options, options).await,
+        } => succeeded(config::run_config_show(home, show_client_overrides).await),
+        Command::Daemon { action } => run_daemon_action(home, action).await,
+        options @ Command::New { .. } => succeeded(run_new(home, attach_options, options).await),
         Command::List {
             details,
             team,
             viewer,
-        } => run_list(home, details, team, viewer).await,
-        Command::Team { action } => match action {
-            TeamAction::Status { file } => return run_team_status(home, file).await,
-            TeamAction::Up {
-                file,
-                detach,
-                dry_run,
-                yes,
-                items,
-            } => {
-                run_team_up(
-                    home,
-                    UpOptions {
-                        attach_options,
-                        file,
-                        detach,
-                        dry_run,
-                        yes,
-                        items,
-                    },
-                )
-                .await
-            }
-            TeamAction::Down { file, names, now } => run_team_down(home, file, names, now).await,
-            TeamAction::Reset {
-                file,
-                names,
-                except,
-                include_attached,
-                yes,
-            } => {
-                run_team_reset(
-                    home,
-                    ResetArgs {
-                        file,
-                        names,
-                        except,
-                        include_attached,
-                        yes,
-                    },
-                )
-                .await
-            }
-        },
+        } => succeeded(run_list(home, details, team, viewer).await),
+        Command::Team { action } => run_team_action(home, attach_options, action).await,
         Command::Attach { session, force } => {
-            run_attach_command(home, attach_options, session, force).await
+            succeeded(run_attach_command(home, attach_options, session, force).await)
         }
         Command::Kill {
             session,
             exited,
             yes,
             now,
-        } => run_kill(home, session, exited, yes, now).await,
-        Command::Reset { session } => run_reset(home, session).await,
-        Command::Explain { session } => run_explain(home, session).await,
-        Command::Screen { session, rows } => run_screen(home, session, rows).await,
-        Command::Messages { session, state } => run_messages(home, session, state).await,
-        Command::Cancel { message } => run_cancel(home, message).await,
+        } => succeeded(run_kill(home, session, exited, yes, now).await),
+        Command::Reset { session } => succeeded(run_reset(home, session).await),
+        Command::Explain { session } => succeeded(run_explain(home, session).await),
+        Command::Screen { session, rows } => succeeded(run_screen(home, session, rows).await),
+        Command::Messages { session, state } => succeeded(run_messages(home, session, state).await),
+        Command::Cancel { message } => succeeded(run_cancel(home, message).await),
         Command::Confine {
             action: ConfineAction::Show { session },
-        } => run_confine_show(home, session).await,
+        } => succeeded(run_confine_show(home, session).await),
         Command::Confine { .. }
         | Command::Mcp { .. }
         | Command::Hook
         | Command::Statusline { .. }
         | Command::OmpBridge => {
-            unreachable!("early dispatch returned before resolving home")
+            unreachable!("run_without_home returned before resolving home")
         }
+    }
+}
+
+/// The commands that need no a2amx home: `None` means the command needs one.
+async fn run_without_home(command: &Command) -> Option<Result<ExitCode>> {
+    let result = match command {
+        Command::Mcp { channel, optional } => mcp::run(*channel, *optional).await,
+        Command::Hook => hook::run().await,
+        Command::Statusline { report, harness } => statusline::run(*report, *harness).await,
+        Command::OmpBridge => bridge::run().await,
+        Command::Confine {
+            action: ConfineAction::List,
+        } => write_stdout(crate::grant::render_list().into_bytes()).await,
+        Command::Confine {
+            action: ConfineAction::Suggest { dir },
+        } => run_confine_suggest(dir.clone()).await,
+        _ => return None,
     };
-    result.map(|_| std::process::ExitCode::SUCCESS)
+    Some(succeeded(result))
+}
+
+async fn run_gateway_action(home: PathBuf, action: GatewayAction) -> Result<ExitCode> {
+    match action {
+        GatewayAction::Token { app } => succeeded(run_gateway_token(&home, app).await),
+        GatewayAction::Up { pair, foreground } => {
+            succeeded(run_gateway_up(home, pair, foreground).await)
+        }
+        GatewayAction::Stop => run_gateway_stop(&home).await,
+        GatewayAction::Status => run_gateway_status(&home).await,
+        GatewayAction::Run { pair, pair_only } => {
+            succeeded(run_gateway(home, pair, pair_only).await)
+        }
+    }
+}
+
+async fn run_daemon_action(home: PathBuf, action: DaemonAction) -> Result<ExitCode> {
+    match action {
+        DaemonAction::Start {
+            listen,
+            host_name,
+            foreground,
+            owner_away_secs,
+        } => {
+            if foreground {
+                succeeded(run_daemon(home, listen, host_name, owner_away_secs).await)
+            } else {
+                succeeded(run_daemon_background(home, listen, host_name, owner_away_secs).await)
+            }
+        }
+        DaemonAction::Status => run_daemon_status(home).await,
+        DaemonAction::Stop { yes, now } => succeeded(run_stop(home, yes, now).await),
+    }
+}
+
+async fn run_team_action(
+    home: PathBuf,
+    attach_options: AttachOptions,
+    action: TeamAction,
+) -> Result<ExitCode> {
+    match action {
+        TeamAction::Status { file } => run_team_status(home, file).await,
+        TeamAction::Up {
+            file,
+            detach,
+            dry_run,
+            yes,
+            items,
+        } => succeeded(
+            run_team_up(
+                home,
+                UpOptions {
+                    attach_options,
+                    file,
+                    detach,
+                    dry_run,
+                    yes,
+                    items,
+                },
+            )
+            .await,
+        ),
+        TeamAction::Down { file, names, now } => {
+            succeeded(run_team_down(home, file, names, now).await)
+        }
+        TeamAction::Reset {
+            file,
+            names,
+            except,
+            include_attached,
+            yes,
+        } => succeeded(
+            run_team_reset(
+                home,
+                ResetArgs {
+                    file,
+                    names,
+                    except,
+                    include_attached,
+                    yes,
+                },
+            )
+            .await,
+        ),
+    }
 }

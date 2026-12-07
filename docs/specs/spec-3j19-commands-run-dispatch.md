@@ -2,7 +2,7 @@
 
 ## 0. Status
 
-LOCKED (consultant review absorbed, section 8). Location: main checkout `/home/zbalint/workspace/a2amx`, branch `develop`, clean tree at the commit that locks this spec. Context: `a2amx-codescene-refactor-3j19-2026-12-07`. Developer plan file: `target/scratch/3j19/plan.md`.
+ACCEPTED (consultant review absorbed, section 8; amendment 1; review record, section 9). Location: main checkout `/home/zbalint/workspace/a2amx`, branch `develop`, clean tree at the commit that locks this spec. Context: `a2amx-codescene-refactor-3j19-2026-12-07`. Developer plan file: `target/scratch/3j19/plan.md`.
 Developer: junior (a restructuring of one dispatch function; no behaviour change; the CLI suites pin it).
 
 **Scope (may be edited):** `src/commands.rs`, `src/commands/grants.rs` (receives `run_confine_suggest`), new `src/commands/config.rs` (`run_config_show`), `tests/daemon_cli/daemon_lifecycle.rs` (three pins, section 4), and the `commands` row of the module table in `AGENTS.md` (one clause: `config` holds `config show`).
@@ -60,7 +60,7 @@ Scratch snapshot `target/scratch/3j19-tester/`, `CARGO_TARGET_DIR=/home/zbalint/
 1. `cargo test --no-fail-fast` is the baseline the developer records for the focused CLI suites (`cargo test --test <names>`, as found in section 2). Then the edit.
 2. Same focused suites, `cargo test --no-fail-fast` (alone), `cargo clippy --all-targets -- -D warnings`, `cargo fmt --check` (never clippy and the suite together).
 3. `CS_DISABLE_VERSION_CHECK=1 cs check src/commands.rs`: expected 10.00, no warn.
-4. `git status --short` shows only `src/commands.rs`; scratch deleted.
+4. `git status --short` shows only the five paths of section 0 (`AGENTS.md`, `src/commands.rs`, `src/commands/grants.rs`, new `src/commands/config.rs`, `tests/daemon_cli/daemon_lifecycle.rs`); scratch deleted.
 
 The unreachable-arm message text is unobservable (equivalent) and is not mutated.
 
@@ -73,3 +73,21 @@ The unreachable-arm message text is unobservable (equivalent) and is not mutated
 Consultant findings: F1 drop `type Outcome` (accepted); F2 the two inline handler bodies belong in `src/commands/` (accepted: `grants.rs`, new `config.rs`, AGENTS.md row); F3 the five functions are real responsibilities, `succeeded` acceptable; F4 (high, a false claim) the `config show` error messages have no test (accepted: three pins, section 4); the stop-is-equivalent fact, the nit on "20 commands" (14 after the load, 6 before), mutants (1b) and (4b) added. The borrow of `cli.command` before the partial move compiles by the consultant's reading; the developer's build is the proof.
 
 Amendment 1 (architect, after the developer's BLOCKED): section 4 pin 3 named the label `(flag)`; `source_label` prints `(override)` for a command-line override. The label is corrected; nothing else changes. The same mistake in the spec text (naming a literal I had told the developer to read) is recorded in the review record.
+
+## 9. Review record
+
+Models: architect Claude Sonnet 5.5; consultant Claude (pre-lock review only); developer (junior, omp) openai-codex/gpt-5.6-luna; tester (omp) opencode-go/deepseek-v4.1-flash. BLOCKED/amend cycles: 1 (amendment 1).
+
+| Where found | By | Problem | Resolution | Tag |
+| --- | --- | --- | --- | --- |
+| Draft review | consultant | F4 (high): the draft claimed the `A2AMX_OWNER_AWAY_SECS` errors of `config show` are tested; they are not | three pins added first; the claim row corrected | engineering |
+| Draft review | consultant | F2: the two inline handler bodies belong in `src/commands/`, not in the dispatch file | moved to `grants.rs` and new `config.rs`; AGENTS.md row | engineering |
+| Draft review | consultant | `type Outcome` hides nothing; stop-wrapped mutant is equivalent; "20 commands" is 14 plus 6 | alias dropped, mutant replaced, wording fixed | engineering |
+| Implementation | developer | BLOCKED: pin 3 named the label `(flag)`, the real label is `(override)` (architect's spec error: a literal the spec told the developer to read) | amendment 1 | engineering |
+| Implementation | developer | Missing blank lines between the new functions and in the test file (rustfmt does not add them), two now-redundant clones in `config.rs` | architect fixed directly before the tester pass | engineering |
+| Tester pass | tester | Section 6.4 said only `src/commands.rs` changes; contradicts section 0 | corrected to the five paths | engineering |
+| Tester pass | tester | Mutants 2 and 5 of section 5 do not compile as written; the observable forms were killed (5 only by the attach-prefix test, not the invalid-client test) | recorded here | engineering |
+| Tester pass | tester | M6 (`foreground` ignored) is not isolated: the re-exec recursion leaked about 1,750 processes and removed the target binary; the tester cleaned up and rebuilt | gap row in `docs/verification-debt.md`; the tester stored a hazard memory | engineering |
+| Tester pass | tester | `confine suggest` body drops `dir.clone()` (the function owns the path), not declared "unchanged" | accepted: a redundant clone on an owned value, the same change as the two in `config.rs` | engineering |
+
+Result: text pass clean (20 top-level and all nested arms exactly once, handler calls identical in arguments and order, load order preserved); nine mutants, no reachable-arm survivor besides the M6 gap. cs: `commands.rs` 8.99 to 10.00, `config.rs` 10.00; `grants.rs` 9.68 unchanged (its Excess Number of Function Arguments at `:77` is older and is the next target); the test file is unchanged at 9.38. The change is `engineering`: the dispatch file only dispatches and each handler lives in its file. Fresh checks by the architect: `cargo test --no-fail-fast` 1955 passed, 3 ignored, clippy and fmt clean; whole tree 806 to 804.

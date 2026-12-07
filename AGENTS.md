@@ -230,7 +230,7 @@ specs showing it found nothing.
 | `terminal` | The human's terminal: raw stdout/stderr writes, the output thread, restore-on-exit guards (`EchoGuard`, `TerminalGuard`), size and tty tests, the yes/no prompt |
 | `table` | CLI text over wire views: aligned session and message tables for the list commands and the picker, and the `explain` state lines (pure) |
 | `lookup` | Resolving a user's session reference (name or id) over the session list |
-| `commands` | `commands::run`, the one public entry: dispatch over the parsed CLI to the command handlers, one file per responsibility (`home` root preparation, `daemon`, `gateway`, `launch` and `grants` for starting a session, `team` with its `dry_run`, `sessions` for commands on existing sessions and messages) |
+| `commands` | `commands::run`, the one public entry: dispatch over the parsed CLI to the command handlers, one file per responsibility (`home` root preparation, `config` for `config show`, `daemon`, `gateway`, `launch` and `grants` for starting a session, `team` with its `dry_run`, `sessions` for commands on existing sessions and messages) |
 | `main` | The process entry: tracing setup, argument parsing, the root-user refusal, the final error line and exit code |
 
 ## Public repository rules

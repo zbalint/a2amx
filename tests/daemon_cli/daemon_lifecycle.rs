@@ -457,3 +457,59 @@ fn config_show_reads_owner_away_environment() {
     );
     assert!(!home.exists());
 }
+
+#[test]
+fn config_show_rejects_non_integer_owner_away_environment() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().join("state");
+    let mut command = a2amx(&home, &["config", "show"]);
+    command
+        .env("A2AMX_OWNER_AWAY_SECS", "abc")
+        .env_remove("A2AMX_PREFIX")
+        .env_remove("A2AMX_VIEWER_AFTER");
+    let output = command.output().unwrap();
+    assert!(!output.status.success());
+    assert!(
+        stderr(&output).contains("A2AMX_OWNER_AWAY_SECS must be an integer"),
+        "{}",
+        stderr(&output)
+    );
+}
+
+#[test]
+fn config_show_rejects_non_utf8_owner_away_environment() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().join("state");
+    let mut command = a2amx(&home, &["config", "show"]);
+    let invalid: std::ffi::OsString =
+        <std::ffi::OsString as std::os::unix::ffi::OsStringExt>::from_vec(vec![0xff]);
+    command
+        .env("A2AMX_OWNER_AWAY_SECS", invalid)
+        .env_remove("A2AMX_PREFIX")
+        .env_remove("A2AMX_VIEWER_AFTER");
+    let output = command.output().unwrap();
+    assert!(!output.status.success());
+    assert!(
+        stderr(&output).contains("cannot read A2AMX_OWNER_AWAY_SECS"),
+        "{}",
+        stderr(&output)
+    );
+}
+
+#[test]
+fn config_show_reports_cli_client_prefix_override_source() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().join("state");
+    let mut command = a2amx(&home, &["--prefix", "C-a", "config", "show"]);
+    command
+        .env_remove("A2AMX_OWNER_AWAY_SECS")
+        .env_remove("A2AMX_PREFIX")
+        .env_remove("A2AMX_VIEWER_AFTER");
+    let output = command.output().unwrap();
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert!(
+        stdout(&output)
+            .lines()
+            .any(|line| line == "prefix = \"C-a\"  (override)")
+    );
+}

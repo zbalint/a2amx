@@ -1,11 +1,10 @@
 //! Automatic grant detection, accepted grants, and consent.
 
-use crate::terminal::confirm;
-use crate::terminal::write_stderr;
+use crate::terminal::{confirm, write_stderr, write_stdout};
 use anyhow::{Context, anyhow, bail};
 use std::collections::BTreeMap;
 use std::io::Read;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 const MAX_AUTO_GRANTS_BYTES: usize = 65_536;
 
@@ -142,4 +141,25 @@ pub(super) fn auto_grants_for(dir: &Path, home: &Path) -> Vec<(&'static str, Str
             canonical_home.join(relative).exists()
         },
     )
+}
+
+pub(super) async fn run_confine_suggest(dir: Option<PathBuf>) -> anyhow::Result<()> {
+    let dir = match dir {
+        Some(dir) => dir,
+        None => std::env::current_dir()?,
+    };
+    let host_home = std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .unwrap_or_default();
+    let found = tokio::task::spawn_blocking(move || -> anyhow::Result<_> {
+        let metadata = std::fs::metadata(&dir)
+            .with_context(|| format!("cannot read project directory {}", dir.display()))?;
+        if !metadata.is_dir() {
+            bail!("cannot read project directory {}", dir.display());
+        }
+        Ok(auto_grants_for(&dir, &host_home))
+    })
+    .await??;
+    let grants = found.iter().map(|(name, _)| *name).collect::<Vec<_>>();
+    write_stdout(crate::suggest::render(&grants).into_bytes()).await
 }
