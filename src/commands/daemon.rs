@@ -60,48 +60,74 @@ pub(super) async fn run_daemon_background(
     host_name: Option<String>,
     owner_away_secs: Option<u64>,
 ) -> anyhow::Result<()> {
-    if Client::connect(&home).await.is_ok() {
-        let running = read_addrs(&home).await.unwrap_or_default();
+    refuse_when_running(&home).await?;
+    let overrides = crate::config::Overrides {
+        listen,
+        host_name,
+        owner_away_secs,
+    };
+    let log_path = crate::layout::Layout::new(home.clone()).daemon_log();
+    let (log, exe) = check_config_and_open_log(&home, &log_path, &overrides).await?;
+    let child = spawn_background_daemon(&home, &overrides, exe, log)?;
+    wait_until_ready(child, &home, &log_path).await?;
+    for addr in read_addrs(&home).await?.lines() {
+        write_stdout(format!("listening on {addr}\n").into_bytes()).await?;
+    }
+    Ok(())
+}
+
+async fn refuse_when_running(home: &Path) -> anyhow::Result<()> {
+    if Client::connect(home).await.is_ok() {
+        let running = read_addrs(home).await.unwrap_or_default();
         return Err(anyhow!(
             "a2amx daemon is already running (listening on {})",
             running.lines().next().unwrap_or("unknown address")
         ));
     }
-    let log_path = crate::layout::Layout::new(home.clone()).daemon_log();
-    let (log, exe) = {
-        let home = home.clone();
-        let log_path = log_path.clone();
-        let overrides = crate::config::Overrides {
-            listen: listen.clone(),
-            host_name: host_name.clone(),
-            owner_away_secs,
-        };
-        tokio::task::spawn_blocking(move || -> anyhow::Result<_> {
-            let layout = crate::layout::Layout::new(home.clone());
-            layout.ensure()?;
-            crate::config::load_daemon(&layout, &overrides)?;
-            let log = std::fs::OpenOptions::new()
-                .create(true)
-                .append(true)
-                .mode(0o600)
-                .open(&log_path)
-                .context("cannot open daemon.log")?;
-            Ok((log, daemon::current_exe()?))
-        })
-        .await??
-    };
+    Ok(())
+}
+
+async fn check_config_and_open_log(
+    home: &Path,
+    log_path: &Path,
+    overrides: &crate::config::Overrides,
+) -> anyhow::Result<(std::fs::File, PathBuf)> {
+    let home = home.to_owned();
+    let log_path = log_path.to_owned();
+    let overrides = overrides.clone();
+    tokio::task::spawn_blocking(move || -> anyhow::Result<_> {
+        let layout = crate::layout::Layout::new(home.clone());
+        layout.ensure()?;
+        crate::config::load_daemon(&layout, &overrides)?;
+        let log = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .mode(0o600)
+            .open(&log_path)
+            .context("cannot open daemon.log")?;
+        Ok((log, daemon::current_exe()?))
+    })
+    .await?
+}
+
+fn spawn_background_daemon(
+    home: &Path,
+    overrides: &crate::config::Overrides,
+    exe: PathBuf,
+    log: std::fs::File,
+) -> anyhow::Result<std::process::Child> {
     let mut command = std::process::Command::new(exe);
     command
         .arg("--home")
-        .arg(&home)
+        .arg(home)
         .args(["daemon", "start", "--foreground"]);
-    if let Some(value) = owner_away_secs {
+    if let Some(value) = overrides.owner_away_secs {
         command.arg("--owner-away-secs").arg(value.to_string());
     }
-    for addr in &listen {
+    for addr in &overrides.listen {
         command.arg("--listen").arg(addr.to_string());
     }
-    if let Some(name) = &host_name {
+    if let Some(name) = &overrides.host_name {
         command.arg("--host-name").arg(name);
     }
     command
@@ -116,7 +142,14 @@ pub(super) async fn run_daemon_background(
                 .map_err(io::Error::from)
         });
     }
-    let mut child = command.spawn().context("cannot start the daemon")?;
+    command.spawn().context("cannot start the daemon")
+}
+
+async fn wait_until_ready(
+    mut child: std::process::Child,
+    home: &Path,
+    log_path: &Path,
+) -> anyhow::Result<()> {
     let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
     loop {
         if let Some(status) = child.try_wait()? {
@@ -125,10 +158,7 @@ pub(super) async fn run_daemon_background(
                 log_path.display()
             ));
         }
-        if Client::connect(&home).await.is_ok() {
-            for addr in read_addrs(&home).await?.lines() {
-                write_stdout(format!("listening on {addr}\n").into_bytes()).await?;
-            }
+        if Client::connect(home).await.is_ok() {
             return Ok(());
         }
         if tokio::time::Instant::now() >= deadline {
@@ -190,25 +220,33 @@ pub(super) async fn run_stop(home: PathBuf, yes: bool, now: bool) -> anyhow::Res
     };
     let sessions = client.sessions().await?;
     let running = sessions.iter().filter(|s| s.exit_code.is_none()).count();
-    if running > 0 && !yes {
-        let prompt =
-            format!("Stopping the daemon ends {running} running session(s). Continue? [y/N] ");
-        if !confirm(
-            &prompt,
-            &format!("refusing to stop: {running} running session(s); pass --yes to end them"),
-        )
-        .await?
-        {
-            return write_stdout(b"not stopped\n".to_vec()).await;
-        }
+    if !stop_confirmed(running, yes).await? {
+        return write_stdout(b"not stopped\n".to_vec()).await;
     }
     client.shutdown(now).await?;
+    wait_until_stopped(&home).await?;
+    write_stdout(b"stopped\n".to_vec()).await
+}
+
+async fn stop_confirmed(running: usize, yes: bool) -> anyhow::Result<bool> {
+    if running == 0 || yes {
+        return Ok(true);
+    }
+    let prompt = format!("Stopping the daemon ends {running} running session(s). Continue? [y/N] ");
+    confirm(
+        &prompt,
+        &format!("refusing to stop: {running} running session(s); pass --yes to end them"),
+    )
+    .await
+}
+
+async fn wait_until_stopped(home: &Path) -> anyhow::Result<()> {
     let deadline = tokio::time::Instant::now() + DAEMON_STOP_TIMEOUT;
-    while read_addrs(&home).await.is_ok() {
+    while read_addrs(home).await.is_ok() {
         if tokio::time::Instant::now() >= deadline {
             return Err(anyhow!("daemon did not stop within 30s"));
         }
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
-    write_stdout(b"stopped\n".to_vec()).await
+    Ok(())
 }

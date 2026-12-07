@@ -93,4 +93,5 @@ mod peer_exit_watch;
 mod reset;
 mod reset_audit;
 mod screen;
+mod start_stop_pins;
 mod state_layout;

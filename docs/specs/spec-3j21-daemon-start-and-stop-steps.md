@@ -2,7 +2,7 @@
 
 ## 0. Status
 
-LOCKED (consultant review absorbed, section 8). Location: main checkout `/home/zbalint/workspace/a2amx`, branch `develop`, clean tree at the commit that locks this spec. Context: `a2amx-codescene-refactor-3j21-2026-12-07`. Developer plan file: `target/scratch/3j21/plan.md`.
+ACCEPTED (consultant review absorbed, section 8; review record section 9). Location: main checkout `/home/zbalint/workspace/a2amx`, branch `develop`, clean tree at the commit that locks this spec. Context: `a2amx-codescene-refactor-3j21-2026-12-07`. Developer plan file: `target/scratch/3j21/plan.md`.
 Developer: junior (moves and splits of two functions in one file; no behaviour change; no new type).
 
 **Scope (may be edited):** `src/commands/daemon.rs` only.
@@ -65,3 +65,21 @@ Allowed, each isolated, each to be killed by a named test or classified: (1) `re
 ## 8. Review record (pre-lock)
 
 Consultant findings: F1 (high) mutants 7 and 9 leak daemons because the test `Cleanup` stops with the mutated binary (accepted: forbidden, plan marks isolation); F2 the plan contradicted itself on the argument vector (accepted: forbid only the re-exec arguments); F3 coverage overstated: the child-exit branch, the `running == 0 && !yes` outcome and the `cannot start`/`unknown address` texts are unreached (accepted: row corrected, ledger rows, mutants 4 and 7 expected survivors); F4 clone, return types, no `.context` on `try_clone` (accepted); F5 rename to `check_config_and_open_log` (accepted); F6 `print_listening` is a single-caller helper added for cs (accepted: dropped; probe still 10.00); the rest confirmed.
+
+## 9. Review record
+
+Models: architect Claude Sonnet 5.5; consultant Claude Opus 5.5 (pre-lock review only); developer (junior, omp) openai-codex/gpt-5.6-luna; tester (omp) opencode-go/deepseek-v4.1-flash (its advisor model is not exposed). BLOCKED/amend cycles: 0.
+
+| Where found | By | Problem | Resolution | Tag |
+| --- | --- | --- | --- | --- |
+| Draft review | consultant | F1 (high): mutants 7 and 9 leak detached daemons because the test `Cleanup` stops with the mutated binary | forbidden, plan marks isolation per mutant | engineering |
+| Draft review | consultant | F2: the plan forbade the argument vector and asked to classify its reorder | only the re-exec arguments forbidden | engineering |
+| Draft review | consultant | F3: coverage claims overstated (child exit, `running == 0 && !yes`, `cannot start`, `unknown address` unreached; `already running` tail not asserted) | claims row corrected, ledger rows | engineering |
+| Draft review | consultant | F4, F5: clone into the closure, return types, no `.context` on `try_clone`; name listed the steps in reverse | spec text, rename to `check_config_and_open_log` | engineering |
+| Draft review | consultant | F6: `print_listening` was a single-caller helper added for cs | dropped; the caller prints; probe still 10.00 | engineering |
+| Tester pass | tester | The spec predicted mutant 8 (stop does not wait) would survive; it is killed by `kill_and_down::daemon_stop_gracefully_exits_idle_session` | claim corrected here, no ledger row | engineering |
+| Tester pass | tester | Mutants 7 (drop `running == 0 \|\|`) and 10 (print the last address in the refusal) survived | two pins added by the architect, each shown failing under its mutant | engineering |
+| Tester pass | tester | Mutants 3 and 4 survive | ledger rows (gap) | engineering |
+| Architect review | architect | Running my two pin-checks in the checkout (not a scratch snapshot) leaked three test daemons, found by `pgrep` and stopped with their own `daemon stop --yes`; the checkout file was restored by checksum | recorded as the architect's own deviation from "mutants run only in a scratch snapshot" | process |
+
+Result: 10 mutants: 5 killed by the existing suite (1, 2, 5, 6, 8), mutant 9 equivalent, 7 and 10 closed by new pins, 3 and 4 gaps in the ledger. cs: `daemon.rs` 9.23 to 10.00.
