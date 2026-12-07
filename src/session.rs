@@ -92,6 +92,33 @@ struct Shared {
     notify: Notify,
 }
 
+impl Shared {
+    fn new(size: Size) -> Arc<Self> {
+        Arc::new(Self {
+            state: Mutex::new(State {
+                emulator: Emulator::new(size),
+                size,
+                exit_code: None,
+                attachment: None,
+                generation: 0,
+                pending_attachment: None,
+                dirty: true,
+                last_change: Instant::now(),
+                needs_input_since: None,
+                activity_since: None,
+                hold: None,
+                last_submit: None,
+                last_human_input: None,
+                restore: None,
+                corrupted: 0,
+                quota_report: (None, None),
+                native: NativeSlot::default(),
+            }),
+            notify: Notify::new(),
+        })
+    }
+}
+
 pub(crate) struct State {
     pub emulator: Emulator,
     pub size: Size,

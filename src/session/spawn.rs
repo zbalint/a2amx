@@ -4,7 +4,7 @@ use std::os::fd::BorrowedFd;
 use std::os::unix::process::ExitStatusExt;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc as std_mpsc;
-use std::sync::{Arc, LazyLock, Mutex, PoisonError};
+use std::sync::{Arc, LazyLock, PoisonError};
 use std::time::{Duration, Instant};
 
 use alacritty_terminal::tty::{self, ChildEvent, EventedPty};
@@ -12,9 +12,9 @@ use anyhow::{Context, bail};
 use rustix::process::{Pid, Signal, kill_process_group};
 use tokio::sync::{Notify, mpsc, oneshot};
 
-use crate::emulator::{Emulator, window_size};
+use crate::emulator::window_size;
 
-use super::{NativeSlot, Session, SessionId, SessionSpec, Shared, State};
+use super::{Session, SessionId, SessionSpec, Shared};
 
 type SpawnTask = Box<dyn FnOnce() + Send + 'static>;
 
@@ -116,6 +116,54 @@ struct MonitorArgs {
     reader_thread: std::thread::JoinHandle<()>,
 }
 
+const TEARDOWN_GRACE: Duration = Duration::from_secs(3);
+
+struct TeardownGrace {
+    since: Option<Instant>,
+    killed: bool,
+}
+
+impl TeardownGrace {
+    fn new() -> Self {
+        Self {
+            since: None,
+            killed: false,
+        }
+    }
+
+    /// Starts the grace clock on the monitor's first sighting of
+    /// `drop_requested`, not at `Session::drop`.
+    fn kill_due(&mut self, drop_requested: bool) -> bool {
+        if !drop_requested || self.killed {
+            return false;
+        }
+        let since = self.since.get_or_insert_with(Instant::now);
+        if since.elapsed() < TEARDOWN_GRACE {
+            return false;
+        }
+        self.killed = true;
+        true
+    }
+}
+
+fn signal_group(pid: Pid, signal: Signal, failure: &str) {
+    if let Err(error) = kill_process_group(pid, signal)
+        && error != rustix::io::Errno::SRCH
+    {
+        tracing::warn!(%error, "{failure}");
+    }
+}
+
+fn record_exit(state: &Shared, code: i32) {
+    state
+        .state
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .exit_code = Some(code);
+    state.notify.notify_waiters();
+    state.notify.notify_one();
+}
+
 fn monitor_loop(args: MonitorArgs) {
     let MonitorArgs {
         mut pty,
@@ -126,37 +174,21 @@ fn monitor_loop(args: MonitorArgs) {
         stop_writer,
         reader_thread,
     } = args;
-    let mut dropping_since = None;
-    let mut kill_sent = false;
+    let mut grace = TeardownGrace::new();
     let status = loop {
         if let Some(ChildEvent::Exited(Some(status))) = pty.next_child_event() {
             child_done.store(true, Ordering::Release);
             break status.into_raw();
         }
-        if drop_requested.load(Ordering::Acquire) {
-            let since = dropping_since.get_or_insert_with(Instant::now);
-            if since.elapsed() >= Duration::from_secs(3) && !kill_sent {
-                kill_sent = true;
-                if let Err(error) = kill_process_group(pid, Signal::KILL)
-                    && error != rustix::io::Errno::SRCH
-                {
-                    tracing::warn!(%error, "PTY teardown signal failed");
-                }
-            }
+        if grace.kill_due(drop_requested.load(Ordering::Acquire)) {
+            signal_group(pid, Signal::KILL, "PTY teardown signal failed");
         }
         std::thread::sleep(Duration::from_millis(10));
     };
     if reader_thread.join().is_err() {
         tracing::error!("PTY reader panicked");
     }
-    let code = exit_code_from_status(status);
-    state
-        .state
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .exit_code = Some(code);
-    state.notify.notify_waiters();
-    state.notify.notify_one();
+    record_exit(&state, exit_code_from_status(status));
     // Wake the writer even when the exited session remains in the registry.
     let _ = stop_writer.blocking_send(None);
     drop(pty);
@@ -214,6 +246,66 @@ pub(crate) fn mark_inherited_fds_cloexec() -> anyhow::Result<()> {
     }
 }
 
+fn command_line(spec: &SessionSpec) -> anyhow::Result<Vec<String>> {
+    let argv = if let Some(plan) = spec.confine.as_ref() {
+        let notice = crate::confine::notice(plan);
+        crate::confine::launch_argv(plan, &notice, spec.argv.clone(), spec.harness)?
+    } else {
+        spec.argv.clone()
+    };
+    if argv.is_empty() {
+        bail!("session command is empty");
+    }
+    Ok(argv)
+}
+
+struct OpenedPty {
+    pty: tty::Pty,
+    reader: File,
+    writer: File,
+    master: File,
+    pid: Pid,
+}
+
+/// Every fallible PTY/descriptor step runs here before any thread starts so a `?` cannot leak a running reader or unreaped child.
+fn open_pty(
+    launch_argv: &[String],
+    cwd: Option<std::path::PathBuf>,
+    size: crate::emulator::Size,
+    raw_env: Vec<(String, String)>,
+) -> anyhow::Result<OpenedPty> {
+    // shortcut: daemon-only environment variables remain visible; use an exact
+    // environment if a later isolation contract requires it.
+    let mut env = raw_env
+        .into_iter()
+        .collect::<std::collections::HashMap<_, _>>();
+    env.insert("TERM".into(), "xterm-256color".into());
+    env.insert("COLORTERM".into(), "truecolor".into());
+    let options = tty::Options {
+        shell: Some(tty::Shell::new(
+            launch_argv[0].clone(),
+            launch_argv[1..].to_vec(),
+        )),
+        working_directory: cwd,
+        env,
+        drain_on_exit: true,
+    };
+    let pty = tty::new(&options, window_size(size), 0)?;
+    let reader = pty.file().try_clone()?;
+    let writer = pty.file().try_clone()?;
+    let master = pty.file().try_clone()?;
+    let flags = rustix::fs::fcntl_getfl(&reader)?;
+    rustix::fs::fcntl_setfl(&reader, flags & !rustix::fs::OFlags::NONBLOCK)?;
+    let pid = Pid::from_raw(pty.child().id() as i32).context("invalid child pid")?;
+    Ok(OpenedPty {
+        pty,
+        reader,
+        writer,
+        master,
+        pid,
+    })
+}
+
 impl Session {
     pub(crate) async fn spawn_confined(id: SessionId, spec: SessionSpec) -> anyhow::Result<Self> {
         spawn_on_worker(move || Self::spawn(id, spec)).await
@@ -225,64 +317,21 @@ impl Session {
             .confine
             .as_ref()
             .map(crate::confine::Plan::confine_info);
+        let launch_argv = command_line(&spec)?;
         let original_argv = spec.argv;
-        let launch_argv = if let Some(plan) = spec.confine.as_ref() {
-            let notice = crate::confine::notice(plan);
-            crate::confine::launch_argv(plan, &notice, original_argv.clone(), spec.harness)?
-        } else {
-            original_argv.clone()
-        };
-        let Some(program) = launch_argv.first() else {
-            bail!("session command is empty");
-        };
         if spec.size.cols == 0 || spec.size.rows == 0 {
             bail!("session dimensions must be nonzero");
         }
-        // shortcut: daemon-only environment variables remain visible; use an exact
-        // environment if a later isolation contract requires it.
-        let mut env = spec
-            .env
-            .into_iter()
-            .collect::<std::collections::HashMap<_, _>>();
-        env.insert("TERM".into(), "xterm-256color".into());
-        env.insert("COLORTERM".into(), "truecolor".into());
         let cwd = spec.cwd.clone();
-        let options = tty::Options {
-            shell: Some(tty::Shell::new(program.clone(), launch_argv[1..].to_vec())),
-            working_directory: spec.cwd,
-            env,
-            drain_on_exit: true,
-        };
-        let pty = tty::new(&options, window_size(spec.size), 0)?;
-        let reader = pty.file().try_clone()?;
-        let writer = pty.file().try_clone()?;
-        let master = pty.file().try_clone()?;
-        let flags = rustix::fs::fcntl_getfl(&reader)?;
-        rustix::fs::fcntl_setfl(&reader, flags & !rustix::fs::OFlags::NONBLOCK)?;
-        let pid = Pid::from_raw(pty.child().id() as i32).context("invalid child pid")?;
+        let OpenedPty {
+            pty,
+            reader,
+            writer,
+            master,
+            pid,
+        } = open_pty(&launch_argv, spec.cwd, spec.size, spec.env)?;
         let started = Instant::now();
-        let shared = Arc::new(Shared {
-            state: Mutex::new(State {
-                emulator: Emulator::new(spec.size),
-                size: spec.size,
-                exit_code: None,
-                attachment: None,
-                generation: 0,
-                pending_attachment: None,
-                dirty: true,
-                last_change: Instant::now(),
-                needs_input_since: None,
-                activity_since: None,
-                hold: None,
-                last_submit: None,
-                last_human_input: None,
-                restore: None,
-                corrupted: 0,
-                quota_report: (None, None),
-                native: NativeSlot::default(),
-            }),
-            notify: Notify::new(),
-        });
+        let shared = Shared::new(spec.size);
         let (input, writes) = mpsc::channel::<Option<Vec<u8>>>(256);
         std::thread::spawn(move || writer_loop(writes, writer));
         let reader_state = shared.clone();
@@ -341,3 +390,6 @@ impl Session {
         })
     }
 }
+
+#[cfg(test)]
+mod tests;
