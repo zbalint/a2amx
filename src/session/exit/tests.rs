@@ -149,8 +149,7 @@ async fn kill_false_on_hup_ignoring_generic_child_waits_three_seconds_before_sig
 
 #[test]
 fn signal_group_on_reaped_process_group_treats_esrch_as_ok() {
-    let mut child = Command::new("sh")
-        .args(["-c", "exit 0"])
+    let mut child = Command::new("true")
         .process_group(0)
         .spawn()
         .expect("spawn child in own process group");
