@@ -31,6 +31,26 @@ pub struct Cli {
     pub command: Command,
 }
 
+#[derive(Debug, clap::Args)]
+#[group(skip)]
+pub struct ConfineFlags {
+    #[arg(long = "confine-write")]
+    pub confine_write: Vec<String>,
+    #[arg(long = "confine-hide")]
+    pub confine_hide: Vec<String>,
+    #[arg(long = "confine-unhide")]
+    pub confine_unhide: Vec<String>,
+    /// Set to false to show the optional home credential locations that are hidden by default.
+    #[arg(long = "confine-default-hides", value_name = "BOOL")]
+    pub confine_default_hides: Option<bool>,
+    /// Grant a named capability to a confined session; repeatable.
+    #[arg(long = "confine-grant")]
+    pub confine_grant: Vec<String>,
+    /// Return a credential environment variable to the confined session; repeatable.
+    #[arg(long = "confine-keep-env")]
+    pub confine_keep_env: Vec<String>,
+}
+
 #[derive(Debug, Subcommand)]
 // The parsed command line is built once at startup; boxing `New` would only add indirection.
 #[allow(clippy::large_enum_variant)]
@@ -76,21 +96,8 @@ pub enum Command {
         /// Enable remote human messaging as send-only or bidirectional.
         #[arg(long)]
         remote: Option<String>,
-        #[arg(long = "confine-write")]
-        confine_write: Vec<String>,
-        #[arg(long = "confine-hide")]
-        confine_hide: Vec<String>,
-        #[arg(long = "confine-unhide")]
-        confine_unhide: Vec<String>,
-        /// Set to false to show the optional home credential locations that are hidden by default.
-        #[arg(long = "confine-default-hides", value_name = "BOOL")]
-        confine_default_hides: Option<bool>,
-        /// Grant a named capability to a confined session; repeatable.
-        #[arg(long = "confine-grant")]
-        confine_grant: Vec<String>,
-        /// Return a credential environment variable to the confined session; repeatable.
-        #[arg(long = "confine-keep-env")]
-        confine_keep_env: Vec<String>,
+        #[command(flatten)]
+        confine_flags: ConfineFlags,
         /// Slash command sequence used by `a2amx reset`; repeatable and ordered.
         #[arg(long)]
         reset: Vec<String>,

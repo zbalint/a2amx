@@ -2,7 +2,7 @@
 
 ## 0. Status
 
-LOCKED (consultant review absorbed, section 8). Location: main checkout `/home/zbalint/workspace/a2amx`, branch `develop`, clean tree at the commit that locks this spec. Context: `a2amx-codescene-refactor-3j20-2026-12-07`. Developer plan file: `target/scratch/3j20/plan.md`.
+ACCEPTED (consultant review absorbed, section 8; review record, section 9). Location: main checkout `/home/zbalint/workspace/a2amx`, branch `develop`, clean tree at the commit that locks this spec. Context: `a2amx-codescene-refactor-3j20-2026-12-07`. Developer plan file: `target/scratch/3j20/plan.md`.
 Developer: junior (moves and splits, no behaviour change; the confinement flags only gain a grouping type).
 
 **Scope (may be edited):** `src/cli.rs` (new `ConfineFlags`, the `New` variant uses it), `src/commands/launch.rs`, `tests/confine_show.rs` (one pin, section 4).
@@ -64,3 +64,25 @@ Scratch snapshot `target/scratch/3j20-tester/`, `CARGO_TARGET_DIR=/home/zbalint/
 ## 8. Review record (pre-lock)
 
 Consultant findings: F1 (high) renaming the fields changes `new --help` and clap error text (arg id and value name derive from the field name): keep the `confine_*` names (accepted, probed against the installed binary); F2 the "five flags untested on `new`" claim was false, two are pinned by `parse_and_guards.rs:161` (accepted: pin narrowed to three flags, row corrected); F3 mutant 3 half equivalent and the `--remote` order unpinned (accepted: second test); F4 the help diff must name the binary and environment (accepted); F5 `#[group(skip)]` (accepted); F6 the second confine block moves too (accepted, wording); F7 the dedup order is irrelevant to the flag test (accepted); `is_set` as an inline expression, `confine_request` stays in `launch.rs` (accepted).
+
+## 9. Review record
+
+Models: architect Claude Sonnet 5.5; consultant Claude (pre-lock review only); developer (junior, omp) openai-codex/gpt-5.6-luna; tester (omp) opencode-go/deepseek-v4.1-flash. BLOCKED/amend cycles: 0.
+
+| Where found | By | Problem | Resolution | Tag |
+| --- | --- | --- | --- | --- |
+| Draft review | consultant | F1 (high): renaming the flag fields changes `new --help` value names and clap error text; the draft promised byte-identical help | `confine_*` field names kept; help diff in the acceptance | engineering |
+| Draft review | consultant | F2: the claim "five flags have no test on `new`" was false (two are pinned in `parse_and_guards.rs`) | claim row corrected, pin narrowed to three flags | engineering |
+| Draft review | consultant | F3: the `--remote` order of the confine check was unpinned; half of mutant 3 was equivalent | second pin added, mutant reworded | engineering |
+| Draft review | consultant | F4 to F7: which binary the help diff uses, `#[group(skip)]`, the second confine block moves too, dedup order irrelevant | spec text corrected | engineering |
+| Implementation | developer | The six-way `||` of the any-flag test left `confine_request` at cc 9 (9.68); the architect's probe had hidden it behind an `is_set` call | developer used a bool array; architect changed `.into_iter().any(|is_set| is_set)` to `.contains(&true)` (the closure was noise) | cs-driven, and clearer than the six-way OR |
+| Implementation | developer | `#[derive(Debug, Subcommand)]` moved below the comment and `allow` of `Command` | architect restored the order | engineering |
+| Implementation | developer | Reused new test helpers in two existing tests (`test_dirs`) | accepted: same file, removes four copies | engineering |
+| Tester pass | tester | Mutants 2 (skip `grant::validate`) and A (no grant dedup) survived: no test passes an unknown or repeated grant through `new` | two pins added by the architect, each shown failing under its mutant (restored by checksum) | engineering |
+| Tester pass | tester | Mutant 6 (the Agy extension install skipped) survived; the tester's first claim (no test launches an Agy session) was false, `kill_and_down.rs` does but never reads the install marker | the existing ledger row (Agy install flag in `wired_command`, mutant M9b) already names this test and the closing assertion; no new row | engineering |
+| Tester pass | tester | The architect's guard pattern `a2amx (daemon|new)` matched no test process, so the zero process counts were not evidence | pattern fixed in `AGENTS.md`; no leftover found afterwards | engineering |
+| Tester pass | tester | `confine_default_hides_controls_home_visibility` timed out waiting for a foreground daemon under suite load in four mutant runs | classified flaky (known readiness-deadline flake); no kill was credited to it | engineering |
+| Architect review | architect | The new pins first repeated a call shape and added two Code Duplication warns to `tests/confine_show.rs` | `run_new_without_daemon` helper; the file is back to its three older warns | engineering |
+
+Result: 15 mutants, 12 killed by the draft pins, the three survivors above (two closed by new pins, one an existing ledger row). cs: `launch.rs` 8.61 to 10.00. The process limit (`ulimit -u`) and `timeout` held in every run; the architect's `pgrep` pattern `a2amx (daemon|new)` never matched the test processes (argv is `a2amx --home <dir> daemon start`), so the zero counts proved nothing, and the tester found it itself (an architect error in the guard text, now corrected in `AGENTS.md` to `pgrep -c -x a2amx`; a post-run check found no leftover process). Mutant 6 survives although a test reaches it: `tests/daemon_cli/kill_and_down.rs` launches `new --harness agy` with a stub whose install writes a marker the test never reads.
+

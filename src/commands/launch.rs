@@ -1,7 +1,7 @@
 //! Session launch request construction and session creation.
 
 use crate::attach::{self, AttachOptions};
-use crate::cli::Command;
+use crate::cli::{Command, ConfineFlags};
 use crate::client::Client;
 use crate::confine::ConfineRequest;
 use crate::daemon::{self};
@@ -80,12 +80,7 @@ fn plan_new(command: Command) -> anyhow::Result<NewPlan> {
         no_channel,
         confine,
         remote,
-        confine_write,
-        confine_hide,
-        confine_unhide,
-        confine_default_hides,
-        confine_grant,
-        confine_keep_env,
+        confine_flags,
         reset,
         control_from,
         watch,
@@ -97,19 +92,7 @@ fn plan_new(command: Command) -> anyhow::Result<NewPlan> {
     else {
         return Err(anyhow!("expected new session options"));
     };
-    let confine_grant = crate::team::deduplicated_values(&[], &confine_grant);
-    let has_confine_options = !confine_write.is_empty()
-        || !confine_hide.is_empty()
-        || !confine_unhide.is_empty()
-        || confine_default_hides.is_some()
-        || !confine_grant.is_empty()
-        || !confine_keep_env.is_empty();
-    if has_confine_options && !confine {
-        return Err(anyhow!("--confine-* flags require --confine"));
-    }
-    if confine {
-        crate::grant::validate(&confine_grant)?;
-    }
+    let confine = confine_request(confine, confine_flags)?;
 
     let remote = remote
         .map(|value| messaging::RemoteMode::parse(&value))
@@ -124,17 +107,6 @@ fn plan_new(command: Command) -> anyhow::Result<NewPlan> {
         .transpose()?
         .map(|duration| duration.as_secs());
     validate_watch_options(&watch, activity.as_ref(), heartbeat)?;
-    let confine = confine.then_some(ConfineRequest {
-        write: confine_write,
-        hide: confine_hide,
-        unhide: confine_unhide,
-        no_default_hides: confine_default_hides == Some(false),
-        grants: confine_grant,
-        keep_env: confine_keep_env,
-        auto: false,
-        reasons: Vec::new(),
-        team_file: None,
-    });
     Ok(NewPlan {
         detach,
         name,
@@ -151,6 +123,38 @@ fn plan_new(command: Command) -> anyhow::Result<NewPlan> {
         heartbeat,
         command,
     })
+}
+
+/// The `--confine` request the flags describe; the `--confine-*` flags are an error without `--confine`.
+fn confine_request(confine: bool, flags: ConfineFlags) -> anyhow::Result<Option<ConfineRequest>> {
+    let grants = crate::team::deduplicated_values(&[], &flags.confine_grant);
+    let has_confine_options = [
+        !flags.confine_write.is_empty(),
+        !flags.confine_hide.is_empty(),
+        !flags.confine_unhide.is_empty(),
+        flags.confine_default_hides.is_some(),
+        !grants.is_empty(),
+        !flags.confine_keep_env.is_empty(),
+    ]
+    .contains(&true);
+    if has_confine_options && !confine {
+        return Err(anyhow!("--confine-* flags require --confine"));
+    }
+    if !confine {
+        return Ok(None);
+    }
+    crate::grant::validate(&grants)?;
+    Ok(Some(ConfineRequest {
+        write: flags.confine_write,
+        hide: flags.confine_hide,
+        unhide: flags.confine_unhide,
+        no_default_hides: flags.confine_default_hides == Some(false),
+        grants,
+        keep_env: flags.confine_keep_env,
+        auto: false,
+        reasons: Vec::new(),
+        team_file: None,
+    }))
 }
 
 async fn pick_session_name(
@@ -267,72 +271,83 @@ pub(super) async fn wired_command(
     wiring: &Wiring<'_>,
 ) -> anyhow::Result<Vec<String>> {
     match wiring.harness {
-        Harness::Claude => {
-            let exe = std::env::current_exe()?;
-            let wire_cwd = wiring.cwd.to_owned();
-            let wire_config_dir = std::env::var_os("CLAUDE_CONFIG_DIR")
-                .map(PathBuf::from)
-                .or_else(|| {
-                    std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".claude"))
-                })
-                .unwrap_or_default();
-            let wire_role = wiring.role.map(str::to_owned);
-            let authorize_peers = wiring.authorize_peers;
-            let wire = if wiring.channel {
-                crate::harness::wire_claude_channel_argv
-            } else {
-                crate::harness::wire_claude_argv
-            };
-            Ok(tokio::task::spawn_blocking(move || {
-                wire(
-                    command,
-                    &exe,
-                    &wire_cwd,
-                    &wire_config_dir,
-                    authorize_peers,
-                    wire_role.as_deref(),
-                )
-            })
-            .await??)
-        }
-        Harness::Agy => {
-            let exe = std::env::current_exe()?;
-            let wire_cwd = wiring.cwd.to_owned();
-            let gemini_dir = std::env::var_os("HOME")
-                .map(|home| PathBuf::from(home).join(".gemini"))
-                .unwrap_or_default();
-            if wiring.install_extension {
-                let layout = crate::layout::Layout::new(home.to_owned());
-                // shortcut: relative command[0] resolves from the launcher's directory; canonicalizing against cwd would change the install API.
-                let agy_program = std::ffi::OsString::from(
-                    command
-                        .first()
-                        .cloned()
-                        .ok_or_else(|| anyhow!("empty command"))?,
-                );
-                tokio::task::spawn_blocking(move || crate::agy::install(&layout, &agy_program))
-                    .await??;
-            }
-            Ok(tokio::task::spawn_blocking(move || {
-                crate::harness::wire_agy_argv(command, &exe, &wire_cwd, &gemini_dir)
-            })
-            .await??)
-        }
+        Harness::Claude => wire_claude(command, wiring).await,
+        Harness::Agy => wire_agy(home, command, wiring).await,
         Harness::Omp if !wiring.install_extension => Ok(command),
-        Harness::Omp => {
-            let install_layout = crate::layout::Layout::new(home.to_owned());
-            let installed =
-                tokio::task::spawn_blocking(move || crate::omp::install(&install_layout)).await??;
-            Ok(crate::harness::wire_omp_argv(
-                command,
-                &installed.extension,
-                &installed.overlay,
-                wiring.authorize_peers,
-                wiring.role,
-            ))
-        }
+        Harness::Omp => wire_omp(home, command, wiring).await,
         Harness::Generic | Harness::Codex => Ok(command),
     }
+}
+
+async fn wire_claude(command: Vec<String>, wiring: &Wiring<'_>) -> anyhow::Result<Vec<String>> {
+    let exe = std::env::current_exe()?;
+    let wire_cwd = wiring.cwd.to_owned();
+    let wire_config_dir = std::env::var_os("CLAUDE_CONFIG_DIR")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".claude")))
+        .unwrap_or_default();
+    let wire_role = wiring.role.map(str::to_owned);
+    let authorize_peers = wiring.authorize_peers;
+    let wire = if wiring.channel {
+        crate::harness::wire_claude_channel_argv
+    } else {
+        crate::harness::wire_claude_argv
+    };
+    tokio::task::spawn_blocking(move || {
+        wire(
+            command,
+            &exe,
+            &wire_cwd,
+            &wire_config_dir,
+            authorize_peers,
+            wire_role.as_deref(),
+        )
+    })
+    .await?
+}
+
+async fn wire_agy(
+    home: &Path,
+    command: Vec<String>,
+    wiring: &Wiring<'_>,
+) -> anyhow::Result<Vec<String>> {
+    let exe = std::env::current_exe()?;
+    let wire_cwd = wiring.cwd.to_owned();
+    let gemini_dir = std::env::var_os("HOME")
+        .map(|home| PathBuf::from(home).join(".gemini"))
+        .unwrap_or_default();
+    if wiring.install_extension {
+        let layout = crate::layout::Layout::new(home.to_owned());
+        // shortcut: relative command[0] resolves from the launcher's directory; canonicalizing against cwd would change the install API.
+        let agy_program = std::ffi::OsString::from(
+            command
+                .first()
+                .cloned()
+                .ok_or_else(|| anyhow!("empty command"))?,
+        );
+        tokio::task::spawn_blocking(move || crate::agy::install(&layout, &agy_program)).await??;
+    }
+    tokio::task::spawn_blocking(move || {
+        crate::harness::wire_agy_argv(command, &exe, &wire_cwd, &gemini_dir)
+    })
+    .await?
+}
+
+async fn wire_omp(
+    home: &Path,
+    command: Vec<String>,
+    wiring: &Wiring<'_>,
+) -> anyhow::Result<Vec<String>> {
+    let install_layout = crate::layout::Layout::new(home.to_owned());
+    let installed =
+        tokio::task::spawn_blocking(move || crate::omp::install(&install_layout)).await??;
+    Ok(crate::harness::wire_omp_argv(
+        command,
+        &installed.extension,
+        &installed.overlay,
+        wiring.authorize_peers,
+        wiring.role,
+    ))
 }
 
 /// Build the session environment from the process environment and wiring.

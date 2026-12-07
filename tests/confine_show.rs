@@ -307,12 +307,55 @@ fn bwrap_available() -> bool {
     )
 }
 
+fn test_dirs() -> (
+    tempfile::TempDir,
+    tempfile::TempDir,
+    tempfile::TempDir,
+    tempfile::TempDir,
+) {
+    (
+        tempfile::tempdir().expect("state"),
+        tempfile::tempdir().expect("cwd"),
+        tempfile::tempdir().expect("home"),
+        tempfile::tempdir().expect("runtime"),
+    )
+}
+
+/// Runs `a2amx new <args> -- sh -c true` against empty directories and no daemon.
+fn run_new_without_daemon(args: &[&str]) -> Output {
+    let (state, cwd, user_home, runtime) = test_dirs();
+    let mut argv = vec!["new"];
+    argv.extend_from_slice(args);
+    argv.extend(["--", "sh", "-c", "true"]);
+    run_binary(
+        state.path(),
+        cwd.path(),
+        user_home.path(),
+        runtime.path(),
+        &argv,
+    )
+}
+
+fn assert_confine_error(output: &Output, label: &str) -> String {
+    assert!(
+        !output.status.success(),
+        "{label}: command unexpectedly succeeded"
+    );
+    let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
+    assert!(
+        stderr.contains("--confine-* flags require --confine"),
+        "{label}: {stderr}"
+    );
+    assert!(
+        !stderr.contains("cannot reach the a2amx daemon"),
+        "{label}: {stderr}"
+    );
+    stderr
+}
+
 #[test]
 fn old_confine_default_hides_flag_is_rejected() {
-    let state = tempfile::tempdir().expect("state");
-    let cwd = tempfile::tempdir().expect("cwd");
-    let user_home = tempfile::tempdir().expect("home");
-    let runtime = tempfile::tempdir().expect("runtime");
+    let (state, cwd, user_home, runtime) = test_dirs();
     let output = run_binary(
         state.path(),
         cwd.path(),
@@ -340,10 +383,7 @@ fn old_confine_default_hides_flag_is_rejected() {
 #[test]
 fn confine_default_hides_requires_confine() {
     // On old code, this red test fails only because the new flag does not exist.
-    let state = tempfile::tempdir().expect("state");
-    let cwd = tempfile::tempdir().expect("cwd");
-    let user_home = tempfile::tempdir().expect("home");
-    let runtime = tempfile::tempdir().expect("runtime");
+    let (state, cwd, user_home, runtime) = test_dirs();
     for value in ["false", "true"] {
         let option = format!("--confine-default-hides={value}");
         let output = run_binary(
@@ -353,20 +393,56 @@ fn confine_default_hides_requires_confine() {
             runtime.path(),
             &["new", option.as_str(), "--", "sh", "-c", "true"],
         );
-        assert!(
-            !output.status.success(),
-            "{value}: command unexpectedly succeeded"
-        );
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        assert!(
-            stderr.contains("--confine-* flags require --confine"),
-            "{value}: {stderr}"
-        );
-        assert!(
-            !stderr.contains("cannot reach the a2amx daemon"),
-            "{value}: {stderr}"
-        );
+        assert_confine_error(&output, value);
     }
+}
+
+#[test]
+fn new_rejects_each_path_confine_flag_without_confine() {
+    for flag in [
+        "--confine-write=/tmp",
+        "--confine-hide=/tmp",
+        "--confine-unhide=/tmp",
+    ] {
+        assert_confine_error(&run_new_without_daemon(&[flag]), flag);
+    }
+}
+
+#[test]
+fn new_rejects_an_unknown_confine_grant_before_the_daemon_connection() {
+    let output = run_new_without_daemon(&["--confine", "--confine-grant=bogus"]);
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("unknown confinement grant \"bogus\""),
+        "{stderr}"
+    );
+    assert!(
+        !stderr.contains("cannot reach the a2amx daemon"),
+        "{stderr}"
+    );
+}
+
+#[test]
+fn new_accepts_a_repeated_confine_grant_once() {
+    let output = run_new_without_daemon(&[
+        "--confine",
+        "--confine-grant=cargo",
+        "--confine-grant=cargo",
+    ]);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(!stderr.contains("is repeated"), "{stderr}");
+    assert!(stderr.contains("cannot reach the a2amx daemon"), "{stderr}");
+}
+
+#[test]
+fn new_checks_confine_flags_before_the_remote_mode() {
+    let output = run_new_without_daemon(&["--confine-write=/tmp", "--remote=bogus"]);
+    let stderr = assert_confine_error(&output, "remote");
+    assert!(
+        !stderr.contains("invalid remote mode \"bogus\": expected send or both"),
+        "{stderr}"
+    );
 }
 
 #[test]
