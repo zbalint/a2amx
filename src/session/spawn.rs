@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use alacritty_terminal::tty::{self, ChildEvent, EventedPty};
 use anyhow::{Context, bail};
-use rustix::process::{Pid, Signal, kill_process_group};
+use rustix::process::{Pid, Signal};
 use tokio::sync::{Notify, mpsc, oneshot};
 
 use crate::emulator::window_size;
@@ -146,14 +146,6 @@ impl TeardownGrace {
     }
 }
 
-fn signal_group(pid: Pid, signal: Signal, failure: &str) {
-    if let Err(error) = kill_process_group(pid, signal)
-        && error != rustix::io::Errno::SRCH
-    {
-        tracing::warn!(%error, "{failure}");
-    }
-}
-
 fn record_exit(state: &Shared, code: i32) {
     state
         .state
@@ -180,8 +172,10 @@ fn monitor_loop(args: MonitorArgs) {
             child_done.store(true, Ordering::Release);
             break status.into_raw();
         }
-        if grace.kill_due(drop_requested.load(Ordering::Acquire)) {
-            signal_group(pid, Signal::KILL, "PTY teardown signal failed");
+        if grace.kill_due(drop_requested.load(Ordering::Acquire))
+            && let Err(error) = super::exit::signal_group(pid, Signal::KILL)
+        {
+            tracing::warn!(%error, "PTY teardown signal failed");
         }
         std::thread::sleep(Duration::from_millis(10));
     };

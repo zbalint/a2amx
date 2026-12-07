@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, bail};
-use rustix::process::{Pid, Signal, kill_process_group};
+use rustix::process::{Pid, Signal};
 use tokio::sync::{Notify, mpsc, oneshot, watch};
 
 use crate::emulator::{Emulator, Size};
@@ -23,6 +23,8 @@ mod exit;
 mod native;
 mod reset;
 mod spawn;
+#[cfg(test)]
+mod test_support;
 
 pub(crate) use native::NativeGuard;
 pub(crate) use spawn::{mark_inherited_fds_cloexec, spawn_on_worker};
@@ -656,8 +658,7 @@ impl Drop for Session {
     fn drop(&mut self) {
         self.drop_requested.store(true, Ordering::Release);
         if !self.child_done.load(Ordering::Acquire)
-            && let Err(error) = kill_process_group(self.pid, Signal::HUP)
-            && error != rustix::io::Errno::SRCH
+            && let Err(error) = exit::signal_group(self.pid, Signal::HUP)
         {
             tracing::warn!(%error, "PTY drop signal failed");
         }
