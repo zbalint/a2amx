@@ -2,7 +2,7 @@
 
 ## 0. Status
 
-DRAFT (pre-lock consultant review pending). Location: main checkout `/home/zbalint/workspace/a2amx`, branch `develop`, clean tree at the commit that locks this spec. Context: `a2amx-codescene-refactor-3j22-2026-12-07`. Developer plan file: `target/scratch/3j22/plan.md`.
+LOCKED (consultant review absorbed, section 8). Location: main checkout `/home/zbalint/workspace/a2amx`, branch `develop`, clean tree at the commit that locks this spec. Context: `a2amx-codescene-refactor-3j22-2026-12-07`. Developer plan file: `target/scratch/3j22/plan.md`.
 Developer: junior (one pure file, no I/O, no safety path; the tests already pin the behaviour).
 
 **Scope (may be edited):** `src/suggest.rs` only.
@@ -19,7 +19,7 @@ Owner goal (standing): zero CodeScene findings. `src/suggest.rs` scores 9.09 wit
 | --- | --- | --- |
 | `git_remote_grants` is called by `grants` and `explain` in this file and by `tests/suggest.rs`; its signature `pub fn git_remote_grants(config: &str, has_host_path: impl Fn(&str) -> bool) -> Vec<&'static str>` is public interface of the crate and stays. | `src/suggest.rs`, `tests/suggest.rs` | read (the architect re-greps at lock) |
 | Behaviour today: a line starting with `[` sets `in_remote` to whether it starts with `[remote `; other lines count only when `in_remote`, contain `=`, and the key (trimmed) equals `url` or `pushurl` ignoring ASCII case; the value is trimmed and one pair of surrounding double quotes is removed; an ssh URL (`ssh://`, `git+ssh://`, or no `://` and a `:`) adds `ssh`; else an `https://` URL adds `gh` when `~/.config/gh` exists and `git-credentials` when `~/.git-credentials` or `~/.config/git/credentials` exists; the result goes through `table_order` (dedup, grant-table order). | `src/suggest.rs:19-60` | read |
-| The behaviour above is pinned by `tests/suggest.rs`: every ssh form (`ssh_remote_forms_are_detected_once`), the four https credential combinations (`https_remote_grants_follow_available_credentials`), `pushurl`, other sections, `http://`, `file://` and a path (`git_remote_parser_counts_pushurl_and_ignores_other_sections`), mixed-case keys (`git_remote_parser_accepts_mixed_case_url_keys`). Not pinned (the architect's read): an unquoted-versus-quoted value outside the https test, a `url` with no value, a section header such as `[remote` with no closing bracket. | `tests/suggest.rs` | read |
+| The behaviour above is pinned by `tests/suggest.rs`: every ssh form (`ssh_remote_forms_are_detected_once`), the four https credential combinations (`https_remote_grants_follow_available_credentials`), `pushurl`, other sections, `http://`, `file://` and a path (`git_remote_parser_counts_pushurl_and_ignores_other_sections`), mixed-case keys (`git_remote_parser_accepts_mixed_case_url_keys`). The consultant showed that the only non-remote section in any fixture (`[url "https://example.invalid/"]` with `insteadOf`) is dropped by the key check, not by `in_remote`, so the section state, the `[remote ` header prefix, the header trim and the lone-quote case were NOT pinned. The architect added three tests to `tests/suggest.rs` before the lock (`url_keys_outside_remote_sections_are_ignored`, `an_indented_remote_header_still_opens_the_section`, `a_value_with_only_one_quote_is_not_unquoted`) and showed each failing under its mutant on the unchanged code (ignore `in_remote`; `[remote` without the space; a lone leading quote accepted; trim reduced to `trim_end`) and passing on the baseline. Still not pinned: a `url` with no value, a header with no closing bracket, a value containing `=`. | `tests/suggest.rs` | read, consultant grep of every git-config fixture under `tests/` |
 | The architect's probe of the target shape (scratchpad, nothing in the tree) scores 10.00 over `cs check --file-name suggest.rs`; the first probe, with a `url_grants` that kept the ssh and https branches in one function, scored 9.24 (cc 9, Complex Conditional), which is why `is_ssh_url` is its own function. | stdin probe | probed |
 
 The architect re-checks every row at lock time.
@@ -27,25 +27,25 @@ The architect re-checks every row at lock time.
 ## 3. Target shape
 
 `git_remote_grants` keeps its signature and becomes
-`table_order(remote_urls(config).flat_map(|url| url_grants(url, &has_host_path)))`, with `found` no longer a local `Vec`.
+`table_order(remote_urls(config).flat_map(|url| url_grants(url, &has_host_path)))`.
 
 Three new private functions, in this order after `git_remote_grants`:
 
 1. `fn remote_urls(config: &str) -> impl Iterator<Item = &str>`: the lines of the config; owns the `in_remote` state in a `filter_map` closure (`move`); returns the unquoted value of each `url` or `pushurl` line inside a `[remote ...]` section, and nothing for any other line. Same trimming, same one-pair unquote, same ASCII case-insensitive key match.
-2. `fn url_grants(url: &str, has_host_path: &impl Fn(&str) -> bool) -> Vec<&'static str>`: `["ssh"]` when `is_ssh_url(url)`; for a URL that is not ssh and does not start with `https://`, an empty vec; for https, `gh` when `has_host_path("~/.config/gh")` and `git-credentials` when either credentials path exists, in the order `gh`, `git-credentials`.
-3. `fn is_ssh_url(url: &str) -> bool`: the existing three-way test (`ssh://`, `git+ssh://`, or no `://` and a `:`).
+2. `fn url_grants(url: &str, has_host_path: &impl Fn(&str) -> bool) -> Vec<&'static str>`: `["ssh"]` when `is_ssh_url(url)`; for a URL that is not ssh and does not start with `https://`, an empty vec; for https, `gh` when `has_host_path("~/.config/gh")` and `git-credentials` when either credentials path exists. The order inside the vec does not matter: `table_order` collects into a set and re-reads the grant table.
+3. `fn is_ssh_url(url: &str) -> bool`: the existing three-way test (`ssh://`, `git+ssh://`, or no `://` and a `:`, the scp form `host:path`), with a one-line comment naming the scp form.
 
 No other type, parameter object or trait. The doc comments are one line each, saying what the function returns. No behaviour change, including for a malformed config (a line without `=`, a header without `]`, an empty value). `grants`, `explain`, `detect`, `table_order`, `render` and `remote_reason` are untouched.
 
 ## 4. Pins
 
-None is required before the edit: the listed tests pin each branch. The developer lists, before editing, the test that reaches each of `remote_urls`' three outcomes (a header line, a non-remote or non-url line, a url line with and without quotes) and each branch of `url_grants` and `is_ssh_url`, and reports a branch no test reaches. The architect decides then whether a pin goes in `tests/suggest.rs`.
+The three tests of section 2 are already in the tree at the lock commit, passing on the unchanged code; they are the pins for the security path (a url key outside a remote section would over-grant host credentials). The developer lists, before editing, the test that reaches each of `remote_urls`' three outcomes and each branch of `url_grants` and `is_ssh_url`, and reports a branch no test reaches. The developer does not edit tests.
 
 ## 5. Mutation plan (tester)
 
 Scratch snapshot `target/scratch/3j22-tester/`, `CARGO_TARGET_DIR=/home/zbalint/workspace/a2amx/target`. Follow the AGENTS.md rule "A mutant run is bounded". Every mutant is isolated: the module is pure and re-executes nothing, and the tests spawn no daemon. Run each against `cargo test --test suggest` (and the full `suggest`-related tests if more than one binary names it).
 
-Mutants, each to be killed by a named test or classified: (1) `remote_urls` ignores `in_remote` (every section counts); (2) `in_remote` set by `starts_with("[remote")` without the trailing space; (3) key match case-sensitive; (4) `pushurl` dropped; (5) the quote strip removed; (6) the quote strip accepts a lone leading quote; (7) `is_ssh_url` drops `git+ssh://`; (8) `is_ssh_url` drops the scp form; (9) `is_ssh_url` accepts `http://host:80/x`; (10) `url_grants` returns `ssh` also for https; (11) `https_` branch checks `starts_with("http")`; (12) `gh` and `git-credentials` swapped in the order (observable only through `table_order`: classify); (13) `~/.config/git/credentials` dropped; (14) the `.flat_map` replaced by `.map(...).next()` (first URL only). What the spec does not say: a header with no `]`, an empty value, a value with `=` inside; classify any survivor there.
+Mutants, each to be killed by a named test or classified: (1) `remote_urls` ignores `in_remote` (killed by `url_keys_outside_remote_sections_are_ignored`); (2) the header test `starts_with("[remote")` without the space (same test); (3) key match case-sensitive (`git_remote_parser_accepts_mixed_case_url_keys`); (4) `pushurl` dropped (`git_remote_parser_counts_pushurl_and_ignores_other_sections`); (5) the quote strip removed (`https_remote_grants_follow_available_credentials`); (6) the strip accepts a lone leading quote (`a_value_with_only_one_quote_is_not_unquoted`); (7) `is_ssh_url` drops `git+ssh://`; (8) `is_ssh_url` drops the scp clause; (9) `is_ssh_url` drops `!url.contains("://")` from the scp clause (expected kills: the https and `http://` cases); (10) `url_grants` returns `ssh` also for https; (11) the https test becomes `starts_with("http")`; (12) `gh` and `git-credentials` swapped inside `url_grants`: EQUIVALENT (`table_order` erases the order); (13) `~/.config/git/credentials` dropped; (14) `remote_urls(config).take(1)` (first URL only; killed by the url plus pushurl test); (15) the line trim removed (`an_indented_remote_header_still_opens_the_section`). Header lines falling through to the key check is equivalent (a header has no `=` unless it holds one). What the spec does not say: a `url` with no value, a header with no `]`, a value containing `=`; classify any survivor there.
 
 ## 6. Order of work and acceptance
 
@@ -57,3 +57,7 @@ Mutants, each to be killed by a named test or classified: (1) `remote_urls` igno
 ## 7. Out of scope
 
 `explain` (it is not flagged), `grants`, any rename, moving the git-config parsing out of `suggest`, a typed `RemoteUrl`.
+
+## 8. Review record (pre-lock)
+
+Consultant findings: F1 (high, security path: a url key outside a remote section would over-grant host credentials) the "other sections" fixture was dropped by the key check, so mutant 1 survived (accepted: the architect added three pins before the lock and showed them failing under mutants 1, 2, 6 and 15); F2 mutant 2 unpinned (same pins); F3 mutant 6 unpinned (pin); F4 mutant 12 is equivalent, so the grant order inside `url_grants` is not a requirement (accepted); F5 mutant 14 as worded did not compile (reworded to `take(1)`); F6 mutant 9 vague (reworded); F7 line trim and header fall-through (trim pinned, fall-through classified equivalent); F8 design read: all three functions are real responsibilities, `is_ssh_url` is `engineering` (scp form worth a name, a comment added); F9 the `found`-no-longer-a-Vec requirement dropped.
