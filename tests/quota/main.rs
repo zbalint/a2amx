@@ -41,6 +41,7 @@ mod agy_status;
 mod claude_rate_limits;
 mod daemon_limits;
 mod omp_usage_daemon;
+mod omp_usage_limits;
 mod omp_usage_parsing;
 mod quota_info;
 mod screen_reading;
