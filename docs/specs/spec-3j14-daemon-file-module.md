@@ -2,7 +2,7 @@
 
 ## 0. Status
 
-LOCKED (consultant review absorbed, section 8). Location: main checkout `/home/zbalint/workspace/a2amx`, branch `develop`, clean tree at the commit that locks this spec. Context: `a2amx-codescene-refactor-3j14-2026-12-07`. Developer plan file: `target/scratch/3j14/plan.md`.
+ACCEPTED (consultant review absorbed, section 8; review record, section 9). Location: main checkout `/home/zbalint/workspace/a2amx`, branch `develop`, clean tree at the commit that locks this spec. Context: `a2amx-codescene-refactor-3j14-2026-12-07`. Developer plan file: `target/scratch/3j14/plan.md`.
 Developer: junior (a move with no behaviour change; every moved function keeps its body; the pins already exist).
 
 **Scope (may be edited):** `src/config.rs` (loses the daemon part), new `src/config/daemon_file.rs`, the `config` row of the module table in `AGENTS.md`.
@@ -60,3 +60,16 @@ Splitting the shared part further, renaming anything, changing any behaviour, th
 ## 8. Review record (pre-lock)
 
 Consultant findings, all accepted: (F1) fifteen `display_*` functions, not fourteen; (F2) no visibility change is needed, a child module reads its parent's private items; (F3) the import set is listed (`validate_duration` is new to the daemon module; `append_template_keys` and `source_label` are not used); (F4) the moved items keep their relative order; (F5) the reversal of the 3fo and 3j13 plans is stated with the reason and the probe numbers (config.rs 8.38 to 10.00, the shared part probed through `cs check --file-name` on stdin); (F6) a differing default pair, no HEAD build or generated differential for a byte-identical move, mutants run (amendment 1: in a scratch snapshot, per the tester skill, not in the checkout), and the item counts compared; (F7) `docs/architecture.md` is not edited, `docs/backlog.md` is the architect's; (F8) the commands work, step 3 expectation tightened. The consultant also falsified the riskiest claim (that the shared part alone would look like a grab-bag) by probing: it scores 10.00.
+
+## 9. Review record
+
+Models: architect Claude Sonnet 5.5; consultant Claude (pre-lock review only); developer (junior, omp) openai-codex/gpt-5.6-luna; tester (omp) opencode-go/deepseek-v4.1-flash. BLOCKED/amend cycles: 1 (the tester's BLOCKED on mutating the checkout, resolved by amendment 1).
+
+| Where found | By | Problem | Resolution | Tag |
+| --- | --- | --- | --- | --- |
+| Draft review | consultant | Eight findings: fifteen not fourteen `display_*` functions, no visibility change needed, import set misstated, item order unstated, the reversal of the 3fo and 3j13 plans unstated, mutation plan (equivalent default pair, a second HEAD build for a byte-identical move), docs claims | all absorbed before the lock (section 8); the consultant's probe showed the shared part alone scores 10.00 | engineering |
+| Tester pass | tester | BLOCKED: the spec said to run the mutants in the checkout, the tester skill forbids it | amendment 1: scratch snapshot with the shared target directory | engineering |
+| Architect review | architect | The developer's `AGENTS.md` module-table row said the shared file put `Provider` and the key tables in `config.rs`; both live in the submodules | architect rewrote the row | engineering |
+| Developer report | developer | Process: the first REPORT was sent before the final-sequence evidence (fmt, cs, scratch deletion); an amended report followed | none needed, no code changed | engineering |
+
+Result: text pass clean (36 daemon items byte-identical and in order, 16 shared items unchanged, `config.rs` diff only deletions plus `mod daemon_file;` and the re-export); five mutants run, five killed (default swap, key label swap, message text, check order, `display_rate`); no survivor. Fresh checks by the architect: `cargo test --no-fail-fast` 1915 passed, 3 ignored, clippy and fmt clean. cs: `config.rs` 8.38 to 10.00 (Low Cohesion gone), `daemon_file.rs` 9.50 with only the Large Method of `resolve_limits` (90 lines of data, accepted in 3j13); whole tree 821 to 820. No verification-debt row. The change is `engineering`: the three policy files now have the same shape.

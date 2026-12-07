@@ -219,7 +219,7 @@ specs showing it found nothing.
 | `status` | Attach status-line formatting and status frames |
 | `statusline` | The `a2amx statusline` command that Claude Code runs as its status line: it reports quota to the daemon and prints the short quota line |
 | `layout` | The a2amx root directory (`~/.a2amx`, `A2AMX_HOME` or `--home`) and every path below it: `bin/ config/ state/ run/ log/`; the only place that names them (`discord_token`, `slack_bot_token`, `slack_app_token`) and the only code that creates directories under the root (`Layout::ensure`) |
-| `config` | The policy files `config/daemon.toml`, `config/gateway.toml` and `config/client.toml`, plus the `Provider` type (`Discord`, `Slack`, workspace and user ID rules): the key tables, defaults-file-override resolution (flag, environment, file, default), value validation, duration parsing and formatting, the commented templates written once, and the text of `a2amx config show` |
+| `config` | The policy files `config/daemon.toml`, `config/gateway.toml` and `config/client.toml`, each in its own submodule (`daemon_file`, `gateway_file`, `client_file`) with its key table, load, show text and commented template; `gateway_file` also holds the `Provider` type (`Discord`, `Slack`, workspace and user ID rules). `config.rs` holds what they share: the strict file read, defaults-file-override resolution (flag, environment, file, default), value validation, duration parsing and formatting, and the write-once template file |
 | `store` | SQLite message and delivery-attempt persistence |
 | `codex` | A session's private Codex app-server, its JSON-RPC client, and the poller behind the Codex channel |
 | `cli` | Command-line shape |
