@@ -2,7 +2,7 @@
 
 ## 0. Status
 
-LOCKED (architect's probes, section 2; no consultant review: a pure test move, see section 8). Location: main checkout `/home/zbalint/workspace/a2amx`, branch `develop`, clean tree at the commit that locks this spec. Context: `a2amx-codescene-refactor-3j18-2026-12-07`. Developer plan file: `target/scratch/3j18/plan.md`.
+ACCEPTED (architect's probes, section 2; no consultant review: a pure test move, section 8; review record, section 9). Location: main checkout `/home/zbalint/workspace/a2amx`, branch `develop`, clean tree at the commit that locks this spec. Context: `a2amx-codescene-refactor-3j18-2026-12-07`. Developer plan file: `target/scratch/3j18/plan.md`.
 Developer: junior (a move of existing tests plus two small test helpers; no production code changes).
 
 **Scope (may be edited):** `src/delivery.rs` (the inline `#[cfg(test)] mod tests { ... }` block at the end becomes `#[cfg(test)] mod tests;`; nothing else in the file), new `src/delivery/tests.rs`.
@@ -53,3 +53,16 @@ Any production change, splitting the channels into modules (the production half 
 ## 8. Review record (pre-lock)
 
 No consultant review: a mechanical test move with two helpers, every claim probed or read by the architect, and the consultant is saved for specs that change production code. The tester's text pass and the HEAD-versus-moved mutant comparison are the independent check.
+
+## 9. Review record
+
+Models: architect Claude Sonnet 5.5; no consultant review (section 8); developer (junior, omp) openai-codex/gpt-5.6-luna; tester (omp) opencode-go/deepseek-v4.1-flash. BLOCKED/amend cycles: 0.
+
+| Where found | By | Problem | Resolution | Tag |
+| --- | --- | --- | --- | --- |
+| Implementation | developer | The first `cargo fmt --check` failed on the new file (formatter-only) | formatted, all final checks rerun on the final snapshot | engineering |
+| Implementation | developer | Process: an ACK said the full suite could not be run, corrected one message later; two BLOCKED/progress messages while the suite ran (it takes about 9 to 20 minutes under load) | none needed, no code changed | engineering |
+| Tester pass | tester | Survivor H1: a `finish` helper that drops the store without `close` is not noticed by any test. Classified unobservable: the helper is test-only code, and the old inline tail's `close` had no assertion either, so the move lost no check | no row; recorded here | engineering |
+| Tester pass | tester | `a_later_message_waits_while_an_earlier_one_is_still_delivering` also passes when the loop never finds its boot id (H2), for the wrong reason | already true at HEAD; the other five tests kill that mutant | engineering |
+
+Result: text pass clean (9 names equal; bodies identical apart from the six `spawn_loop` and six `finish` substitutions and rustfmt layout); the three production mutants of `run` are killed by the same tests at HEAD and after the move. cs: `delivery.rs` 10.00 (Low Cohesion and four duplication findings gone), `delivery/tests.rs` 10.00. The change is `engineering`: tests in their own file (the house form) and two named steps instead of nine and six copies. Fresh checks by the architect: `cargo test --no-fail-fast` 1952 passed, 3 ignored, clippy and fmt clean; whole tree 811 to 806.
