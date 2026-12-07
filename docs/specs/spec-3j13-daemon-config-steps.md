@@ -2,7 +2,7 @@
 
 ## 0. Status
 
-LOCKED (consultant review absorbed, section 8). Location: main checkout `/home/zbalint/workspace/a2amx`, branch `develop`, clean tree at the commit that locks this spec. Context: `a2amx-codescene-refactor-3j13-2026-12-06`. Developer plan file: `target/scratch/3j13/plan.md`.
+ACCEPTED (consultant review absorbed, section 8; amendment 1 and review record, section 9). Location: main checkout `/home/zbalint/workspace/a2amx`, branch `develop`, clean tree at the commit that locks this spec. Context: `a2amx-codescene-refactor-3j13-2026-12-06`. Developer plan file: `target/scratch/3j13/plan.md`.
 Developer: junior (behaviour-preserving moves; the design and every pin are fixed below; the module is settings parsing, not a trust boundary: the limits are rate and size caps the operator sets).
 
 **Scope (may be edited):** `src/config.rs` (`load_daemon`, `KeySources`, `parse_counter`, `parse_limited_duration`); `src/config/gateway_file.rs` (the `parse_millis` function, its four callers and the `max_members` line only); `src/config/client_file.rs` (the one `viewer_after` parse call); new `tests/daemon_config_errors.rs` (pure, no daemon).
@@ -68,3 +68,20 @@ Low Cohesion of `src/config.rs` (moving the duration and counter rules to their 
 ## 8. Review record (pre-lock)
 
 Consultant findings, all accepted: (F1) the check order and the override `owner_away` being last are real and user-visible (`A2AMX_OWNER_AWAY_SECS`); (F2) the `parse_limited_duration` caller count is six today, nine after the change; (F3) the scope omitted the four `parse_millis` callers that deleting it forces to change; (F4) pin literals checked and correct; (F5) every pair of pin 4 is reachable except the structural parse-before-listen; (F6) an all-same-source pin cannot catch a permutation of the sources: one-hot table (pin 5); (F7) overrides must not short-circuit the file errors: pin 5b; (F8) item 4 kept, written as `Limits { away_secs, ..limits }` with a comment; (F9) parse and resolve each limit in one statement; (F10/F11) the signature changes and the removal of `KeySources` are sound given pin 5.
+
+## 9. Review record
+
+Models: architect Claude Sonnet 5.5; consultant Claude (pre-lock review only); developer (junior, omp) openai-codex/gpt-5.6-luna; tester (omp) opencode-go/deepseek-v4.1-flash. BLOCKED/amend cycles: 0 BLOCKED; 1 architect amendment (amendment 1, below).
+
+Amendment 1 (architect, after the tester pass): `resolve_counter(path, key, default, value)` and `resolve_seconds(path, key, default, text)` name the repeated "parse, then resolve against the default" step (seven and three callers), so `resolve_limits` is ten one-call statements, not thirty lines of repeated chains. Behaviour, order, keys, messages and sources are unchanged; the tester's differential and mutation pass ran on the shape before the amendment, and the pins are behaviour pins, so the amendment is covered by the same suite (1915 passed).
+
+| Where found | By | Problem | Resolution | Tag |
+| --- | --- | --- | --- | --- |
+| Draft review | consultant | Eleven findings: check order and override `owner_away` last are user-visible, caller counts wrong (six, not eight), `parse_millis` callers missing from scope, an all-same-source pin cannot catch a permutation, overrides must not skip file errors, parse and resolve in one statement | all absorbed before the lock (section 8) | engineering |
+| Implementation | developer | Process deviation: the production edit began after the first eight-pin baseline and before the pin-oracle gaps (listen/host full-field, stable TOML assertions) were found; corrected and rerun | pins corrected, focused suite rerun, final acceptance green | engineering |
+| Tester pass | tester | Gap P04: no pin held an empty override `host_name` with a failing first limit, although section 4 pin 4 names that precedence | architect added `override_host_name_precedes_the_first_limit`, shown failing when the validation is moved after `resolve_limits` | engineering |
+| Architect review | architect | `resolve_limits` repeated one chain ten times and cs still flagged Large Method (118 lines): the spec's own target shape left the repetition | amendment 1, two typed helpers; Large Method now 90 lines | engineering |
+| Architect review | architect | The architect's added P04 pin duplicated its neighbours (cs Code Duplication at four tests) | developer generates the four same-shaped named tests with one local `macro_rules!`; cs 10.00. Tag cs-driven: the macro is a few lines and keeps one named test per behaviour, accepted, not clearer than four plain tests | cs-driven |
+| Architect review | architect | Claim in section 6 and 1 that `config.rs` loses Large Method was wrong: the repetition moved with the code into `resolve_limits` | accepted debt: the 90 remaining lines are ten helper calls plus the `Limits` literal and the sources array (data, no branches), as section 3 anticipated; Low Cohesion stays for its own spec | engineering |
+
+Result: 61 mutants (59 killed, 1 equivalent: `rate_per_minute` default taken from `human_inbound_per_minute`, both 20; 1 gap closed by the P04 pin). Differentials (developer 33 cases, tester 83 over the daemon, gateway and client loaders) found no difference. cs: `gateway_file.rs`, `client_file.rs`, `tests/daemon_config_errors.rs` 10.00 with no warn; `src/config.rs` 8.38 (Low Cohesion, Large Method in `resolve_limits`). No verification-debt row.

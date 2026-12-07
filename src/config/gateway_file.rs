@@ -446,15 +446,6 @@ fn read_gateway_file(path: &Path) -> anyhow::Result<GatewayFile> {
     toml::from_str(&text).map_err(|error| anyhow!("{}: {error}", path.display()))
 }
 
-fn parse_millis(
-    path: &Path,
-    key: &'static str,
-    raw: Option<&str>,
-) -> anyhow::Result<Option<Duration>> {
-    raw.map(|value| parse_limited_duration(path, key, value, DurationRule::Millis))
-        .transpose()
-}
-
 fn check_control_names(path: &Path, file: &GatewayFile) -> anyhow::Result<()> {
     for (key, value) in [
         ("control_category", file.control_category.as_deref()),
@@ -479,14 +470,21 @@ fn resolve_settings(
     file: GatewayFile,
 ) -> anyhow::Result<(GatewaySettings, Vec<(&'static str, Source)>)> {
     check_control_names(path, &file)?;
-    let max_members = file
-        .max_members
-        .map(|value| parse_counter(path, "max_members", value))
-        .transpose()?;
-    let sync = parse_millis(path, "sync", file.sync.as_deref())?;
-    let idle = parse_millis(path, "idle", file.idle.as_deref())?;
-    let member_check = parse_millis(path, "member_check", file.member_check.as_deref())?;
-    let reconnect = parse_millis(path, "reconnect", file.reconnect.as_deref())?;
+    let max_members = parse_counter(path, "max_members", file.max_members)?;
+    let sync = parse_limited_duration(path, "sync", file.sync.as_deref(), DurationRule::Millis)?;
+    let idle = parse_limited_duration(path, "idle", file.idle.as_deref(), DurationRule::Millis)?;
+    let member_check = parse_limited_duration(
+        path,
+        "member_check",
+        file.member_check.as_deref(),
+        DurationRule::Millis,
+    )?;
+    let reconnect = parse_limited_duration(
+        path,
+        "reconnect",
+        file.reconnect.as_deref(),
+        DurationRule::Millis,
+    )?;
     let (control_category, category_source) =
         resolve("a2amx".to_owned(), file.control_category, None);
     let (control_channel, channel_source) =

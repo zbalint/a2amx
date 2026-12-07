@@ -289,18 +289,22 @@ fn parse_file(path: &Path, text: &str) -> anyhow::Result<FileConfig> {
     toml::from_str(text).map_err(|error| anyhow!("{}: {error}", path.display()))
 }
 
-fn parse_counter<T>(path: &Path, key: &'static str, value: T) -> anyhow::Result<T>
+fn parse_counter<T>(path: &Path, key: &'static str, value: Option<T>) -> anyhow::Result<Option<T>>
 where
     T: PartialEq + From<u8>,
 {
-    if value == T::from(0) {
-        bail!(
-            "{}: key {}: 0 is not allowed; use 1 or more",
-            path.display(),
-            key
-        );
-    }
-    Ok(value)
+    value
+        .map(|value| {
+            if value == T::from(0) {
+                bail!(
+                    "{}: key {}: 0 is not allowed; use 1 or more",
+                    path.display(),
+                    key
+                );
+            }
+            Ok(value)
+        })
+        .transpose()
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -354,11 +358,14 @@ fn validate_duration(
 fn parse_limited_duration(
     path: &Path,
     key: &'static str,
-    text: &str,
+    text: Option<&str>,
     rule: DurationRule,
-) -> anyhow::Result<Duration> {
-    let duration = parse_duration(text).map_err(|error| file_error(path, key, error))?;
-    validate_duration(path, key, duration, rule)
+) -> anyhow::Result<Option<Duration>> {
+    text.map(|text| {
+        let duration = parse_duration(text).map_err(|error| file_error(path, key, error))?;
+        validate_duration(path, key, duration, rule)
+    })
+    .transpose()
 }
 
 fn default_listen() -> Vec<SocketAddr> {
@@ -398,125 +405,145 @@ fn validate_host(path: &Path, value: Option<String>) -> anyhow::Result<Option<St
     Ok(value)
 }
 
-#[derive(Clone, Copy)]
-struct KeySources {
-    listen: Source,
-    host_name: Source,
-    owner_away: Source,
-    max_pending_per_recipient: Source,
-    rate_per_minute: Source,
-    human_inbound_per_minute: Source,
-    human_outbound_per_minute: Source,
-    bot_inbound_per_minute: Source,
-    bot_inbound_per_hour: Source,
-    max_stored_messages: Source,
-    retention: Source,
-    lease: Source,
-    code_ttl: Source,
+fn read_daemon_file(path: &Path) -> anyhow::Result<FileConfig> {
+    read_config(path)?
+        .map(|text| parse_file(path, &text))
+        .transpose()
+        .map(|file| file.unwrap_or_default())
 }
 
-impl KeySources {
-    fn as_array(self) -> [Source; 13] {
+fn resolve_counter(
+    path: &Path,
+    key: &'static str,
+    default: u32,
+    value: Option<u32>,
+) -> anyhow::Result<(u32, Source)> {
+    let value = parse_counter(path, key, value)?;
+    Ok(resolve(default, value, None))
+}
+
+fn resolve_seconds(
+    path: &Path,
+    key: &'static str,
+    default: u64,
+    text: Option<&str>,
+) -> anyhow::Result<(u64, Source)> {
+    let value = parse_limited_duration(path, key, text, DurationRule::WholeSeconds)?
+        .map(|value| value.as_secs());
+    Ok(resolve(default, value, None))
+}
+
+fn resolve_limits(path: &Path, file: FileLimits) -> anyhow::Result<(Limits, [Source; 10])> {
+    let defaults = Limits::default();
+    let (max_pending_per_recipient, pending_source) = resolve_counter(
+        path,
+        "limits.max_pending_per_recipient",
+        defaults.max_pending_per_recipient,
+        file.max_pending_per_recipient,
+    )?;
+    let (rate_per_minute, rate_source) = resolve_counter(
+        path,
+        "limits.rate_per_minute",
+        defaults.rate_per_minute,
+        file.rate_per_minute,
+    )?;
+    let (human_inbound_per_minute, inbound_source) = resolve_counter(
+        path,
+        "limits.human_inbound_per_minute",
+        defaults.human_inbound_per_minute,
+        file.human_inbound_per_minute,
+    )?;
+    let (human_outbound_per_minute, outbound_source) = resolve_counter(
+        path,
+        "limits.human_outbound_per_minute",
+        defaults.human_outbound_per_minute,
+        file.human_outbound_per_minute,
+    )?;
+    let (bot_inbound_per_minute, bot_inbound_minute_source) = resolve_counter(
+        path,
+        "limits.bot_inbound_per_minute",
+        defaults.bot_inbound_per_minute,
+        file.bot_inbound_per_minute,
+    )?;
+    let (bot_inbound_per_hour, bot_inbound_hour_source) = resolve_counter(
+        path,
+        "limits.bot_inbound_per_hour",
+        defaults.bot_inbound_per_hour,
+        file.bot_inbound_per_hour,
+    )?;
+    let (max_stored_messages, stored_source) = resolve_counter(
+        path,
+        "limits.max_stored_messages",
+        defaults.max_stored_messages,
+        file.max_stored_messages,
+    )?;
+    let (retention_secs, retention_source) = resolve_seconds(
+        path,
+        "limits.retention",
+        defaults.retention_secs,
+        file.retention.as_deref(),
+    )?;
+    let (lease_secs, lease_source) = resolve_seconds(
+        path,
+        "limits.lease",
+        defaults.lease_secs,
+        file.lease.as_deref(),
+    )?;
+    let (code_secs, code_source) = resolve_seconds(
+        path,
+        "limits.code_ttl",
+        defaults.code_secs,
+        file.code_ttl.as_deref(),
+    )?;
+    Ok((
+        Limits {
+            max_pending_per_recipient,
+            rate_per_minute,
+            human_inbound_per_minute,
+            human_outbound_per_minute,
+            bot_inbound_per_minute,
+            bot_inbound_per_hour,
+            max_stored_messages,
+            retention_secs,
+            lease_secs,
+            code_secs,
+            // owner_away is resolved by load_daemon after all file limits.
+            away_secs: defaults.away_secs,
+        },
         [
-            self.listen,
-            self.host_name,
-            self.owner_away,
-            self.max_pending_per_recipient,
-            self.rate_per_minute,
-            self.human_inbound_per_minute,
-            self.human_outbound_per_minute,
-            self.bot_inbound_per_minute,
-            self.bot_inbound_per_hour,
-            self.max_stored_messages,
-            self.retention,
-            self.lease,
-            self.code_ttl,
-        ]
-    }
+            pending_source,
+            rate_source,
+            inbound_source,
+            outbound_source,
+            bot_inbound_minute_source,
+            bot_inbound_hour_source,
+            stored_source,
+            retention_source,
+            lease_source,
+            code_source,
+        ],
+    ))
 }
 
 pub fn load_daemon(layout: &Layout, overrides: &Overrides) -> anyhow::Result<LoadedDaemon> {
     let path = layout.daemon_config();
-    let file = read_config(&path)?;
-    let parsed = file
-        .as_deref()
-        .map(|text| parse_file(&path, text))
-        .transpose()?
-        .unwrap_or_default();
     let FileConfig {
         listen: file_listen,
         host_name: file_host_name,
         owner_away: file_owner_away,
         limits: file_limits,
-    } = parsed;
-    let file_limits = file_limits.unwrap_or_default();
-
+    } = read_daemon_file(&path)?;
     let file_listen = parse_listen(&path, file_listen)?;
     let file_host_name = validate_host(&path, file_host_name)?;
-    let file_owner_away = file_owner_away
-        .map(|value| {
-            parse_limited_duration(
-                &path,
-                "owner_away",
-                &value,
-                DurationRule::WholeSecondsOrZero,
-            )
-        })
-        .transpose()?
-        .map(|value| value.as_secs());
+    let file_owner_away = parse_limited_duration(
+        &path,
+        "owner_away",
+        file_owner_away.as_deref(),
+        DurationRule::WholeSecondsOrZero,
+    )?
+    .map(|value| value.as_secs());
     let override_host_name = validate_host(&path, overrides.host_name.clone())?;
-    let file_max_pending = file_limits
-        .max_pending_per_recipient
-        .map(|value| parse_counter(&path, "limits.max_pending_per_recipient", value))
-        .transpose()?;
-    let file_rate = file_limits
-        .rate_per_minute
-        .map(|value| parse_counter(&path, "limits.rate_per_minute", value))
-        .transpose()?;
-    let file_human_inbound = file_limits
-        .human_inbound_per_minute
-        .map(|value| parse_counter(&path, "limits.human_inbound_per_minute", value))
-        .transpose()?;
-    let file_human_outbound = file_limits
-        .human_outbound_per_minute
-        .map(|value| parse_counter(&path, "limits.human_outbound_per_minute", value))
-        .transpose()?;
-    let file_bot_inbound_minute = file_limits
-        .bot_inbound_per_minute
-        .map(|value| parse_counter(&path, "limits.bot_inbound_per_minute", value))
-        .transpose()?;
-    let file_bot_inbound_hour = file_limits
-        .bot_inbound_per_hour
-        .map(|value| parse_counter(&path, "limits.bot_inbound_per_hour", value))
-        .transpose()?;
-    let file_max_stored = file_limits
-        .max_stored_messages
-        .map(|value| parse_counter(&path, "limits.max_stored_messages", value))
-        .transpose()?;
-    let file_retention = file_limits
-        .retention
-        .as_deref()
-        .map(|value| {
-            parse_limited_duration(&path, "limits.retention", value, DurationRule::WholeSeconds)
-        })
-        .transpose()?
-        .map(|value| value.as_secs());
-    let file_lease = file_limits
-        .lease
-        .as_deref()
-        .map(|value| {
-            parse_limited_duration(&path, "limits.lease", value, DurationRule::WholeSeconds)
-        })
-        .transpose()?
-        .map(|value| value.as_secs());
-    let file_code_ttl = file_limits
-        .code_ttl
-        .as_deref()
-        .map(|value| {
-            parse_limited_duration(&path, "limits.code_ttl", value, DurationRule::WholeSeconds)
-        })
-        .transpose()?
-        .map(|value| value.as_secs());
+    let (limits, limit_sources) = resolve_limits(&path, file_limits.unwrap_or_default())?;
     let defaults = Limits::default();
     let (listen, listen_source) = resolve(
         default_listen(),
@@ -541,59 +568,17 @@ pub fn load_daemon(layout: &Layout, overrides: &Overrides) -> anyhow::Result<Loa
             })
             .transpose()?,
     );
-    let (max_pending_per_recipient, pending_source) =
-        resolve(defaults.max_pending_per_recipient, file_max_pending, None);
-    let (rate_per_minute, rate_source) = resolve(defaults.rate_per_minute, file_rate, None);
-    let (human_inbound_per_minute, inbound_source) =
-        resolve(defaults.human_inbound_per_minute, file_human_inbound, None);
-    let (human_outbound_per_minute, outbound_source) = resolve(
-        defaults.human_outbound_per_minute,
-        file_human_outbound,
-        None,
-    );
-    let (bot_inbound_per_minute, bot_inbound_minute_source) = resolve(
-        defaults.bot_inbound_per_minute,
-        file_bot_inbound_minute,
-        None,
-    );
-    let (bot_inbound_per_hour, bot_inbound_hour_source) =
-        resolve(defaults.bot_inbound_per_hour, file_bot_inbound_hour, None);
-    let (max_stored_messages, stored_source) =
-        resolve(defaults.max_stored_messages, file_max_stored, None);
-    let (retention_secs, retention_source) = resolve(defaults.retention_secs, file_retention, None);
-    let (lease_secs, lease_source) = resolve(defaults.lease_secs, file_lease, None);
-    let (code_secs, code_source) = resolve(defaults.code_secs, file_code_ttl, None);
     let limits = Limits {
-        max_pending_per_recipient,
-        rate_per_minute,
-        human_inbound_per_minute,
-        human_outbound_per_minute,
-        bot_inbound_per_minute,
-        bot_inbound_per_hour,
-        max_stored_messages,
-        retention_secs,
-        lease_secs,
-        code_secs,
         away_secs,
-    };
-    let key_sources = KeySources {
-        listen: listen_source,
-        host_name: host_source,
-        owner_away: away_source,
-        max_pending_per_recipient: pending_source,
-        rate_per_minute: rate_source,
-        human_inbound_per_minute: inbound_source,
-        human_outbound_per_minute: outbound_source,
-        bot_inbound_per_minute: bot_inbound_minute_source,
-        bot_inbound_per_hour: bot_inbound_hour_source,
-        max_stored_messages: stored_source,
-        retention: retention_source,
-        lease: lease_source,
-        code_ttl: code_source,
+        ..limits
     };
     let sources = KEYS
         .iter()
-        .zip(key_sources.as_array())
+        .zip(
+            [listen_source, host_source, away_source]
+                .into_iter()
+                .chain(limit_sources),
+        )
         .map(|(key, source)| (key.name, source))
         .collect();
     Ok(LoadedDaemon {

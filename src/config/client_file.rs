@@ -88,18 +88,12 @@ pub fn load_client(layout: &Layout, overrides: &ClientOverrides) -> anyhow::Resu
         .map(crate::prefix::parse_prefix)
         .transpose()
         .map_err(|error| file_error(&path, "prefix", error))?;
-    let file_viewer_after = parsed
-        .viewer_after
-        .as_deref()
-        .map(|value| {
-            parse_limited_duration(
-                &path,
-                "viewer_after",
-                value,
-                DurationRule::WholeSecondsOrZero,
-            )
-        })
-        .transpose()?;
+    let file_viewer_after = parse_limited_duration(
+        &path,
+        "viewer_after",
+        parsed.viewer_after.as_deref(),
+        DurationRule::WholeSecondsOrZero,
+    )?;
     let (prefix, prefix_source) = resolve(DEFAULT_CLIENT_PREFIX, file_prefix, overrides.prefix);
     let (viewer_after, viewer_source) = resolve(
         Some(Duration::from_secs(DEFAULT_CLIENT_VIEWER_AFTER_SECS)),
