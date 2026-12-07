@@ -144,6 +144,13 @@ fn looks_only_at_the_last_three_rows() {
 }
 
 #[test]
+fn a_screen_with_fewer_cells_than_its_size_reads_nothing() {
+    let mut screen = screen_with(3, &[(1, "5h 0% left")]);
+    screen.cells.truncate(usize::from(screen.size.cols));
+    assert_eq!(quota::read(&screen, Harness::Codex), None);
+}
+
+#[test]
 fn the_leftmost_token_of_a_window_in_a_row_wins() {
     assert_eq!(
         read(24, &[(24, "5h 10% left 5h 90% left")]),
