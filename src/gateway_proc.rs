@@ -204,6 +204,14 @@ pub fn stop(home: &Path) -> Result<StopOutcome> {
             "the gateway is running but gateway.pid is missing or unreadable; stop it by hand (the process whose command line contains \"gateway run\")"
         )
     })?;
+    verify_gateway_process(home, pid)?;
+    signal_gateway(pid)?;
+    wait_for_exit(home, pid)?;
+    Ok(StopOutcome::Stopped { pid })
+}
+
+/// Verify that the recorded process is this directory's gateway.
+fn verify_gateway_process(home: &Path, pid: u32) -> Result<()> {
     let command_line = match File::open(format!("/proc/{pid}/cmdline")) {
         Ok(file) => {
             let mut bytes = Vec::new();
@@ -242,6 +250,11 @@ pub fn stop(home: &Path) -> Result<StopOutcome> {
         // shortcut: this command-line match guards stale pid files; it is not process authentication.
         bail!("refusing to signal pid {pid}: it is not the gateway for this a2amx directory");
     }
+    Ok(())
+}
+
+/// Signal the gateway process or its non-own process group.
+fn signal_gateway(pid: u32) -> Result<()> {
     let target =
         Pid::from_raw(pid as i32).ok_or_else(|| anyhow::anyhow!("invalid process id {pid}"))?;
     let target_group = rustix::process::getpgid(Some(target))?;
@@ -258,15 +271,18 @@ pub fn stop(home: &Path) -> Result<StopOutcome> {
     {
         return Err(error.into());
     }
+    Ok(())
+}
+
+/// Wait for the gateway lock to become free and remove its pid file.
+fn wait_for_exit(home: &Path, pid: u32) -> Result<()> {
     let deadline = Instant::now() + STOP_WAIT;
-    loop {
-        if matches!(state(home)?, State::NotRunning) {
-            let _ = fs::remove_file(layout_for(home).gateway_pid());
-            return Ok(StopOutcome::Stopped { pid });
-        }
+    while !matches!(state(home)?, State::NotRunning) {
         if Instant::now() >= deadline {
             bail!("the gateway (pid {pid}) did not stop within 5s");
         }
         std::thread::sleep(Duration::from_millis(100));
     }
+    let _ = fs::remove_file(layout_for(home).gateway_pid());
+    Ok(())
 }

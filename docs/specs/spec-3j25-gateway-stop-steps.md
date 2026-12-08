@@ -2,7 +2,7 @@
 
 ## 0. Status
 
-LOCKED (consultant review absorbed, section 8). Location: main checkout `/home/zbalint/workspace/a2amx`, branch `develop`, clean tree at the commit that locks this spec. Context: `a2amx-codescene-refactor-3j25-2026-12-08`. Developer plan file: `target/scratch/3j25/plan.md`.
+ACCEPTED (consultant review absorbed, section 8; review record section 9). Location: main checkout `/home/zbalint/workspace/a2amx`, branch `develop`, clean tree at the commit that locks this spec. Context: `a2amx-codescene-refactor-3j25-2026-12-08`. Developer plan file: `target/scratch/3j25/plan.md`.
 Developer: junior (a move of existing statements into three private functions, no new behaviour; the stop paths are pinned by `tests/gateway_background.rs`).
 
 **Scope (may be edited):** `src/gateway_proc.rs` only: the body of `stop` and three private functions placed right after it.
@@ -58,3 +58,17 @@ Classified, not killed: `ESRCH` from the signal call treated as an error is a ra
 ## 8. Review record (pre-lock)
 
 Consultant (Claude, model not confirmed) findings, all absorbed: F1 the two bubblewrap tests skip silently without `A2AMX_REQUIRE_BWRAP=1` (the architect probed: bubblewrap works in this session and `gateway_background` ran with no skip line; the variable is now required in the acceptance commands); F2 a mutant dropping `--home <home>` survived (a gap on a security path); F3 mutants 8 and 10 survived; F4 the 64 KiB bound survived; F2 to F4 are the pins of section 4, in a new file because `tests/gateway_background.rs` is 873 lines at cs 6.91; F5 section 4 and section 7 contradicted each other and section 0 (fixed); F6 the `ESRCH` claim covered only the signal call; F7 the `target_group != own_group` mutant was unlisted; F8 (nit) the claims row said two callers in `src`. The consultant confirmed the effect order, the error texts and the equivalence of the loop-to-`while` rewrite, and tagged the split `engineering`. F8's smaller-diff form (keep the existing let-chain, then `Ok(())`) is adopted in section 3.
+
+## 9. Review record
+
+Models: architect Claude Sonnet 5.5; consultant Claude (model not confirmed this session; pre-lock review only); developer (junior, omp) openai-codex/gpt-5.6-luna (advisor model not exposed); tester (omp) opencode-go/deepseek-v4.1-flash (advisor model not exposed). BLOCKED/amend cycles: 0.
+
+| Where found | By | Problem | Resolution | Tag |
+| --- | --- | --- | --- | --- |
+| Draft review | consultant | F1: the two bubblewrap tests skip silently without `A2AMX_REQUIRE_BWRAP=1` | variable required in every acceptance command; architect probe: bubblewrap works here | engineering |
+| Draft review | consultant | F2: nothing pinned a gateway of another home (a security-path gap); F3, F4: pid file on timeout and the 64 KiB bound unpinned | four pins in new `tests/gateway_stop.rs`, each shown failing under its mutant | engineering |
+| Draft review | consultant | F5 section 4 versus section 7 contradiction; F6 ESRCH claim imprecise; F7 unlisted mutant; F8 nit | spec text; the smaller-diff let-chain adopted | engineering |
+| Tester pass | tester | F1: the spec called an empty command line "no seam"; an unreaped zombie reaches it deterministically and a mutant accepting it survived (a security-path gap) | pin `stop_refuses_a_zombie_with_an_empty_command_line` added by the architect, shown failing under the mutant; the spec's claim was false | engineering |
+| Tester pass | tester | survivors: ESRCH as error, swallowed `getpgid` error (both a process-exit race), `take()` removed with the size check kept (read size unobservable) | `docs/verification-debt.md` rows, class no seam | none |
+
+Tester pass: 17 distinct mutants; 11 killed, 2 killed only by a hang (deadline never checked, deadline recomputed in the loop: no assertion can fail, run under `timeout`), 4 survivors as above (the empty command line closed by the new pin). The architect reran the new pins' mutants in the checkout (file restored by checksum). Result: cs `gateway_proc.rs` 9.43 to 10.00.

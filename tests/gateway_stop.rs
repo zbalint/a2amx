@@ -96,3 +96,26 @@ fn a_gateway_that_does_not_stop_keeps_its_pid_file() {
     assert!(home.path().join("run/gateway.pid").exists());
     end(child);
 }
+
+#[test]
+fn stop_refuses_a_zombie_with_an_empty_command_line() {
+    let home = tempdir().unwrap();
+    let _lock = gateway_proc::acquire(home.path()).unwrap();
+    let mut child = Command::new("true").spawn().unwrap();
+    // An unreaped child is a zombie: its /proc cmdline is empty but its pid still exists.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+    while !fs::read_to_string(format!("/proc/{}/stat", child.id()))
+        .map(|stat| stat.rsplit_once(") Z").is_some())
+        .unwrap_or(false)
+    {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "child never became a zombie"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    gateway_proc::write_pid(home.path(), child.id()).unwrap();
+    let error = gateway_proc::stop(home.path()).unwrap_err().to_string();
+    assert!(error.contains("refusing to signal"), "stop error: {error}");
+    child.wait().unwrap();
+}
