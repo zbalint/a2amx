@@ -2,7 +2,7 @@
 
 ## 0. Status
 
-LOCKED (consultant review absorbed, section 8). Location: main checkout `/home/zbalint/workspace/a2amx`, branch `develop`, clean tree at the commit that locks this spec. Context: `a2amx-codescene-refactor-3j24-2026-12-07`. Developer plan file: `target/scratch/3j24/plan.md`.
+ACCEPTED (consultant review absorbed, section 8; amendment A1, section 9; review record section 10). Location: main checkout `/home/zbalint/workspace/a2amx`, branch `develop`, clean tree at the commit that locks this spec. Context: `a2amx-codescene-refactor-3j24-2026-12-07`. Developer plan file: `target/scratch/3j24/plan.md`.
 Developer: junior (two small edits in one module; the OMP report parser and the status-line reader are pinned by `tests/quota/`).
 
 **Scope (may be edited):** `src/quota.rs` only: the body of `parse_omp_usage` and `read_windows`, `omp_window_left` placed right after `parse_omp_usage`, and `window_slot` placed right after the `Window` enum.
@@ -64,3 +64,20 @@ Consultant findings: H1 (high) the `5H` and `1h` fixtures of the id pin were mas
 ## 9. Amendment A1 (tester BLOCKED m_11850)
 
 The tester, grounding its mutation pass, refuted the lock-time classification of mutant 11 as unobservable: `Screen.size` and `Screen.cells` are public (`src/emulator.rs:98-103`) and `quota::read` takes any `&Screen`, so a test can cut a real screen's cell buffer and a swallow-and-continue mutant then reads a token from an earlier row where the original returns `None`. The consultant's finding M1b and the architect's adoption of it both said the branch could not be reached; both were wrong about the seam (the emulator never builds such a screen, but the seam does not require the emulator). Resolution: the architect added `a_screen_with_fewer_cells_than_its_size_reads_nothing` to `tests/quota/screen_reading.rs` (three rows, the cells cut to the first row, a token on that row; expects `None`), passing on the developer's code and failing under mutant 11 (`let Some(text) = row_to_text(screen, row) else { continue };`), the file restored by checksum; sections 2 and 5 corrected above. No change to section 3, the scope, or the developer's diff. The tester re-syncs its snapshot (the checkout now also changes `tests/quota/screen_reading.rs`) and runs mutant 11 against the new pin.
+
+## 10. Review record
+
+Models: architect Claude Sonnet 5.5; consultant Claude (model not confirmed this session; pre-lock review only); developer (junior, omp) openai-codex/gpt-5.6-luna (advisor model not exposed); tester (omp) opencode-go/deepseek-v4.1-flash (advisor model not surfaced). BLOCKED/amend cycles: 1 (tester, mutant 11).
+
+| Where found | By | Problem | Resolution | Tag |
+| --- | --- | --- | --- | --- |
+| Draft | architect | the old `omp_usage_parsing.rs` already had two Code Duplication warns, so new pins would raise them | the new pins went into their own file `omp_usage_limits.rs` with one helper | engineering |
+| Draft review | consultant | H1: the `5H` and `1h` fixtures were masked by the lowest-percent merge, so a case-insensitive id survived and the claim "each pin fails under its mutant" was false | ignored limits carry a lower percent; the mutant shown failing | engineering |
+| Draft review | consultant | M1a: the four-row mutant survived (outside token on row 19); M1c: no pin for the leftmost token within a row; M2, m1, m2, m3 text | pin moved to row 21, new pin, spec text | engineering |
+| Draft review | consultant, adopted by architect | M1b: mutant 11 classified unobservable because the emulator always builds `rows * cols` cells; false, `Screen.cells` is public | tester pass, below; review-miss logged | engineering |
+| Tester pass | tester | BLOCKED m_11850: mutant 11 is observable by truncating a real screen's cells | amendment A1: pin `a_screen_with_fewer_cells_than_its_size_reads_nothing`, shown failing under mutant 11 | engineering |
+| Tester pass | tester | F1: `read` for `Harness::Agy` returning `None` had no test (mutant 16 survived); F3: the one-to-three digit bound of a token had no test (mutant 18 survived); both are in code this diff does not change | pins `an_agy_status_line_is_not_read_from_the_screen` and `a_percent_has_up_to_three_digits` added by the architect, each shown failing under its mutant | engineering |
+| Tester pass | tester | F2: an empty provider name is accepted as a key and nothing pins it | `docs/verification-debt.md` row (gap: the intended behaviour is undecided) | none |
+| Tester pass | tester | its first mutant runner ran from the checkout, so all 17 mutants showed as survivors | the run discarded, rerun from the snapshot with the cwd and sha in every log; no effect on the result | none |
+
+Tester pass: 15 spec mutants plus three guard mutants; 14 killed, 15 equivalent (confirmed by an 87-case old-versus-new probe: identical), 16 and 18 closed by the pins above, 17 in the ledger. The architect reran mutants 1, 7b and 12 and the new pins' mutants in the checkout (file restored by checksum each time). Result: cs `quota.rs` 8.54 to 10.00.

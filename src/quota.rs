@@ -188,6 +188,14 @@ enum Window {
     Weekly,
 }
 
+/// Returns the quota field associated with a window.
+fn window_slot(info: &mut QuotaInfo, window: Window) -> &mut Option<u8> {
+    match window {
+        Window::FiveHour => &mut info.five_hour_left,
+        Window::Weekly => &mut info.weekly_left,
+    }
+}
+
 const LABELS: [(&str, Window); 3] = [
     ("5h", Window::FiveHour),
     ("weekly", Window::Weekly),
@@ -218,27 +226,25 @@ pub fn parse_omp_usage(json: &str) -> Option<BTreeMap<String, QuotaInfo>> {
         let info = by_provider
             .entry(provider)
             .or_insert_with(QuotaInfo::default);
-        for limit in report.limits {
-            let (Some(window), Some(amount)) = (limit.window, limit.amount) else {
-                continue;
-            };
-            let (Some(window_id), Some(fraction)) = (window.id, amount.remaining_fraction) else {
-                continue;
-            };
-            let slot = match window_id.as_str() {
-                "5h" => &mut info.five_hour_left,
-                "7d" => &mut info.weekly_left,
-                _ => continue,
-            };
-            let percent = (fraction * 100.0).round().clamp(0.0, 100.0) as u8;
-            match slot {
-                Some(current) => *current = (*current).min(percent),
-                None => *slot = Some(percent),
-            }
+        for (window, percent) in report.limits.into_iter().filter_map(omp_window_left) {
+            let slot = window_slot(info, window);
+            *slot = Some(slot.map_or(percent, |current| current.min(percent)));
         }
     }
     by_provider.retain(|_, info| info.five_hour_left.is_some() || info.weekly_left.is_some());
     (!by_provider.is_empty()).then_some(by_provider)
+}
+
+/// Extracts a supported window and percent from one OMP limit.
+fn omp_window_left(limit: OmpLimit) -> Option<(Window, u8)> {
+    let window = match limit.window?.id?.as_str() {
+        "5h" => Window::FiveHour,
+        "7d" => Window::Weekly,
+        _ => return None,
+    };
+    let fraction = limit.amount?.remaining_fraction?;
+    let percent = (fraction * 100.0).round().clamp(0.0, 100.0) as u8;
+    Some((window, percent))
 }
 
 /// Formats quota information as the compact list/status cell.
@@ -270,14 +276,8 @@ fn read_windows(screen: &Screen) -> Option<QuotaInfo> {
     let mut info = QuotaInfo::default();
     for row in (rows.saturating_sub(SCANNED_ROWS)..rows).rev() {
         let text = row_to_text(screen, row)?;
-        for start in 0..text.len() {
-            if let Some((window, percent)) = token_at(&text, start) {
-                let slot = match window {
-                    Window::FiveHour => &mut info.five_hour_left,
-                    Window::Weekly => &mut info.weekly_left,
-                };
-                slot.get_or_insert(percent);
-            }
+        for (window, percent) in (0..text.len()).filter_map(|start| token_at(&text, start)) {
+            window_slot(&mut info, window).get_or_insert(percent);
         }
     }
     (info != QuotaInfo::default()).then_some(info)

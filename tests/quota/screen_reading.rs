@@ -144,6 +144,20 @@ fn looks_only_at_the_last_three_rows() {
 }
 
 #[test]
+fn an_agy_status_line_is_not_read_from_the_screen() {
+    assert_eq!(
+        read_with(Harness::Agy, 24, &[(24, "5h 7% left 7d 63% left")]),
+        None
+    );
+}
+
+#[test]
+fn a_percent_has_up_to_three_digits() {
+    assert_eq!(read(24, &[(24, "5h 000% left")]), info(Some(0), None));
+    assert_eq!(read(24, &[(24, "5h 0100% left")]), None);
+}
+
+#[test]
 fn a_screen_with_fewer_cells_than_its_size_reads_nothing() {
     let mut screen = screen_with(3, &[(1, "5h 0% left")]);
     screen.cells.truncate(usize::from(screen.size.cols));
