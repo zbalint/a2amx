@@ -33,7 +33,7 @@ One new private function in `src/layout.rs`, placed after the `impl Layout` bloc
 fn ensure_directory(directory: &Path) -> anyhow::Result<()>
 ```
 
-Its body is the current `match fs::metadata(directory)` with the three arms moved unchanged (one function; no second helper. If `cs check` still flags `ensure_directory` after the move, the developer reports it and the architect decides; the developer does not split further). `ensure` becomes: build the same `dirs` array in the same order, then `for directory in dirs { ensure_directory(&directory)?; }` and `Ok(())`. Same order of directories, same messages, same modes, same early return on the first error. No change to a `pub` item, no new `pub` item, no new dependency or import beyond what the moved code already uses. The final `layout.rs` score and findings: acceptance step 3.
+Its body is the current `match fs::metadata(directory)` with the three arms moved unchanged, except that `let mut current = directory.as_path();` becomes `let mut current = directory;` (the parameter is already a `&Path`; this is the only text change, amendment A1) (one function; no second helper. If `cs check` still flags `ensure_directory` after the move, the developer reports it and the architect decides; the developer does not split further). `ensure` becomes: build the same `dirs` array in the same order, then `for directory in dirs { ensure_directory(&directory)?; }` and `Ok(())`. Same order of directories, same messages, same modes, same early return on the first error. No change to a `pub` item, no new `pub` item, no new dependency or import beyond what the moved code already uses. The final `layout.rs` score and findings: acceptance step 3.
 
 Order of side effects (unchanged): directories are processed in array order; the first failure stops and leaves the earlier directories created. Inside one directory a failure can leave a partial chain, and if `create_dir` succeeds but `set_permissions` fails the directory stays at the umask mode and a later `ensure` sees it as existing and never fixes it; two processes racing on the same missing directory can see `AlreadyExists`. All pre-existing, unchanged, out of scope.
 
@@ -59,3 +59,7 @@ A pin for the `has no parent` failure and the user-visible bug itself (a relativ
 ## 8. Pre-lock review record
 
 Consultant review (one round) found: the `has no parent` claim was false (reachable, pre-existing user-visible bug, out of scope); the caller list was incomplete; the `not a directory` pin is weak; the mutant "remove the arm" does not compile; the `rev()` mutant has no killing test; the partial-state and race behaviour was unstated; and the optional second helper was a cs-driven choice, so the spec now fixes one function. `ensure_directory` is an engineering cut (a named domain step). All absorbed above.
+
+## 9. Amendments
+
+A1 (developer BLOCKED, architect adjudicated): section 3 required the arms unchanged while the new signature takes `&Path`, so the old `directory.as_path()` (called on a `PathBuf`) does not compile for a `&Path` on this toolchain. The one-token change `let mut current = directory;` is the intended text. Section 5's differential expects exactly this one difference.
