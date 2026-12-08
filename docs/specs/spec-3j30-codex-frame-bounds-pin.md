@@ -2,14 +2,14 @@
 
 ## 0. Status
 
-DRAFT. Location: main checkout `/home/zbalint/workspace/a2amx`, branch `develop`. Context: `a2amx-codescene-refactor-3j30-2026-12-08`. Developer plan file: `target/scratch/3j30/plan.md`. Developer: senior (a test fixture extension plus two tests on a trust boundary). Owner decision (2026-12-08, direct): add a pin for the gap recorded in `docs/verification-debt.md` for `receive` in `src/codex/rpc.rs`.
+LOCKED (consultant review absorbed, section 8). Location: main checkout `/home/zbalint/workspace/a2amx`, branch `develop`. Context: `a2amx-codescene-refactor-3j30-2026-12-08`. Developer plan file: `target/scratch/3j30/plan.md`. Developer: senior (a test fixture extension plus two tests on a trust boundary). Owner decision (2026-12-08, direct): add a pin for the gap recorded in `docs/verification-debt.md` for `receive` in `src/codex/rpc.rs`.
 
-**Scope (may be edited):** `tests/common/fake_codex.rs`, `tests/codex/delivery.rs`, `docs/verification-debt.md` (remove the closed row, architect at acceptance).
+**Scope (may be edited):** `tests/common/fake_codex.rs`, `tests/codex/delivery.rs`, `docs/verification-debt.md` (the closed row, architect at acceptance).
 **Does not touch:** `src/`, any other test, `Cargo.toml`.
 
 ## 1. Why
 
-`receive` in `src/codex/rpc.rs` bounds what an app-server (a process the confined harness can influence) may make the daemon buffer: a single frame longer than `MAX_FRAME` (16 MiB) bails `oversized WebSocket frame`, and a fragmented message whose parts sum above `MAX_FRAME` bails `oversized WebSocket message`. Both are trust-boundary size bounds (Coding Standards rule 26) and no test fails when either is removed (tester mutant M2 of spec 3j28, ledger row). The fix is a pin, not a code change.
+`receive` in `src/codex/rpc.rs` bounds what an app-server (a process the confined harness can influence) may make the daemon buffer: a single frame longer than `MAX_FRAME` (16 MiB) bails `oversized WebSocket frame`, and a fragmented message whose parts sum above `MAX_FRAME` bails `oversized WebSocket message`. Both are trust-boundary size bounds (Coding Standards rule 26) and no test fails when either is removed; a single oversized text frame trips both bounds, so a pin must isolate the frame bound with a non-data frame (tester mutant M2 of spec 3j28, ledger row). The fix is a pin, not a code change.
 
 ## 2. Claims about existing code
 
@@ -17,31 +17,33 @@ DRAFT. Location: main checkout `/home/zbalint/workspace/a2amx`, branch `develop`
 | --- | --- | --- |
 | `receive` reads the frame header, bails if `length > MAX_FRAME` before `fill(offset + length)`, and in the text/continuation arm bails if the accumulated `message.len() > MAX_FRAME`; a reply that is valid JSON padded with trailing spaces parses. | `src/codex/rpc.rs:241-285` | read |
 | Without the bounds a padded reply would be read to the end and accepted, so the bound is observable as a difference in outcome: with it the call fails and the message is held with reason `app_server_down`; without it the call succeeds and the message is delivered. | `src/codex.rs` poller (`app_server_down` is set when a call fails), `tests/codex/delivery.rs:134-160` | read |
+| The link starts with reason `app_server_down` and a failed poll reconnects, counted by `FakeCodex::connections`. | `src/codex.rs:80, 316-319`, `tests/codex/delivery.rs:187-199` | read |
 | `FakeCodex::serve` answers each request with a `thread/status/changed` notification then the response via `write_message` (one unfragmented frame). | `tests/common/fake_codex.rs:128-158, 250-264` | read |
 
 The architect re-checks every row at lock time.
 
 ## 3. Target shape
 
-`tests/common/fake_codex.rs`: one new public method `FakeCodex::oversize_replies(&self, shape: Oversize)` and a `pub enum Oversize { Frame, Fragments }`, stored in `State` and applied in `serve` to the response of `thread/loaded/list` only (every other method answers normally; the notification before the response is unchanged):
+Why the oracle is not "hold reason `app_server_down`": the link starts with that reason before any poll (`src/codex.rs:80`), so waiting for it proves nothing. Each failed poll drops the connection and reconnects (`src/codex.rs:316-319`), and the fake counts connections (`FakeCodex::connections`); a healthy link keeps one (`idle_polls_keep_one_app_server_connection`). The discriminator is `common::eventually(|| connections() >= 3)` (about 1.5 s at the 500 ms poll), then the hold reason is `app_server_down` and `turn_starts()` is empty. Under a mutant the count stays at 1, `eventually` panics and the test fails. A single oversized text frame is also caught by the message-sum bound (`rpc.rs:270-274`), so the frame bound is isolated with a binary frame (opcode 0x2, ignored by `_ => {}` at `rpc.rs:282`); a ping is not used (the daemon would echo a 16 MiB pong and the fake could not parse it).
 
-- `Frame`: the response JSON padded with trailing spaces so its single text frame is `16 MiB + 1` byte long (64-bit length form).
-- `Fragments`: the same response padded to `18 MiB` and sent as a first text frame (fin clear) of `9 MiB` followed by a continuation frame (opcode 0, fin set) of the rest, so each frame is within `MAX_FRAME` and only the sum exceeds it.
+`tests/common/fake_codex.rs`:
+- `write_message(&Value)` becomes a call to one raw writer `write_frame(stream, first_byte: u8, payload: &[u8])` (the length-form branches move into it unchanged); no second near-copy.
+- `pub enum Oversize { Frame, Fragments, JustUnder }` and `FakeCodex::oversize_replies(&self, shape: Oversize)`, stored in `State` and applied in `serve` to the answer of `thread/loaded/list` only (other methods and the preceding notification unchanged):
+  - `Frame`: first a binary frame (`0x82`) whose payload is `MAX_FRAME + 1` (16 MiB + 1) bytes, written whole, then the normal response.
+  - `Fragments`: the response JSON followed by trailing spaces to a total of 16 MiB + 1 byte, sent as a text frame (`0x01`, fin clear) of 16 MiB - 1 bytes then a continuation (`0x80`) of the rest, so each frame is within the bound and only the sum exceeds it. The padding is appended to the serialized bytes, not inside the JSON value.
+  - `JustUnder`: the response JSON padded with trailing spaces to exactly 16 MiB, one text frame (`0x81`).
 
-The write helper gains the frame-header form it needs (a first-byte argument) rather than a second near-copy; `write_message` keeps its signature for the existing callers.
+`tests/codex/delivery.rs`: three named tests beside the dead-app-server tests, each with an idle `thread-1` and `auto_enter(true)`:
+- `an_oversized_frame_makes_the_message_wait` (`Frame`) and `a_fragmented_reply_over_the_bound_makes_the_message_wait` (`Fragments`): send one message, `eventually(connections() >= 3)`, assert hold reason `app_server_down` and `turn_starts().len() == 0`.
+- `a_reply_exactly_at_the_bound_is_accepted` (`JustUnder`): the message reaches state `submitted` and `connections() == 1` (the positive control: it pins `>` against `>=` at `rpc.rs:263`/`272` and a bound lowered below 16 MiB).
 
-`tests/codex/delivery.rs`: two named tests, beside the dead-app-server tests, each with an idle `thread-1` and `auto_enter(true)` so an unbounded reader would deliver:
+No `src/` change, no new dependency, no `pub` outside the test fixture. Cost: the daemon reads the full padded reply on every poll for the two failing shapes (about 16 MiB for a few seconds); no flakiness source beyond debug-build read time, far inside the 10 s `CALL_TIMEOUT`.
 
-- `an_oversized_frame_makes_the_message_wait` (`Frame`),
-- `a_fragmented_reply_over_the_bound_makes_the_message_wait` (`Fragments`).
-
-Each sends one message, waits for hold reason `app_server_down` (`case.wait_reason`), and asserts `case.fake.turn_starts().len() == 0`. No `src/` change, no new dependency, no new `pub` outside the test fixture.
-
-Order of side effects: the fake serves the padded reply to every `thread/loaded/list`, so the daemon never receives a valid thread list and the message stays pending; nothing persists beyond the test's temp daemon.
+Order of side effects: the fake serves the padded reply to every `thread/loaded/list`, so the daemon never receives a valid thread list in the failing shapes and the message stays pending; nothing persists beyond the test's temp daemon.
 
 ## 4. Mutation plan (tester)
 
-Scratch snapshot under `target/scratch/3j30-tester/`, bounded runs per AGENTS.md; `src/codex/rpc.rs` is mutated in the snapshot only (it does not re-exec the binary: isolated). Mutants: (a) delete the `length > MAX_FRAME` bail (the `Frame` test must fail); (b) delete the `message.len() > MAX_FRAME` bail (the `Fragments` test must fail); (c) raise `MAX_FRAME` to `32 MiB` (both fail); (d) lower it to `1 MiB` (ordinary replies still fit; expected to survive: equivalent for these pins, report it and whether an existing test would catch a too-small bound). Each test must pass on the unmutated tree. Also run each new test three times for flakiness. Name each survivor and classify it.
+Scratch snapshot under `target/scratch/3j30-tester/`, bounded runs per AGENTS.md; `src/codex/rpc.rs` is mutated in the snapshot only (isolated). Mutants: (a) delete the `length > MAX_FRAME` bail (`Frame` must fail; the daemon reads 16 MiB, ignores it and delivers); (b) delete the `message.len() > MAX_FRAME` bail (`Fragments` must fail); (c) `MAX_FRAME` to 32 MiB (both fail); (d) `MAX_FRAME` to 1 MiB (`JustUnder` must fail); (e) `>` to `>=` at `rpc.rs:263` and at `:272` (`JustUnder` must fail for the second; for the first a 16 MiB single frame is not sent by any shape, so report it as a survivor and classify it: a gap unless the architect adds a shape). Each new test passes on the unmutated tree and three repeated runs each. Name each survivor and classify it (equivalent, unobservable, no seam, gap).
 
 ## 5. Order of work and acceptance
 
@@ -51,4 +53,8 @@ Scratch snapshot under `target/scratch/3j30-tester/`, bounded runs per AGENTS.md
 
 ## 6. Out of scope
 
-A bound on the number of fragments or on time between fragments, `CALL_TIMEOUT`, any `src/` change, other frame opcodes (ping, close), the Discord and Slack websocket bounds.
+A bound on the number of fragments or on time between fragments, `CALL_TIMEOUT`, any `src/` change, other frame opcodes (ping, close; the binary opcode is only the probe of section 3), the Discord and Slack websocket bounds.
+
+## 8. Pre-lock review record
+
+Consultant (Claude, pre-lock): 6 findings, all absorbed: (1) the oracle `app_server_down` is the initial link state, so the tests would pass under every mutant: connection count discriminator; (2) a single oversized text frame trips both bounds: binary frame probe; (3) `Fragments` shape and cost: first frame 16 MiB - 1; (4) `write_message(&Value)` cannot pad outside the JSON: one raw `write_frame`; (5) mutant (d) is a gap, not equivalent: `JustUnder` positive control and the `>=` mutants; (6) the ledger row text. The architect re-checks the claims table rows against the code at lock time.
