@@ -68,7 +68,7 @@ Models: architect Claude Sonnet 5.5; consultant Claude (model not confirmed this
 | Draft review | consultant | The grouping scan skipped `pub(crate) deduplicated_values`, which `commands/launch.rs` calls; the spec had no home for it | it stays in the core, scan claim corrected to five cross-group uses | engineering |
 | Draft review | consultant | `validate_sessions` import placement was either/or; it must stay in the core and be imported again by `file.rs` | spec text | engineering |
 | Draft review | consultant | "the test target spawns no daemon" was false; `tests/team/*` start daemons | bounded-run rules applied, test filters named | engineering |
-| Draft review | consultant | `tests/team/tests.rs` claim wrong, other test targets use `team::parse`, `deny_unknown_fields` mutant misnamed | spec text | engineering |
+| Draft review | consultant | `src/team/tests.rs` claim wrong, other test targets use `team::parse`, `deny_unknown_fields` mutant misnamed | spec text | engineering |
 | Draft review | consultant | `team::confine` would sit beside `crate::confine` and the `confine` field | child named `confine_table.rs` | engineering |
 | Tester pass | tester | F1 the spec said `mod` lines come after `mod validate;`, rustfmt orders them alphabetically; F2 `resolve_team_sessions` signature reflowed by rustfmt after `pub(super)` | accepted, no code change; the spec text over-specified order | engineering |
 
