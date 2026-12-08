@@ -1,11 +1,11 @@
-# Spec 3j31: a relative `--home` whose first component is missing works
+# Spec 3j31: `Layout::ensure` creates a relative root whose first component is missing
 
 ## 0. Status
 
-DRAFT. Location: main checkout `/home/zbalint/workspace/a2amx`, branch `develop`. Context: `a2amx-codescene-refactor-3j31-2026-12-08`. Developer plan file: `target/scratch/3j31/plan.md`. Developer: junior (one function, one test). Owner decision (2026-12-08, direct): spec a fix for this bug. A fix, not a refactor: user-visible, so the architect adds a `CHANGELOG.md` line under Unreleased when committing.
+LOCKED (consultant review absorbed, section 8). Location: main checkout `/home/zbalint/workspace/a2amx`, branch `develop`. Context: `a2amx-codescene-refactor-3j31-2026-12-08`. Developer plan file: `target/scratch/3j31/plan.md`. Developer: junior (one function, one test). Owner decision (2026-12-08, direct): spec a fix for this bug. A fix, not a refactor: user-visible, so the architect adds a `CHANGELOG.md` line under Unreleased when committing.
 
 **Scope (may be edited):** `src/layout.rs` (`create_with_ancestors` only) and `tests/daemon_cli/state_layout.rs` (one new test).
-**Does not touch:** any other `src/` file, `Layout::resolve` or `Layout::new`, any error text other than the bug's, `docs/`, `CHANGELOG.md`.
+**Does not touch:** any other `src/` file, `Layout::resolve` or `Layout::new`, any error text other than the bug's, `docs/`, `CHANGELOG.md` (the architect edits the ledger and changelog at acceptance).
 
 ## 1. Why
 
@@ -26,15 +26,15 @@ The architect re-checks the read rows at lock time.
 
 In `create_with_ancestors`, the walk starts from `std::path::absolute(directory)?` instead of `directory` (an owned `PathBuf` bound once; the rest of the function is unchanged, `current` borrows it). Why here and not in `Layout::resolve`: the defect is that the walk cannot cross a relative path's top; making every root absolute would change what the daemon, the confinement plan and the address files record. `std::path::absolute` returns an `io::Result`, propagated by `?` (it fails only if the current directory is unavailable). The `has no parent` bail stays as a guard; after the change it is unreachable for any path the function accepts (an absolute path reaches `/`, which exists).
 
-Order of side effects (unchanged): validate the metadata, collect the missing chain, create top-down, owner-only; a rejected request creates nothing. The directories are created under the current directory for a relative root, as the user wrote it.
+Order of side effects (unchanged): validate the metadata, collect the missing chain, create top-down, owner-only; a request rejected before creation creates nothing (a `..` after a missing component still fails with `EEXIST` and leaves the earlier part created: pre-existing, also for absolute roots, out of scope). The directories are created under the current directory for a relative root, as the user wrote it.
 
 ## 4. Pin
 
-One test in `tests/daemon_cli/state_layout.rs`, named `a_relative_home_with_a_missing_first_component_is_created`: run the binary (`super::BIN`) with `current_dir` a temp directory and arguments `--home newroot` plus `gateway token`, stdin null, `HOME` set to a temp directory, `A2AMX_HOME` removed (as `start_foreground` does). Assert: stderr does not contain `has no parent`; `<temp>/newroot/config` exists and has mode 0700 (the chain was created owner-only). It must fail on the unfixed tree (show it failing first) and pass after.
+One test in `tests/daemon_cli/state_layout.rs`, named `a_relative_home_with_a_missing_first_component_is_created`: run the binary (`super::BIN`) with `current_dir` a temp directory and arguments `--home newroot` plus `gateway token`, stdin null (the command then fails with `gateway token is empty` after `ensure` and `load_gateway`), `HOME` set to a temp directory, `A2AMX_HOME` removed (as `start_foreground` does). Assert: the exit code is 1, stderr contains `gateway token is empty` and not `has no parent` (so `ensure` finished and the failure is the intended one); `<temp>/newroot` and `<temp>/newroot/config` exist with mode 0700 (the chain was created owner-only; the test umask is the default 022). The pin goes through the binary because an in-process relative-root test needs `set_current_dir`, which is process-global and races parallel tests. It must fail on the unfixed tree (show it failing first) and pass after.
 
 ## 5. Mutation plan (tester)
 
-Scratch snapshot under `target/scratch/3j31-tester/`, bounded runs per AGENTS.md; `src/layout.rs` does not re-exec the binary (isolated). Mutants: (a) revert to walking `directory` (the pin must fail); (b) `absolute(...)` on the wrong operand (e.g. only inside the `parent()` step); (c) drop the `set_permissions` (the mode assertion must fail); (d) replace the `has no parent` bail with `break` (expected survivor: unreachable after the fix, classify as unobservable and close the 3j29 ledger row for the bail as such). Name each survivor and classify it.
+Scratch snapshot under `target/scratch/3j31-tester/`, bounded runs per AGENTS.md; `src/layout.rs` does not re-exec the binary (isolated). Mutants: (a) revert to walking `directory` (the pin must fail); (b) `std::path::absolute` replaced by `canonicalize` (fails `NotFound` on the missing root: killed); `absolute` applied only inside the `parent()` step is equivalent (mixing relative and absolute entries creates the same directories) and is not run; (c) drop the `set_permissions` (the mode assertion must fail); (d) replace the `has no parent` bail with `break` (expected survivor: unreachable after the fix, so equivalent; the architect deletes the 3j29 ledger row for the bail in the accept commit, on that ground). Name each survivor and classify it.
 
 ## 6. Order of work and acceptance
 
@@ -44,4 +44,10 @@ Scratch snapshot under `target/scratch/3j31-tester/`, bounded runs per AGENTS.md
 
 ## 7. Out of scope
 
+Other uses of a relative root (confinement or bubblewrap binds, `gateway up`'s canonicalize, the daemon's recorded paths) are unverified and not changed; a non-writable current directory fails with `Permission denied` and no path, as for absolute roots.
+
 Making any root absolute at resolution, `~` expansion, symlink or `..` normalization, the `set_permissions` partial-state and `AlreadyExists` races, other commands' handling of a relative root beyond the one pin.
+
+## 8. Pre-lock review record
+
+Consultant (Claude, pre-lock): placement confirmed; F2 strengthen the pin (exit code, `gateway token is empty`, root mode, why through the CLI), F3 mutant (d) is equivalent, not unobservable (AGENTS.md closes only equivalent survivors), F4 scope contradiction on the ledger row (the architect edits it), F5 mutant (b) as worded is equivalent (replaced by `canonicalize`), F1/F6 `..` after a missing component still fails and the title overclaimed (narrowed, reworded). All absorbed. The architect probed the baseline with the installed binary at draft time.
