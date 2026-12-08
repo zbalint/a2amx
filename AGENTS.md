@@ -210,7 +210,7 @@ specs showing it found nothing.
 | `gateway_launch` | The `a2amx gateway up` launch: pre-checks (config, token, link files, `bwrap` preflight), the sandbox argument vector (`sandbox_argv`, pure over a `Layout`) and the confined re-exec of `gateway run` |
 | `harness` | Harness profiles, command wiring, readiness, and peer authorization |
 | `hook` | The Claude Code `UserPromptSubmit` hook adapter |
-| `messaging` | Message envelopes, validation, limits, states, and rendering |
+| `messaging` | Vocabulary (origins, limits, presence, states, addresses, and the typing detector `input_is_typing`, which moves to the session code in a later spec); `messaging/envelope.rs` (rendering and reading envelopes) and `messaging/validation.rs` (what names, hosts, intervals and bodies may contain) |
 | `mouse` | Mouse-report parsing and the row shift or claim for client-reserved top rows (pure) |
 | `names` | Generated session names (pure, ADJECTIVE-NOUN with a seeded picker) |
 | `mcp` | The stdio MCP server and its authenticated agent tools |

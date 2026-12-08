@@ -2,7 +2,7 @@
 
 ## 0. Status
 
-LOCKED (consultant review absorbed, section 8). Location: main checkout `/home/zbalint/workspace/a2amx`, branch `develop`, clean tree at the commit that locks this spec. Context: `a2amx-codescene-refactor-3j26-2026-12-08`. Developer plan file: `target/scratch/3j26/plan.md`.
+ACCEPTED (consultant review absorbed, section 8; review record section 9). Location: main checkout `/home/zbalint/workspace/a2amx`, branch `develop`, clean tree at the commit that locks this spec. Context: `a2amx-codescene-refactor-3j26-2026-12-08`. Developer plan file: `target/scratch/3j26/plan.md`.
 Developer: senior (a 856-line module whose public paths are used by 82 files; the risk is a wrong visibility or a missed re-export, not the code).
 
 **Scope (may be edited):** `src/messaging.rs` (items removed, two `mod` lines and `pub use` lines added), the new `src/messaging/envelope.rs` and `src/messaging/validation.rs`, and the module table row in `AGENTS.md` and the matching text in `docs/architecture.md` if it names the module's contents.
@@ -57,3 +57,15 @@ This is a move, so the plan is a differential check, not a mutant list. (1) From
 ## 8. Review record (pre-lock)
 
 Consultant (Claude, model not confirmed) findings, all absorbed: 1 (high) the private constant `PASTE_OPEN` belongs to the envelope group and was on no list; 2 (high) the acceptance step `git diff -M` cannot show a move while `messaging.rs` survives (replaced by `--color-moved` and the per-item differential); 3 `is_label_char` is used only by the core, and the children's `use` lines were under-specified (now listed); 4 the moved unit tests lose `use super::*` reach to the parent and need test-only imports, and one of them pins the core's `origin_of`; 5 wording: the swapped `pub use` entries are not a mutant (rustfmt sorts the names), and the differential also lists the doc and `shortcut:` comments and inner constants that must move byte-identical, and the core's module doc gets one line pointing at the children. The consultant also found `input_is_typing` misplaced (it parses terminal bytes and calls `crate::mouse`): out of scope here, the `AGENTS.md` row now says so and a later spec moves it. It confirmed the 82-file claim, the re-export facade as the right tool and the split as `engineering`.
+
+## 9. Review record
+
+Models: architect Claude Sonnet 5.5; consultant Claude (model not confirmed this session; pre-lock review only); developer (senior, agy) Antigravity CLI, Gemini 4 Hydrogen (Medium) as reported; tester (omp) opencode-go/deepseek-v4.1-flash (advisor model not exposed). BLOCKED/amend cycles: 0.
+
+| Where found | By | Problem | Resolution | Tag |
+| --- | --- | --- | --- | --- |
+| Draft review | consultant | `PASTE_OPEN` on no item list; acceptance step `git diff -M` could not pass; under-specified child imports and test-only imports; wording | spec text, section 8 | engineering |
+| Draft review | consultant | `input_is_typing` is misplaced in `messaging` (terminal bytes) | out of scope; named in the `AGENTS.md` row; a later spec moves it | engineering |
+| Tester pass | tester | F1: the module-doc line the spec prescribed linked to private child modules with intra-doc links (two `cargo doc` warnings, exit 101 under `-D warnings`) | the architect changed the line to plain code spans; `cargo doc` has no warning; the spec's own text, not the developer, caused it | engineering |
+
+Tester pass: 82 item blocks matched exactly once across the three files, 76 public paths identical before and after (probe compiled and passed), eight mutants all killed (dropped re-exports break callers; moved bodies and moved-test imports fail the messaging or lib tests). Architect: the line-multiset of the old file against the three new files differs only by the added `use`, `mod`, `pub use` and test-import lines. Result: cs `messaging.rs` 7.55 to 10.00; `envelope.rs` 9.38 and `validation.rs` 9.68 keep the string-heavy and five-argument findings that the old file had.
