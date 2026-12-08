@@ -2,7 +2,7 @@
 
 ## 0. Status
 
-LOCKED (consultant review absorbed, section 8). Location: main checkout `/home/zbalint/workspace/a2amx`, branch `develop`. Context: `a2amx-codescene-refactor-3j34-2026-12-08`. Tag for every change: engineering.
+ACCEPTED (consultant review absorbed, section 8; review record, section 9). Location: main checkout `/home/zbalint/workspace/a2amx`, branch `develop`. Context: `a2amx-codescene-refactor-3j34-2026-12-08`. Tag for every change: engineering.
 
 **Scope (may be edited):** `src/attach/event_loop.rs` only.
 **Does not touch:** any other file, any message text, `AttachmentState`, `Model`, tests, `docs/`.
@@ -57,3 +57,16 @@ Move first, no other edit. Then `A2AMX_REQUIRE_BWRAP=1 cargo test --no-fail-fast
 ## 8. Pre-lock review record
 
 Consultant (Claude): 7 findings. Confirmed by attempted falsification: flush/`continue` equivalence, the select! borrow claim, event ordering and cancellation unchanged, no duplication elsewhere in `src` (distinctive lines grepped). Absorbed: (F4) refutable branch pattern instead of an `Option` layer in `handle_frame`; (F5) the two single-caller handlers kept on purpose, stated; (F6/F7) per-mutant timeout, `Instant::now()` and resize-error classifications corrected, five missing mutants added. Lesson: an unreachable `else continue` in a select! arm can become a refutable branch pattern.
+
+## 9. Review record
+
+Models: architect Claude Sonnet 5.5; consultant Claude (model not confirmed, pre-lock only); developer (senior, agy) Gemini 4 Hydrogen Medium as reported; tester (omp) opencode-go/deepseek-v4.1-flash. BLOCKED/amend cycles: 0.
+
+| Where found | By | Problem | Resolution | Tag |
+| --- | --- | --- | --- | --- |
+| Draft review | consultant | `handle_frame` carried the unreachable no-attachment case as a dead `Option` layer; the `Instant::now()` and resize-error mutants were misclassified; five mutants missing; no per-mutant timeout | refutable branch pattern `Some(frame) = ..`; classifications and mutants corrected | engineering |
+| Tester pass | tester | The plan expected `detach_drops_the_rest_of_the_write` to kill the keep-stepping mutant (M4); it passes, other tests kill it | recorded; the claim was the architect's and the consultant's, not probed | engineering |
+| Tester pass | tester | Survivors M1, M2 (stdin EOF while attached) and M9, M13 (closed or broken daemon stream): no suite test reaches them; throwaway probes show each is observable | ledger rows (gap, attach client terminal handling, not a message-delivery or security path) | engineering |
+
+Tester pass: 14 mutants, 10 killed, M5 (`Instant::now()` per step) and M6 (resize size error) unobservable, M1, M2, M9, M13 gaps as above; stdin EOF with no attachment is unreachable at loop entry. Architect: clippy, fmt, `-D warnings` rustdoc clean; cs `event_loop.rs` 9.41 to 10.00.
+

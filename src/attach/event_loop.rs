@@ -25,72 +25,83 @@ pub(super) async fn run_attachment_loop(
 
     loop {
         let has_attachment = state.attachment.is_some();
-        tokio::select! {
-            input = input_rx.recv() => {
-                let Some(bytes) = input.flatten() else {
-                    if let Some(attached) = state.attachment.as_mut() {
-                        let _ = attached.send(ClientFrame::Detach).await;
-                    }
-                    return Ok(state.detached_outcome());
-                };
-                let now = Instant::now();
-                let mut offset = 0;
-                while offset < bytes.len() {
-                    let step = state.model.step(&bytes, offset, now);
-                    offset += step.consumed;
-                    if let Some(outcome) = state.perform_intents(step.intents).await? {
-                        return Ok(outcome);
-                    }
-                }
+        let outcome = tokio::select! {
+            input = input_rx.recv() => handle_input(&mut state, input.flatten()).await?,
+            _ = sigwinch.recv() => handle_resize(&mut state).await?,
+            _ = tick.tick() => handle_tick(&mut state).await?,
+            Some(frame) = recv_attachment(&mut state.attachment), if has_attachment => {
+                handle_frame(&mut state, frame).await?
             }
-            _ = sigwinch.recv() => {
-                if let Ok((new_cols, new_rows)) = terminal_size_with_default() {
-                    let intents = state.model.resize(new_cols, new_rows, Instant::now());
-                    if let Some(outcome) = state.perform_intents(intents).await? {
-                        return Ok(outcome);
-                    }
-                }
-            }
-            _ = tick.tick() => {
-                let intents = state.model.on_tick(Instant::now());
-                if let Some(outcome) = state.perform_intents(intents).await? {
-                    return Ok(outcome);
-                }
-            }
-            frame = recv_attachment(&mut state.attachment), if has_attachment => {
-                let Some(frame) = frame else { continue; };
-                let frame = frame?;
-                let Some(frame) = frame else {
-                    return Ok(state.detached_outcome());
-                };
-                match frame {
-                    ServerFrame::Data(data) => {
-                        let intents = state.model.on_output(data, Instant::now());
-                        if let Some(outcome) = state.perform_intents(intents).await? {
-                            return Ok(outcome);
-                        }
-                    }
-                    ServerFrame::Status(info) => {
-                        let intents = state.model.on_status(info, Instant::now());
-                        if let Some(outcome) = state.perform_intents(intents).await? {
-                            return Ok(outcome);
-                        }
-                    }
-                    ServerFrame::Exit(code) => {
-                        return Ok(AttachOutcome {
-                            message: format!("[session {} exited with code {code}]", state.model.session()),
-                        });
-                    }
-                    ServerFrame::Detached(reason) => {
-                        return Ok(AttachOutcome {
-                            message: format!("[detached: {reason}]"),
-                        });
-                    }
-                }
-            }
+        };
+        if let Some(outcome) = outcome {
+            return Ok(outcome);
         }
         let output = state.output.clone();
         tokio::task::spawn_blocking(move || output.flush()).await??;
+    }
+}
+
+/// Handles one stdin chunk, or `None` when stdin reached EOF or errored.
+async fn handle_input(
+    state: &mut AttachmentState,
+    input: Option<Vec<u8>>,
+) -> anyhow::Result<Option<AttachOutcome>> {
+    let Some(bytes) = input else {
+        if let Some(attached) = state.attachment.as_mut() {
+            let _ = attached.send(ClientFrame::Detach).await;
+        }
+        return Ok(Some(state.detached_outcome()));
+    };
+    let now = Instant::now();
+    let mut offset = 0;
+    while offset < bytes.len() {
+        let step = state.model.step(&bytes, offset, now);
+        offset += step.consumed;
+        if let Some(outcome) = state.perform_intents(step.intents).await? {
+            return Ok(Some(outcome));
+        }
+    }
+    Ok(None)
+}
+
+async fn handle_resize(state: &mut AttachmentState) -> anyhow::Result<Option<AttachOutcome>> {
+    let Ok((new_cols, new_rows)) = terminal_size_with_default() else {
+        return Ok(None);
+    };
+    let intents = state.model.resize(new_cols, new_rows, Instant::now());
+    state.perform_intents(intents).await
+}
+
+async fn handle_tick(state: &mut AttachmentState) -> anyhow::Result<Option<AttachOutcome>> {
+    let intents = state.model.on_tick(Instant::now());
+    state.perform_intents(intents).await
+}
+
+async fn handle_frame(
+    state: &mut AttachmentState,
+    frame: anyhow::Result<Option<ServerFrame>>,
+) -> anyhow::Result<Option<AttachOutcome>> {
+    let Some(frame) = frame? else {
+        return Ok(Some(state.detached_outcome()));
+    };
+    match frame {
+        ServerFrame::Data(data) => {
+            let intents = state.model.on_output(data, Instant::now());
+            state.perform_intents(intents).await
+        }
+        ServerFrame::Status(info) => {
+            let intents = state.model.on_status(info, Instant::now());
+            state.perform_intents(intents).await
+        }
+        ServerFrame::Exit(code) => Ok(Some(AttachOutcome {
+            message: format!(
+                "[session {} exited with code {code}]",
+                state.model.session()
+            ),
+        })),
+        ServerFrame::Detached(reason) => Ok(Some(AttachOutcome {
+            message: format!("[detached: {reason}]"),
+        })),
     }
 }
 
