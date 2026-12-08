@@ -2,7 +2,7 @@
 
 ## 0. Status
 
-LOCKED (consultant review absorbed, section 8). Location: main checkout `/home/zbalint/workspace/a2amx`, branch `develop`. Context: `a2amx-codescene-refactor-3j30-2026-12-08`. Developer plan file: `target/scratch/3j30/plan.md`. Developer: senior (a test fixture extension plus two tests on a trust boundary). Owner decision (2026-12-08, direct): add a pin for the gap recorded in `docs/verification-debt.md` for `receive` in `src/codex/rpc.rs`.
+ACCEPTED (consultant review absorbed, section 8; amendment A1, section 9; review record, section 10). Location: main checkout `/home/zbalint/workspace/a2amx`, branch `develop`. Context: `a2amx-codescene-refactor-3j30-2026-12-08`. Developer plan file: `target/scratch/3j30/plan.md`. Developer: senior (a test fixture extension plus two tests on a trust boundary). Owner decision (2026-12-08, direct): add a pin for the gap recorded in `docs/verification-debt.md` for `receive` in `src/codex/rpc.rs`.
 
 **Scope (may be edited):** `tests/common/fake_codex.rs`, `tests/codex/delivery.rs`, `docs/verification-debt.md` (the closed row, architect at acceptance).
 **Does not touch:** `src/`, any other test, `Cargo.toml`.
@@ -62,3 +62,19 @@ Consultant (Claude, pre-lock): 6 findings, all absorbed: (1) the oracle `app_ser
 ## 9. Amendments
 
 A1 (architect, after the developer's BLOCKED): the claims in section 3 that a healthy link holds `connections() == 1` and that the level `>= 3` discriminates are false: `launch.rs:195` (`wait_until_ready`) connects during startup, so a healthy session already shows 3 connections (probed by the developer: `left: 3, right: 1`; `idle_polls_keep_one_app_server_connection` correspondingly compares against a recorded `before`). Section 3 now uses growth over a recorded baseline (`before + 4` for the failing shapes, an unchanged count after 2 s for the positive control). The consultant's report had inferred the level from that test and had not read `launch.rs`.
+
+## 10. Review record
+
+Models: architect Claude Sonnet 5.5; consultant Claude (model not confirmed, pre-lock only); developer (senior) Gemini 4 Hydrogen (Medium) as reported; tester (omp) opencode-go/deepseek-v4.1-flash. BLOCKED/amend cycles: 1 (A1).
+
+| Where found | By | Problem | Resolution | Tag |
+| --- | --- | --- | --- | --- |
+| Draft review | consultant | The oracle (hold reason `app_server_down`) is the link's initial state, so the pins would pass under every mutant | connection-count discriminator | engineering |
+| Draft review | consultant | One oversized text frame trips both bounds; the `Frame` shape could not kill the frame-bound mutant | binary-frame probe | engineering |
+| Draft review | consultant | Raw writer needed for padding; mutant (d) misclassified as equivalent; missing positive control | `write_frame`, `JustUnder` shape, `>=` mutants | engineering |
+| Implementation | developer | BLOCKED: the level oracle `connections() >= 3` / `== 1` is false (startup already makes 3 connections; `launch.rs:195`); the architect's spec and the consultant's inference from an existing test had not read `launch.rs` | amendment A1: growth over a recorded baseline | engineering |
+| Tester pass | tester | Section 4 (e) claimed the first `>=` mutant would survive, but `JustUnder` is a single 16 MiB frame and kills both | corrected by message; both killed | engineering |
+| Tester pass | tester | The fixture's `MAX_FRAME` is an independent 16 MiB literal: changing both it and `src/` together would pass every test (the absolute value is not pinned) | accepted: the fixture states the contract value; no ledger row | engineering |
+| Tester pass | tester | A shared `CARGO_TARGET_DIR` can leave a mutant's binary uplifted in `target/debug/a2amx` | the tester rebuilt it from the checkout; noted for later mutation assignments | engineering |
+
+Tester pass: six mutants (a to e2), all killed, none surviving; the ledger row for the `receive` frame bounds is closed. Architect: suite 1985 passed, 3 ignored; `fake_codex.rs` cs 9.53 to 9.68 (the remaining `serve` finding predates the change), `delivery.rs` 10.00.

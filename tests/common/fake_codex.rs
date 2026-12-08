@@ -8,6 +8,15 @@ use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{UnixListener, UnixStream};
 
+const MAX_FRAME: usize = 16 * 1024 * 1024;
+
+#[derive(Clone, Copy)]
+pub enum Oversize {
+    Frame,
+    Fragments,
+    JustUnder,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct TurnStart {
     pub thread: String,
@@ -29,6 +38,7 @@ struct State {
     auto_enter: bool,
     reject_turns: Option<String>,
     connections: usize,
+    oversize: Option<Oversize>,
     served: Vec<tokio::task::JoinHandle<()>>,
 }
 
@@ -114,6 +124,10 @@ impl FakeCodex {
     pub fn connections(&self) -> usize {
         self.state.lock().unwrap().connections
     }
+
+    pub fn oversize_replies(&self, shape: Oversize) {
+        self.state.lock().unwrap().oversize = Some(shape);
+    }
 }
 
 fn user_message(client_id: &str, text: &str) -> Value {
@@ -149,10 +163,14 @@ async fn serve(mut stream: UnixStream, state: Arc<Mutex<State>>) {
         };
         // A notification first proves the client skips what it did not ask for.
         let noise = json!({"method": "thread/status/changed", "params": {}});
-        for value in [noise, response] {
-            if write_message(&mut stream, &value).await.is_err() {
-                return;
-            }
+        if write_message(&mut stream, &noise).await.is_err() {
+            return;
+        }
+        if write_response(&mut stream, &state, &method, &response)
+            .await
+            .is_err()
+        {
+            return;
         }
     }
 }
@@ -247,9 +265,48 @@ async fn read_message(stream: &mut UnixStream) -> Option<Value> {
     serde_json::from_slice(&payload).ok()
 }
 
+async fn write_response(
+    stream: &mut UnixStream,
+    state: &Mutex<State>,
+    method: &str,
+    response: &Value,
+) -> std::io::Result<()> {
+    let oversize = (method == "thread/loaded/list")
+        .then(|| state.lock().unwrap().oversize)
+        .flatten();
+    match oversize {
+        None => write_message(stream, response).await,
+        Some(Oversize::Frame) => {
+            let blob = vec![b'x'; MAX_FRAME + 1];
+            write_frame(stream, 0x82, &blob).await?;
+            write_message(stream, response).await
+        }
+        Some(Oversize::Fragments) => {
+            let mut payload = serde_json::to_vec(response)?;
+            payload.resize(MAX_FRAME + 1, b' ');
+            let split = MAX_FRAME - 1;
+            write_frame(stream, 0x01, &payload[..split]).await?;
+            write_frame(stream, 0x80, &payload[split..]).await
+        }
+        Some(Oversize::JustUnder) => {
+            let mut payload = serde_json::to_vec(response)?;
+            payload.resize(MAX_FRAME, b' ');
+            write_frame(stream, 0x81, &payload).await
+        }
+    }
+}
+
 async fn write_message(stream: &mut UnixStream, value: &Value) -> std::io::Result<()> {
     let payload = serde_json::to_vec(value)?;
-    let mut frame = vec![0x81];
+    write_frame(stream, 0x81, &payload).await
+}
+
+async fn write_frame(
+    stream: &mut UnixStream,
+    first_byte: u8,
+    payload: &[u8],
+) -> std::io::Result<()> {
+    let mut frame = vec![first_byte];
     if payload.len() < 126 {
         frame.push(payload.len() as u8);
     } else if payload.len() <= usize::from(u16::MAX) {
@@ -259,6 +316,6 @@ async fn write_message(stream: &mut UnixStream, value: &Value) -> std::io::Resul
         frame.push(127);
         frame.extend_from_slice(&(payload.len() as u64).to_be_bytes());
     }
-    frame.extend_from_slice(&payload);
+    frame.extend_from_slice(payload);
     stream.write_all(&frame).await
 }

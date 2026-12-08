@@ -159,6 +159,54 @@ async fn a_dead_app_server_is_reported_while_an_approval_holds_delivery() {
     assert_eq!(info.state, "pending");
 }
 
+async fn assert_oversized_reply_waits(shape: common::fake_codex::Oversize) {
+    let case = Case::start_with(|fake| {
+        fake.set_threads(&[("thread-1", idle())]);
+        fake.auto_enter(true);
+        fake.oversize_replies(shape);
+    })
+    .await;
+    let id = case.send().await;
+    let before = case.fake.connections();
+    common::eventually(|| async { (case.fake.connections() >= before + 4).then_some(()) }).await;
+    let info = case.status(&id).await;
+    assert_eq!(info.state, "pending");
+    assert_eq!(info.hold_reason.as_deref(), Some("app_server_down"));
+    assert!(case.fake.turn_starts().is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_oversized_frame_makes_the_message_wait() {
+    assert_oversized_reply_waits(common::fake_codex::Oversize::Frame).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_fragmented_reply_over_the_bound_makes_the_message_wait() {
+    assert_oversized_reply_waits(common::fake_codex::Oversize::Fragments).await;
+}
+
+async fn assert_stable_connection_after_submit(configure: impl FnOnce(&FakeCodex)) {
+    let case = Case::start_with(|fake| {
+        fake.set_threads(&[("thread-1", idle())]);
+        fake.auto_enter(true);
+        configure(fake);
+    })
+    .await;
+    let id = case.send().await;
+    case.wait_state(&id, "submitted").await;
+    let before = case.fake.connections();
+    tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+    assert_eq!(case.fake.connections(), before);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_reply_exactly_at_the_bound_is_accepted() {
+    assert_stable_connection_after_submit(|fake| {
+        fake.oversize_replies(common::fake_codex::Oversize::JustUnder);
+    })
+    .await;
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_second_message_is_not_started_across_polls_while_the_first_is_unconfirmed() {
     let case = Case::start_with(|fake| fake.set_threads(&[("thread-1", idle())])).await;
@@ -186,14 +234,5 @@ async fn an_open_approval_outranks_in_flight_as_the_hold_reason() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn idle_polls_keep_one_app_server_connection() {
-    let case = Case::start_with(|fake| {
-        fake.set_threads(&[("thread-1", idle())]);
-        fake.auto_enter(true);
-    })
-    .await;
-    let id = case.send().await;
-    case.wait_state(&id, "submitted").await;
-    let before = case.fake.connections();
-    tokio::time::sleep(std::time::Duration::from_secs(2)).await;
-    assert_eq!(case.fake.connections(), before);
+    assert_stable_connection_after_submit(|_| {}).await;
 }
