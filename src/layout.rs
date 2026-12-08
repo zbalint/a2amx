@@ -169,8 +169,9 @@ fn ensure_directory(directory: &Path) -> anyhow::Result<()> {
 
 /// Creates `directory` and every missing ancestor, top down, each owner-only.
 fn create_with_ancestors(directory: &Path) -> anyhow::Result<()> {
+    let absolute = std::path::absolute(directory)?;
     let mut missing = Vec::new();
-    let mut current = directory;
+    let mut current = absolute.as_path();
     while !current.exists() {
         missing.push(current.to_owned());
         current = current

@@ -2,7 +2,7 @@
 
 ## 0. Status
 
-LOCKED (consultant review absorbed, section 8). Location: main checkout `/home/zbalint/workspace/a2amx`, branch `develop`. Context: `a2amx-codescene-refactor-3j31-2026-12-08`. Developer plan file: `target/scratch/3j31/plan.md`. Developer: junior (one function, one test). Owner decision (2026-12-08, direct): spec a fix for this bug. A fix, not a refactor: user-visible, so the architect adds a `CHANGELOG.md` line under Unreleased when committing.
+ACCEPTED (consultant review absorbed, section 8; review record, section 9). Location: main checkout `/home/zbalint/workspace/a2amx`, branch `develop`. Context: `a2amx-codescene-refactor-3j31-2026-12-08`. Developer plan file: `target/scratch/3j31/plan.md`. Developer: junior (one function, one test). Owner decision (2026-12-08, direct): spec a fix for this bug. A fix, not a refactor: user-visible, so the architect adds a `CHANGELOG.md` line under Unreleased when committing.
 
 **Scope (may be edited):** `src/layout.rs` (`create_with_ancestors` only) and `tests/daemon_cli/state_layout.rs` (one new test).
 **Does not touch:** any other `src/` file, `Layout::resolve` or `Layout::new`, any error text other than the bug's, `docs/`, `CHANGELOG.md` (the architect edits the ledger and changelog at acceptance).
@@ -51,3 +51,17 @@ Making any root absolute at resolution, `~` expansion, symlink or `..` normaliza
 ## 8. Pre-lock review record
 
 Consultant (Claude, pre-lock): placement confirmed; F2 strengthen the pin (exit code, `gateway token is empty`, root mode, why through the CLI), F3 mutant (d) is equivalent, not unobservable (AGENTS.md closes only equivalent survivors), F4 scope contradiction on the ledger row (the architect edits it), F5 mutant (b) as worded is equivalent (replaced by `canonicalize`), F1/F6 `..` after a missing component still fails and the title overclaimed (narrowed, reworded). All absorbed. The architect probed the baseline with the installed binary at draft time.
+
+## 9. Review record
+
+Models: architect Claude Sonnet 5.5; consultant Claude (model not confirmed, pre-lock only); developer (junior, omp) openai-codex/gpt-5.6-luna as reported; tester (omp) opencode-go/deepseek-v4.1-flash. BLOCKED/amend cycles: 0.
+
+| Where found | By | Problem | Resolution | Tag |
+| --- | --- | --- | --- | --- |
+| Draft review | consultant | Pin only asserted an absent string and one mode; it did not prove `ensure` finished (exit code, intended error, root mode, why through the CLI) | pin strengthened | engineering |
+| Draft review | consultant | Mutant (d) classified unobservable and the ledger row closed, against AGENTS.md (only equivalent closes); the ledger edit contradicted the no-`docs/` scope; mutant (b) was equivalent as worded; title overclaimed; "a rejected request creates nothing" false for `..` after a missing component | all reworded; ledger row deleted by the architect | engineering |
+| Implementation | developer | removed a blank line between the imports of `state_layout.rs` (collateral edit) | restored by the architect | engineering |
+| Tester pass | tester | Pre-fix behaviour is narrower than the spec said: `./newroot` and parent-exists forms already worked; the `newroot/../x` `EEXIST` claim confirmed on a fixed build only | wording noted; no code change | engineering |
+| Tester pass | tester | No durable pin for `./newroot`, a trailing slash, nested `a/b/c` or `..`; `tests/layout.rs` passes under mutant (a) (the CLI pin is the only guard); the `absolute` error branch has no seam | accepted, behaviour probed by hand | engineering |
+
+Tester pass: mutants (a) walk `directory`, (b) `canonicalize`, (c) no `set_permissions` killed; (d) `has no parent` to `break` survives and is equivalent (the walk now ends at `/`); the 3j29 ledger row for that bail is deleted on that ground. Architect: suite 1986 passed, 3 ignored (the suite count is re-read below); cs `layout.rs` and `state_layout.rs` 10.00.

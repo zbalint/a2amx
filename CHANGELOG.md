@@ -73,6 +73,7 @@ All notable user-visible changes are listed here. The format follows
 
 - A failed daemon start no longer leaves files behind. When `daemon start` fails after it wrote the tokens (an address file that cannot be written, a bind error), it now removes the admin and gateway tokens and the address files, so no token remains for a daemon that is not running. If the clean-up itself fails the error names both problems. Not a breaking change.
 - The attach screen no longer feeds mouse reports to the session picker or scroll mode as keystrokes while the session has mouse reporting on: a wheel report is not typed into the picker filter, and the wheel scrolls in scroll mode.
+- A relative `--home` (or `A2AMX_HOME`) whose first path component does not exist yet, such as `a2amx --home newroot gateway token`, no longer fails with `a2amx path has no parent`: the missing directories are created under the current directory, owner-only.
 
 ## [0.3.1] - 2026-11-12
 

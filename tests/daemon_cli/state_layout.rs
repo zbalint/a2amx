@@ -1,4 +1,5 @@
 use std::io::{BufRead, BufReader, Read};
+use std::os::unix::fs::PermissionsExt;
 use std::process::{Child, Command, Stdio};
 
 use tempfile::tempdir;
@@ -86,4 +87,32 @@ fn daemon_start_keeps_old_state_and_uses_default_root() {
         std::fs::read(explicit.join("messages.db")).unwrap(),
         b"flat"
     );
+}
+
+#[test]
+fn a_relative_home_with_a_missing_first_component_is_created() {
+    let dir = tempdir().unwrap();
+    let home = tempdir().unwrap();
+    let output = Command::new(super::BIN)
+        .args(["--home", "newroot", "gateway", "token"])
+        .current_dir(dir.path())
+        .env("HOME", home.path())
+        .env_remove("A2AMX_HOME")
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&output.stderr);
+
+    assert_eq!(output.status.code(), Some(1), "{stderr}");
+    assert!(stderr.contains("gateway token is empty"), "{stderr}");
+    assert!(!stderr.contains("has no parent"), "{stderr}");
+    for path in [
+        dir.path().join("newroot"),
+        dir.path().join("newroot/config"),
+    ] {
+        assert_eq!(
+            std::fs::metadata(path).unwrap().permissions().mode() & 0o777,
+            0o700
+        );
+    }
 }
