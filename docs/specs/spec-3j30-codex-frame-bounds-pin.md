@@ -24,7 +24,7 @@ The architect re-checks every row at lock time.
 
 ## 3. Target shape
 
-Why the oracle is not "hold reason `app_server_down`": the link starts with that reason before any poll (`src/codex.rs:80`), so waiting for it proves nothing. Each failed poll drops the connection and reconnects (`src/codex.rs:316-319`), and the fake counts connections (`FakeCodex::connections`); a healthy link keeps one (`idle_polls_keep_one_app_server_connection`). The discriminator is `common::eventually(|| connections() >= 3)` (about 1.5 s at the 500 ms poll), then the hold reason is `app_server_down` and `turn_starts()` is empty. Under a mutant the count stays at 1, `eventually` panics and the test fails. A single oversized text frame is also caught by the message-sum bound (`rpc.rs:270-274`), so the frame bound is isolated with a binary frame (opcode 0x2, ignored by `_ => {}` at `rpc.rs:282`); a ping is not used (the daemon would echo a 16 MiB pong and the fake could not parse it).
+Why the oracle is not "hold reason `app_server_down`": the link starts with that reason before any poll (`src/codex.rs:80`), so waiting for it proves nothing. Each failed poll drops the connection and reconnects (`src/codex.rs:316-319`), and the fake counts connections (`FakeCodex::connections`); a healthy link keeps one (`idle_polls_keep_one_app_server_connection`). The discriminator is growth, not a level: record `before = connections()` right after `case.send()`, then `common::eventually(|| connections() >= before + 4)` (a healthy link makes at most one more connection during startup, so only repeated failed polls reach +4; about 2 s at the 500 ms poll), then the hold reason is `app_server_down` and `turn_starts()` is empty. Under a mutant the count stays at 1, `eventually` panics and the test fails. A single oversized text frame is also caught by the message-sum bound (`rpc.rs:270-274`), so the frame bound is isolated with a binary frame (opcode 0x2, ignored by `_ => {}` at `rpc.rs:282`); a ping is not used (the daemon would echo a 16 MiB pong and the fake could not parse it).
 
 `tests/common/fake_codex.rs`:
 - `write_message(&Value)` becomes a call to one raw writer `write_frame(stream, first_byte: u8, payload: &[u8])` (the length-form branches move into it unchanged); no second near-copy.
@@ -34,8 +34,8 @@ Why the oracle is not "hold reason `app_server_down`": the link starts with that
   - `JustUnder`: the response JSON padded with trailing spaces to exactly 16 MiB, one text frame (`0x81`).
 
 `tests/codex/delivery.rs`: three named tests beside the dead-app-server tests, each with an idle `thread-1` and `auto_enter(true)`:
-- `an_oversized_frame_makes_the_message_wait` (`Frame`) and `a_fragmented_reply_over_the_bound_makes_the_message_wait` (`Fragments`): send one message, `eventually(connections() >= 3)`, assert hold reason `app_server_down` and `turn_starts().len() == 0`.
-- `a_reply_exactly_at_the_bound_is_accepted` (`JustUnder`): the message reaches state `submitted` and `connections() == 1` (the positive control: it pins `>` against `>=` at `rpc.rs:263`/`272` and a bound lowered below 16 MiB).
+- `an_oversized_frame_makes_the_message_wait` (`Frame`) and `a_fragmented_reply_over_the_bound_makes_the_message_wait` (`Fragments`): send one message, `eventually(connections() >= before + 4)`, assert hold reason `app_server_down` and `turn_starts().len() == 0`.
+- `a_reply_exactly_at_the_bound_is_accepted` (`JustUnder`): the message reaches state `submitted`, then `before = connections()` is unchanged after 2 s, as `idle_polls_keep_one_app_server_connection` does (the positive control: it pins `>` against `>=` at `rpc.rs:263`/`272` and a bound lowered below 16 MiB).
 
 No `src/` change, no new dependency, no `pub` outside the test fixture. Cost: the daemon reads the full padded reply on every poll for the two failing shapes (about 16 MiB for a few seconds); no flakiness source beyond debug-build read time, far inside the 10 s `CALL_TIMEOUT`.
 
@@ -58,3 +58,7 @@ A bound on the number of fragments or on time between fragments, `CALL_TIMEOUT`,
 ## 8. Pre-lock review record
 
 Consultant (Claude, pre-lock): 6 findings, all absorbed: (1) the oracle `app_server_down` is the initial link state, so the tests would pass under every mutant: connection count discriminator; (2) a single oversized text frame trips both bounds: binary frame probe; (3) `Fragments` shape and cost: first frame 16 MiB - 1; (4) `write_message(&Value)` cannot pad outside the JSON: one raw `write_frame`; (5) mutant (d) is a gap, not equivalent: `JustUnder` positive control and the `>=` mutants; (6) the ledger row text. The architect re-checks the claims table rows against the code at lock time.
+
+## 9. Amendments
+
+A1 (architect, after the developer's BLOCKED): the claims in section 3 that a healthy link holds `connections() == 1` and that the level `>= 3` discriminates are false: `launch.rs:195` (`wait_until_ready`) connects during startup, so a healthy session already shows 3 connections (probed by the developer: `left: 3, right: 1`; `idle_polls_keep_one_app_server_connection` correspondingly compares against a recorded `before`). Section 3 now uses growth over a recorded baseline (`before + 4` for the failing shapes, an unchanged count after 2 s for the positive control). The consultant's report had inferred the level from that test and had not read `launch.rs`.
