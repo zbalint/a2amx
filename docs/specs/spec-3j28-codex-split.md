@@ -2,7 +2,7 @@
 
 ## 0. Status
 
-LOCKED (consultant review absorbed, section 8). Location: main checkout `/home/zbalint/workspace/a2amx`, branch `develop`, clean tree at the commit that locks this spec. Context: `a2amx-codescene-refactor-3j28-2026-12-08`. Developer plan file: `target/scratch/3j28/plan.md`. Developer: senior.
+ACCEPTED (consultant review absorbed, section 8; review record section 9). Location: main checkout `/home/zbalint/workspace/a2amx`, branch `develop`, clean tree at the commit that locks this spec. Context: `a2amx-codescene-refactor-3j28-2026-12-08`. Developer plan file: `target/scratch/3j28/plan.md`. Developer: senior.
 
 **Scope (may be edited):** `src/codex.rs` (items removed, two `mod` lines added), new `src/codex/rpc.rs` and `src/codex/launch.rs`, the `codex` row of `AGENTS.md`.
 **Does not touch:** any test file, any caller, any signature of a `pub` or `pub(crate)` item, any message text, `Cargo.toml`, `CHANGELOG.md`. Every moved item keeps its name, body and comments; only the visibility changes of section 3 are allowed.
@@ -53,3 +53,17 @@ The `receive` Bumpy Road (a design question for its own spec: it is a frame pars
 ## 8. Pre-lock review record
 
 Consultant review (one round) found: `start`'s caller was misstated (it is `src/daemon/launch.rs`, not core); expected visibility changes are none, not a list; the re-export set is exact and stated; `docs/architecture.md` does name `src/codex.rs` (still true); the launch mutants need `A2AMX_REQUIRE_BWRAP=1` because the confined tests skip silently, with named killing tests and a timeout for the readiness mutant; the guest-socket string coupling across rpc and launch is noted for the design read. All absorbed above.
+
+## 9. Review record
+
+Models: architect Claude Sonnet 5.5; consultant Claude (model not confirmed this session; pre-lock review only); developer (senior, agy) Antigravity CLI, Gemini 4 Hydrogen (Medium) as reported; tester (omp) opencode-go/deepseek-v4.1-flash. BLOCKED/amend cycles: 0.
+
+| Where found | By | Problem | Resolution | Tag |
+| --- | --- | --- | --- | --- |
+| Draft review | consultant | Claims row said core calls `start`; only `src/daemon/launch.rs` does | spec text | engineering |
+| Draft review | consultant | The spec listed `Endpoint::guest_url` as a likely `pub(super)`; a child reads its parent's private items, so the expected set is empty | spec text; the diff has no visibility change | engineering |
+| Draft review | consultant | `docs/architecture.md` was said to name no file of the module; it names `src/codex.rs` (still true) | spec text | engineering |
+| Draft review | consultant | Launch mutants would skip silently without `A2AMX_REQUIRE_BWRAP=1` | spec text; killing tests named | engineering |
+| Tester pass | tester | M2 survived: the `receive` frame-length bound (`length > MAX_FRAME`) has no pin; it predates the split and sits on a trust boundary | `docs/verification-debt.md` row (gap); needs the owner's approval to stay open, reported to the owner | engineering |
+
+Tester pass: 42 item blocks matched, public paths identical, five mutants (four killed, M2 survived). Architect: the line multiset of the old file against the three new files differs only by `use`, `mod`, re-export and module-doc lines; suite 1982 passed. Result: cs `codex.rs` 8.67 to 10.00, `launch.rs` 10.00, `rpc.rs` 9.84 with Bumpy Road Ahead in `receive` (left for its own spec).

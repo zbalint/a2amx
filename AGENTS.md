@@ -222,7 +222,7 @@ specs showing it found nothing.
 | `layout` | The a2amx root directory (`~/.a2amx`, `A2AMX_HOME` or `--home`) and every path below it: `bin/ config/ state/ run/ log/`; the only place that names them (`discord_token`, `slack_bot_token`, `slack_app_token`) and the only code that creates directories under the root (`Layout::ensure`) |
 | `config` | The policy files `config/daemon.toml`, `config/gateway.toml` and `config/client.toml`, each in its own submodule (`daemon_file`, `gateway_file`, `client_file`) with its key table, load, show text and commented template; `gateway_file` also holds the `Provider` type (`Discord`, `Slack`, workspace and user ID rules). `config.rs` holds what they share: the strict file read, defaults-file-override resolution (flag, environment, file, default), value validation, duration parsing and formatting, and the write-once template file |
 | `store` | SQLite message and delivery-attempt persistence |
-| `codex` | A session's private Codex app-server, its JSON-RPC client, and the poller behind the Codex channel |
+| `codex` | A session's private Codex app-server (`codex/launch.rs`), its JSON-RPC client (`codex/rpc.rs`), and the link and poller behind the Codex channel |
 | `cli` | Command-line shape |
 | `team` | The team file and flag formats and the up-plan (pure; the commands live in `commands`): `team/file.rs` (reading a team file), `team/confine_table.rs` (the confine tables), `team/resolve.rs` (name resolution), `team/directory.rs` (directory naming and global rules), `team/validate.rs` (session validation) |
 | `grant` | Named confinement grants: the table of what each one exposes (sockets and environment names), name validation, the closest-match error and the `confine list` text (pure) |
