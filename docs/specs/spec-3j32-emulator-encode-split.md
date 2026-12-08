@@ -2,7 +2,7 @@
 
 ## 0. Status
 
-LOCKED (consultant review absorbed, section 8). Location: main checkout `/home/zbalint/workspace/a2amx`, branch `develop`, clean tree at the commit that locks this spec. Context: `a2amx-codescene-refactor-3j32-2026-12-08`. Developer plan file: `target/scratch/3j32/plan.md`. Developer: senior (a 256-line move with visibility changes and a semgrep rule change). Owner decision (2026-12-08, direct): split `emulator.rs` and widen the semgrep exclude and the `AGENTS.md` sentence for the new file only, not for a directory.
+ACCEPTED (consultant review absorbed, section 8; review record, section 9). Location: main checkout `/home/zbalint/workspace/a2amx`, branch `develop`, clean tree at the commit that locks this spec. Context: `a2amx-codescene-refactor-3j32-2026-12-08`. Developer plan file: `target/scratch/3j32/plan.md`. Developer: senior (a 256-line move with visibility changes and a semgrep rule change). Owner decision (2026-12-08, direct): split `emulator.rs` and widen the semgrep exclude and the `AGENTS.md` sentence for the new file only, not for a directory.
 
 **Scope (may be edited):** `src/emulator.rs`, new `src/emulator/encode.rs`, `.semgrep/rules/terminal-types-outside-emulator.yml`, `AGENTS.md` (the three places naming `src/emulator.rs` and the `emulator` module row), `docs/architecture.md` is not edited (it names no moved item).
 **Does not touch:** any other `src/` file, any test, `CHANGELOG.md` (not user-visible), any `pub` item or signature, any behaviour.
@@ -55,3 +55,14 @@ Any change to the serializer or the model, moving `window_size` or the damage he
 ## 8. Pre-lock review record
 
 Consultant (Claude, pre-lock): 9 findings, all absorbed: (1) ten qualifiers needed because `CellStyle::from_cell` is an inherent private method (E0624), now nine with the eight call items; (2) `STYLE_SGR_PARAMS` missing from the item list; (3) `vte` is not a dependency, the child imports `alacritty_terminal::vte::ansi`; (4) design: a cut at line 579 mixed model translation with encoding; the cut moved to `is_skipped_cell` and the child is named `encode` (cs probe 10.00 / 10.00, architect decision, tag engineering); (5) rustdoc plain code span and "color" spelling; (6) boundary and call edges confirmed; (7) semgrep path form confirmed, only AGENTS.md names the file; (8) mutation plan: `Off` arm equivalent, `push_param` bound unobservable, `from_cell` mask added; (9) `docs/architecture.md` untouched.
+
+## 9. Review record
+
+Models: architect Claude Sonnet 5.5; consultant Claude (model not confirmed, pre-lock only); developer (senior, agy) Gemini 4 Hydrogen Medium as reported; tester (omp) opencode-go/deepseek-v4.1-flash. BLOCKED/amend cycles: 0.
+
+| Where found | By | Problem | Resolution | Tag |
+| --- | --- | --- | --- | --- |
+| Draft review | consultant | The line cut at 579 put the model translation (`public_cell`, `public_color`, `CELL_ATTR_FLAGS`) in a file named for serialization; ten qualifiers needed (`CellStyle::from_cell` is a private inherent method); `STYLE_SGR_PARAMS` missing from the item list; `vte` is not a dependency path; rustdoc private link and spelling; `Off` arm and `push_param` bound are not kills | cut moved to `is_skipped_cell`, child named `encode`, spec rewritten and re-probed (cs 10.00 / 10.00) | engineering |
+| Tester pass | tester | The spec's differential exception omitted the rustfmt reflow of the `append_mode_changes` signature (the `pub(super)` qualifier pushes it past 100 columns); body identical | recorded here; no code change (reverting it breaks `cargo fmt --check`) | engineering |
+
+Tester pass: ten mutants over the encoding file (SGR table, attribute mask, mouse arms, private-mode swap, decimal digit, cursor origin, blank predicate, color 38/48, separator), all killed, none surviving. Semgrep: clean with the new exclude, two findings without it, a neighbour file under `src/emulator/` still flagged (the exclude is file-specific), fixtures 4/4. Architect: suite 1986 passed, 3 ignored; clippy, fmt and `-D warnings` rustdoc clean; cs `emulator.rs` 8.81 to 10.00 and `encode.rs` 10.00.

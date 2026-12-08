@@ -47,8 +47,8 @@ not shrink when files are deleted, and a full host disk has crashed the VM befor
   over raw `libc`.
 - Launch commands as argument vectors, never shell-interpolated strings.
 - Terminal-emulation types (`alacritty_terminal::term`, `vte`, `grid`, `event`) are
-  named only in `src/emulator.rs`; its `tty` module (PTY spawning) only in
-  `src/session/spawn.rs`.
+  named only in `src/emulator.rs` and `src/emulator/encode.rs`; its `tty` module (PTY
+  spawning) only in `src/session/spawn.rs`.
 - When cutting a corner on purpose, leave a `// shortcut:` comment naming the
   ceiling and the upgrade trigger.
 - Comments explain why, not what. Match the density of the surrounding code.
@@ -120,7 +120,7 @@ Rules live in `.semgrep/rules/`, one per invariant, with a same-named fixture in
 New rules ship with `ruleid:` and `ok:` samples and are first run against the current code.
 Do not add `# nosemgrep`-style suppression comments without the owner's approval.
 Review still covers variable program names, `env sh`, emulator re-exports, `unsafe fn`, and grouped
-`tty` imports in `src/emulator.rs`.
+`tty` imports in `src/emulator.rs` and `src/emulator/encode.rs`.
 The Ctrl-C rule also flags an escaped backslash before `x03` and misses `\x03` after an escaped quote.
 
 ## Versioning
@@ -189,7 +189,7 @@ specs showing it found nothing.
 
 | Module | Owns |
 | --- | --- |
-| `emulator` | Screen model, query replies, snapshot serializer (the only alacritty user) |
+| `emulator` | Screen model and query replies; `emulator/encode.rs` holds the escape-sequence encoding (the second alacritty user) |
 | `prefix` | Prefix-key state machine for the attach client |
 | `privilege` | Refusal to run with effective uid 0 |
 | `wire` | Framing, control JSON, stream frames |
