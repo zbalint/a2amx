@@ -2,7 +2,7 @@
 
 ## 0. Status
 
-LOCKED (consultant review absorbed, section 8). Location: main checkout `/home/zbalint/workspace/a2amx`, branch `develop`, clean tree at the commit that locks this spec. Context: `a2amx-codescene-refactor-3j27-2026-12-08`. Developer plan file: `target/scratch/3j27/plan.md`.
+ACCEPTED (consultant review absorbed, section 8; review record section 9). Location: main checkout `/home/zbalint/workspace/a2amx`, branch `develop`, clean tree at the commit that locks this spec. Context: `a2amx-codescene-refactor-3j27-2026-12-08`. Developer plan file: `target/scratch/3j27/plan.md`.
 Developer: senior (a 784-line module whose public items are used by many files, with two cross-module visibility changes).
 
 **Scope (may be edited):** `src/team.rs` (items removed, three `mod` lines and the `pub use` added), the new `src/team/file.rs`, `src/team/confine_table.rs` and `src/team/resolve.rs`, and the `team` row in the `AGENTS.md` module table.
@@ -58,3 +58,18 @@ The String Heavy Function Arguments of the two children (a false-positive candid
 ## 8. Pre-lock review record
 
 Consultant review (a2amx-consultant, one round) found: the scan missed `deduplicated_values` (`pub(crate)`, called by `commands/launch.rs`; it now stays in the core); `validate_sessions` stays in the core and `file.rs` imports it too; the claim that the test target spawns no daemon was false; `src/team/tests.rs` does not name `parse` and other test targets use `team::parse`; the `deny_unknown_fields` mutant was misnamed; a `team::confine` module would sit beside `crate::confine` and the `confine` field, so the child is `confine_table.rs`; docs must not link private children. All absorbed above. Privacy claims (children read the parent's private items; `pub(super)` without a private-interface warning) held by the consultant's reading and are confirmed by the compile.
+
+## 9. Review record
+
+Models: architect Claude Sonnet 5.5; consultant Claude (model not confirmed this session; pre-lock review only); developer (senior, agy) Antigravity CLI, Gemini 4 Hydrogen (Medium) as reported; tester (omp) opencode-go/deepseek-v4.1-flash. BLOCKED/amend cycles: 0.
+
+| Where found | By | Problem | Resolution | Tag |
+| --- | --- | --- | --- | --- |
+| Draft review | consultant | The grouping scan skipped `pub(crate) deduplicated_values`, which `commands/launch.rs` calls; the spec had no home for it | it stays in the core, scan claim corrected to five cross-group uses | engineering |
+| Draft review | consultant | `validate_sessions` import placement was either/or; it must stay in the core and be imported again by `file.rs` | spec text | engineering |
+| Draft review | consultant | "the test target spawns no daemon" was false; `tests/team/*` start daemons | bounded-run rules applied, test filters named | engineering |
+| Draft review | consultant | `tests/team/tests.rs` claim wrong, other test targets use `team::parse`, `deny_unknown_fields` mutant misnamed | spec text | engineering |
+| Draft review | consultant | `team::confine` would sit beside `crate::confine` and the `confine` field | child named `confine_table.rs` | engineering |
+| Tester pass | tester | F1 the spec said `mod` lines come after `mod validate;`, rustfmt orders them alphabetically; F2 `resolve_team_sessions` signature reflowed by rustfmt after `pub(super)` | accepted, no code change; the spec text over-specified order | engineering |
+
+Tester pass: 54 item blocks matched, 17 public paths identical, seven mutants killed (three compile checks, four by named tests), no survivor. Architect: line multiset of the old file against the four new files differs only by `use`, `mod`, `pub use`, `pub(super)` and module doc lines; suite 1982 passed. Result: cs `team.rs` 8.54 to 10.00, `file.rs` 10.00; `confine_table.rs` and `resolve.rs` 9.68 keep only String Heavy Function Arguments (false-positive candidate, needs owner approval).

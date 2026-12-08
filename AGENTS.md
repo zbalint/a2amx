@@ -224,7 +224,7 @@ specs showing it found nothing.
 | `store` | SQLite message and delivery-attempt persistence |
 | `codex` | A session's private Codex app-server, its JSON-RPC client, and the poller behind the Codex channel |
 | `cli` | Command-line shape |
-| `team` | The team file and flag formats and the up-plan (pure; the commands live in `commands`) |
+| `team` | The team file and flag formats and the up-plan (pure; the commands live in `commands`): `team/file.rs` (reading a team file), `team/confine_table.rs` (the confine tables), `team/resolve.rs` (name resolution), `team/directory.rs` (directory naming and global rules), `team/validate.rs` (session validation) |
 | `grant` | Named confinement grants: the table of what each one exposes (sockets and environment names), name validation, the closest-match error and the `confine list` text (pure) |
 | `suggest` | Grant detection from project markers and git remotes, and the `confine suggest` grants line (pure) |
 | `attach` | The interactive attach screen: `model` (the pure `Model`: all screen state, `step`/`on_output`/`on_status`/`on_tick`/`resize` turning events into `Intent`s, plus `Viewport`, `Geometry`; no I/O, no clock), `state` (the async driver that performs intents over the daemon connection and the terminal), `input` (byte parsing helpers), `event_loop` (the select loop), `picker` (the pure `PickerScreen`) |
