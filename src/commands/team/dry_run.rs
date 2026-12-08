@@ -1,13 +1,12 @@
 //! Team up dry-run reporting and command-line redaction.
 
-use super::super::launch::{Wiring, resolved_confine_request, wired_command};
-use super::TeamOrigin;
+use super::super::launch::{Wiring, wired_command};
+use super::{TeamOrigin, session_cwd, team_confine_plan};
 use crate::harness::Harness;
 use crate::messaging::TeamScope;
 use crate::table::session_confinement_mode;
 use crate::team::{self, TeamSession};
 use crate::wire::SessionSummary;
-use anyhow::Context;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
@@ -44,28 +43,25 @@ fn redact_argv(argv: &[String]) -> String {
     for argument in &argv[1..] {
         if after_separator {
             output.push(format!("<{} bytes>", argument.len()));
-            continue;
-        }
-        if argument == "--" {
+        } else if argument == "--" {
             after_separator = true;
             output.push(argument.clone());
-            continue;
-        }
-        let (flag, value) = argument
-            .split_once('=')
-            .map_or((argument.as_str(), None), |(flag, value)| {
-                (flag, Some(value))
-            });
-        if is_redactable_flag(flag) {
-            match value {
-                Some(value) => output.push(format!("{flag}=<redacted, {} bytes>", value.len())),
-                None => output.push(argument.clone()),
-            }
         } else {
-            output.push(format!("<{} bytes>", argument.len()));
+            output.push(redact_argument(argument));
         }
     }
     output.join(" ")
+}
+
+fn redact_argument(argument: &str) -> String {
+    let (flag, value) = argument
+        .split_once('=')
+        .map_or((argument, None), |(flag, value)| (flag, Some(value)));
+    match (is_redactable_flag(flag), value) {
+        (true, Some(value)) => format!("{flag}=<redacted, {} bytes>", value.len()),
+        (true, None) => argument.to_owned(),
+        (false, _) => format!("<{} bytes>", argument.len()),
+    }
 }
 
 pub(super) async fn dry_run_report(
@@ -100,38 +96,10 @@ async fn dry_run_start(
     accepted: &BTreeSet<String>,
 ) -> anyhow::Result<String> {
     let harness = Harness::infer(&session.command);
-    let resolved_cwd = session
-        .cwd
-        .as_deref()
-        .map_or_else(|| origin.dir.to_owned(), |path| origin.dir.join(path));
+    let resolved_cwd = session_cwd(origin, session);
     team::validate_session_confine(session, &resolved_cwd)?;
-    let confine_plan = if let Some(request) = session.confine.as_ref() {
-        let host_home = PathBuf::from(std::env::var_os("HOME").context("HOME not set")?);
-        let runtime_dir =
-            PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR").context("XDG_RUNTIME_DIR not set")?);
-        let request = resolved_confine_request(request, &resolved_cwd, origin.file)?;
-        let host = crate::confine::Host {
-            home: host_home,
-            layout: crate::layout::Layout::new(home.to_owned()),
-            runtime_dir,
-        };
-        let preflight = crate::confine::ensure_grant_dirs(&request, harness, &host, false);
-        Some(
-            crate::confine::plan_with_preflight(
-                &request,
-                crate::confine::PlanTarget {
-                    harness,
-                    cwd: &resolved_cwd,
-                    host: &host,
-                },
-                std::env::var_os("PATH"),
-                preflight,
-            )?
-            .with_bwrap(PathBuf::from("bwrap")),
-        )
-    } else {
-        None
-    };
+    let confine_plan = team_confine_plan(home, origin, session, &resolved_cwd)?
+        .map(|plan| plan.with_bwrap(PathBuf::from("bwrap")));
     let command = wired_command(
         home,
         session.command.clone(),

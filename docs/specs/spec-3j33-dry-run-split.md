@@ -2,7 +2,7 @@
 
 ## 0. Status
 
-LOCKED (consultant review absorbed, section 8). Location: main checkout `/home/zbalint/workspace/a2amx`, branch `develop`. Context: `a2amx-codescene-refactor-3j33-2026-12-08`. Tag for every change below: engineering.
+ACCEPTED (consultant review absorbed, section 8; amendment A1, section 9; review record, section 10). Location: main checkout `/home/zbalint/workspace/a2amx`, branch `develop`. Context: `a2amx-codescene-refactor-3j33-2026-12-08`. Tag for every change below: engineering.
 
 **Scope (may be edited):** `src/commands/team.rs` (`validate_team_session` and two new private functions next to it) and `src/commands/team/dry_run.rs`.
 **Does not touch:** any other file, any message text, the order of any output line, `dry_run_report`'s signature, tests, `docs/`, `src/daemon/launch.rs` (its real-start plan block differs: other error texts, `create = true`, harness data).
@@ -59,3 +59,18 @@ Consultant (Claude): 7 findings. Absorbed: (1) blocking design, the plan block d
 ## 9. Amendments
 
 A1 (developer BLOCKED, architect adjudicated): section 3 said `pub(super)` for `session_cwd` and `team_confine_plan`; `TeamOrigin` is private to `team.rs`, so clippy `-D warnings` rejects it (`private-interfaces`). Fixed to plain private `fn` (the child `dry_run` already imports the private `TeamOrigin` the same way). The earlier probe used `cargo check`, which does not run that lint at deny level: a spec's compile claim must be probed with the acceptance clippy command. No other change.
+
+## 10. Review record
+
+Models: architect Claude Sonnet 5.5; consultant Claude (model not confirmed, pre-lock only); developer (senior, agy) Gemini 4 Hydrogen Medium as reported; tester (omp) opencode-go/deepseek-v4.1-flash. BLOCKED/amend cycles: 1.
+
+| Where found | By | Problem | Resolution | Tag |
+| --- | --- | --- | --- | --- |
+| Draft review | consultant | The plan block in `dry_run_start` duplicated `validate_team_session`; the draft's two private helpers would have kept the copy | shape changed to one shared `team_confine_plan` plus `session_cwd` (probe 10.00 / 9.68, net -15 lines) | engineering |
+| Draft review | consultant | The claim that `ensure_grant_dirs` is a filesystem side effect was false for `create = false` | rewritten: the plan path has no side effect | engineering |
+| Implementation | developer (BLOCKED) | The spec said `pub(super)` for functions whose signature names the private `TeamOrigin`; clippy `-D warnings` rejects it (`private-interfaces`). The architect's probe used `cargo check`, not the acceptance command | amendment A1, plain private `fn`; a compile claim is probed with the acceptance clippy command | engineering |
+| Tester pass | tester | The spec called the env-text, read-order and `?` mutants unobservable "because validation reports first"; after the move the text lives in the shared function the validation calls, so the CLI prints the mutated text. The consultant's reasoning and the architect's lock both missed it | reclassified as gaps, ledger row (a pre-existing absence of a pin, not introduced here) | engineering |
+| Tester pass | tester | Survivors: separator state (M4), plan cwd (M6), env errors (M9-M12); M7 (`with_bwrap`) equivalent because `dry_run_lines` never reads `Plan::bwrap` | ledger rows; none is a security or message-delivery path (the report text only; real starts plan elsewhere) | engineering |
+
+Tester pass: 12 mutants, M1, M2, M3, M5, M8 killed, M7 equivalent, the rest gaps as above; semantics probes (confined subdir cwd, missing HOME and XDG, `team up` without `--dry-run`) match. Architect: clippy, fmt and `-D warnings` rustdoc clean; cs `team.rs` 10.00, `dry_run.rs` 9.13 to 9.68 (only the accepted `dry_run_report` five-argument finding left, recorded as not worth a parameter object).
+

@@ -309,23 +309,27 @@ async fn note_lost_messages(home: &Path, wanted: &[TeamSession]) {
     }
 }
 
-fn validate_team_session(
+fn session_cwd(origin: TeamOrigin<'_>, session: &TeamSession) -> PathBuf {
+    session
+        .cwd
+        .as_deref()
+        .map_or_else(|| origin.dir.to_owned(), |path| origin.dir.join(path))
+}
+
+/// Builds the confinement plan for a team session before anything starts.
+fn team_confine_plan(
     home: &Path,
     origin: TeamOrigin<'_>,
     session: &TeamSession,
-) -> anyhow::Result<()> {
-    let resolved_cwd = session
-        .cwd
-        .as_deref()
-        .map_or_else(|| origin.dir.to_owned(), |path| origin.dir.join(path));
-    team::validate_session_confine(session, &resolved_cwd)?;
+    resolved_cwd: &Path,
+) -> anyhow::Result<Option<crate::confine::Plan>> {
     let Some(request) = session.confine.as_ref() else {
-        return Ok(());
+        return Ok(None);
     };
     let host_home = PathBuf::from(std::env::var_os("HOME").context("HOME not set")?);
     let runtime_dir =
         PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR").context("XDG_RUNTIME_DIR not set")?);
-    let request = resolved_confine_request(request, &resolved_cwd, origin.file)?;
+    let request = resolved_confine_request(request, resolved_cwd, origin.file)?;
     let harness = Harness::infer(&session.command);
     let host = crate::confine::Host {
         home: host_home,
@@ -333,16 +337,27 @@ fn validate_team_session(
         runtime_dir,
     };
     let preflight = crate::confine::ensure_grant_dirs(&request, harness, &host, false);
-    crate::confine::plan_with_preflight(
+    let plan = crate::confine::plan_with_preflight(
         &request,
         crate::confine::PlanTarget {
             harness,
-            cwd: &resolved_cwd,
+            cwd: resolved_cwd,
             host: &host,
         },
         std::env::var_os("PATH"),
         preflight,
     )?;
+    Ok(Some(plan))
+}
+
+fn validate_team_session(
+    home: &Path,
+    origin: TeamOrigin<'_>,
+    session: &TeamSession,
+) -> anyhow::Result<()> {
+    let resolved_cwd = session_cwd(origin, session);
+    team::validate_session_confine(session, &resolved_cwd)?;
+    team_confine_plan(home, origin, session, &resolved_cwd)?;
     Ok(())
 }
 
