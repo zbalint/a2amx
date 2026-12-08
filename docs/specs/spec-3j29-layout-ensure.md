@@ -63,3 +63,5 @@ Consultant review (one round) found: the `has no parent` claim was false (reacha
 ## 9. Amendments
 
 A1 (developer BLOCKED, architect adjudicated): section 3 required the arms unchanged while the new signature takes `&Path`, so the old `directory.as_path()` (called on a `PathBuf`) does not compile for a `&Path` on this toolchain. The one-token change `let mut current = directory;` is the intended text. Section 5's differential expects exactly this one difference.
+
+A2 (architect, after the developer's report): with `ensure_directory` extracted, `cs check` still flagged Bumpy Road Ahead (two loops in the `NotFound` arm, 9.84). "Create a directory and its missing ancestors, top down, owner-only" is a domain step a reader looks for by name, so the arm's body moves unchanged into a second private function `create_with_ancestors(directory: &Path) -> anyhow::Result<()>` that `ensure_directory`'s `NotFound` arm calls. This replaces section 3's "one function; no second helper" (the consultant had called either shape defensible). The differential in section 5 expects the walk and the creation loop unchanged in the second function; the mutants of section 5 apply to it.
