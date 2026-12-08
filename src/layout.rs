@@ -147,26 +147,39 @@ impl Layout {
             self.log_dir(),
         ];
         for directory in dirs {
-            match fs::metadata(&directory) {
-                Ok(metadata) if metadata.is_dir() => {}
-                Ok(_) => anyhow::bail!("a2amx path is not a directory: {}", directory.display()),
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                    let mut missing = Vec::new();
-                    let mut current = directory.as_path();
-                    while !current.exists() {
-                        missing.push(current.to_owned());
-                        current = current
-                            .parent()
-                            .ok_or_else(|| anyhow::anyhow!("a2amx path has no parent"))?;
-                    }
-                    for path in missing.iter().rev() {
-                        fs::create_dir(path)?;
-                        fs::set_permissions(path, fs::Permissions::from_mode(0o700))?;
-                    }
-                }
-                Err(error) => return Err(error.into()),
-            }
+            ensure_directory(&directory)?;
         }
         Ok(())
     }
+}
+
+/// Makes one directory present: an existing directory is left as it is, a missing one is
+/// created with its missing ancestors, each owner-only.
+fn ensure_directory(directory: &Path) -> anyhow::Result<()> {
+    match fs::metadata(directory) {
+        Ok(metadata) if metadata.is_dir() => {}
+        Ok(_) => anyhow::bail!("a2amx path is not a directory: {}", directory.display()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            create_with_ancestors(directory)?;
+        }
+        Err(error) => return Err(error.into()),
+    }
+    Ok(())
+}
+
+/// Creates `directory` and every missing ancestor, top down, each owner-only.
+fn create_with_ancestors(directory: &Path) -> anyhow::Result<()> {
+    let mut missing = Vec::new();
+    let mut current = directory;
+    while !current.exists() {
+        missing.push(current.to_owned());
+        current = current
+            .parent()
+            .ok_or_else(|| anyhow::anyhow!("a2amx path has no parent"))?;
+    }
+    for path in missing.iter().rev() {
+        fs::create_dir(path)?;
+        fs::set_permissions(path, fs::Permissions::from_mode(0o700))?;
+    }
+    Ok(())
 }

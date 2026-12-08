@@ -2,7 +2,7 @@
 
 ## 0. Status
 
-LOCKED (consultant review absorbed, section 8). Location: main checkout `/home/zbalint/workspace/a2amx`, branch `develop`, clean tree at the commit that locks this spec. Context: `a2amx-codescene-refactor-3j29-2026-12-08`. Developer plan file: `target/scratch/3j29/plan.md`. Developer: junior (one function, no moved module, public API untouched).
+ACCEPTED (consultant review absorbed, section 8; amendments section 9; review record section 10). Location: main checkout `/home/zbalint/workspace/a2amx`, branch `develop`, clean tree at the commit that locks this spec. Context: `a2amx-codescene-refactor-3j29-2026-12-08`. Developer plan file: `target/scratch/3j29/plan.md`. Developer: junior (one function, no moved module, public API untouched).
 
 **Scope (may be edited):** `src/layout.rs` only.
 **Does not touch:** any test, any caller, any signature of a `pub` item, any error message text, `docs/`, `AGENTS.md` (the `layout` row stays true), `CHANGELOG.md`.
@@ -65,3 +65,17 @@ Consultant review (one round) found: the `has no parent` claim was false (reacha
 A1 (developer BLOCKED, architect adjudicated): section 3 required the arms unchanged while the new signature takes `&Path`, so the old `directory.as_path()` (called on a `PathBuf`) does not compile for a `&Path` on this toolchain. The one-token change `let mut current = directory;` is the intended text. Section 5's differential expects exactly this one difference.
 
 A2 (architect, after the developer's report): with `ensure_directory` extracted, `cs check` still flagged Bumpy Road Ahead (two loops in the `NotFound` arm, 9.84). "Create a directory and its missing ancestors, top down, owner-only" is a domain step a reader looks for by name, so the arm's body moves unchanged into a second private function `create_with_ancestors(directory: &Path) -> anyhow::Result<()>` that `ensure_directory`'s `NotFound` arm calls. This replaces section 3's "one function; no second helper" (the consultant had called either shape defensible). The differential in section 5 expects the walk and the creation loop unchanged in the second function; the mutants of section 5 apply to it.
+
+## 10. Review record
+
+Models: architect Claude Sonnet 5.5; consultant Claude (model not confirmed this session; pre-lock review only); developer (junior, omp) openai-codex/gpt-5.6-luna as reported (advisor not exposed); tester (omp) opencode-go/deepseek-v4.1-flash. BLOCKED/amend cycles: 1 (A1).
+
+| Where found | By | Problem | Resolution | Tag |
+| --- | --- | --- | --- | --- |
+| Draft review | consultant | The `has no parent` claim was false (reachable by a relative `--home` with a missing first component); caller list incomplete; weak `not a directory` pin; a mutant that does not compile; unstated partial-state and race behaviour; an optional second helper left to cs | spec text; the bug goes to its own spec on the owner's decision | engineering |
+| Implementation | developer | BLOCKED: the arms "unchanged" cannot hold with a `&Path` parameter (`directory.as_path()` does not compile) | amendment A1 | engineering |
+| Architect review | architect | `ensure_directory` alone left Bumpy Road Ahead (two loops in the `NotFound` arm, 9.84); the consultant had said either shape was defensible | amendment A2: `create_with_ancestors`, a named domain step; layout.rs 10.00 | engineering (the extraction names a step a reader looks for; it also clears the finding) |
+| Tester pass | tester | The spec's claim "no nested-creation test" was false: two daemon tests create two missing components, killing the `rev()` mutant | review record (no code change) | engineering |
+| Tester pass | tester | M5 (not-a-directory bail) and M6 (has-no-parent bail) survive | `docs/verification-debt.md` rows; M6 is closed by the relative `--home` fix spec | engineering |
+
+Tester pass: six mutants, four killed (`set_permissions`, mode, chmod of an existing directory, creation order), two gaps. Architect: suite 1982 passed. Result: cs `layout.rs` 9.24 to 10.00.
