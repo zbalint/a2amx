@@ -154,3 +154,15 @@ Consultant review (report m_12240, 2026-12-09), all absorbed before the lock:
 The tester's note on M5: `next_member_skips_exited_members` does not itself pin M5's behaviour (the killers are the
 assertions at old lines 405-411 and 1277-1285); that belongs to 3j38's naming work.
 
+## 9. Review record
+
+Models: architect Claude Sonnet 5.5; consultant Claude (model not confirmed, pre-lock only); developer (junior, omp) openai-codex/gpt-5.6-luna; tester (omp) opencode-go/deepseek-v4.1-flash. BLOCKED/amend cycles: 0.
+
+| Where found | By | Problem | Resolution | Tag |
+| --- | --- | --- | --- | --- |
+| Draft review | consultant | Six findings (section 8): module name clash (E0255), an equivalent mutant, repeated mutation text, scratch paths, two misplaced tests, rg escaping | all absorbed before the lock | engineering |
+| Tester pass | tester | After the last mutant the restore used `cp -p`, keeping an old mtime, and cargo reused the mutant binary: one rerun showed 26 passed, 1 failed | probe artifact, not a code problem; `touch` then rebuild gave 27 of 27; every mutant build log shows `Compiling a2amx`, so no mutant result used a stale binary | engineering |
+| Implementation | developer | `cargo fmt --check` wanted five trailing blank lines removed at module ends | removed mechanically; blank lines are outside the byte-identity check; the tester accounted for them (82 vs 81 blank lines) | engineering |
+
+Tester pass: 27 tests before and after, sorted prefix-stripped lists equal; 27 function bodies compared by extracted text, no difference; sorted-line diff exactly six `mod` and six `use super::*;` lines added and none removed; six mutants (M1 `pty_rows`, M2 picker `consumed`, M3 wheel up, M4 scan stride, M5 `next_member`, M6 `forward_or_block`) each killed with equal non-empty failing-test sets on the old and the new layout, no survivor; builds 77 to 87 s, lowest available memory 3534 MB, no guard kill. Architect: `cargo test --test attach_model` 27 passed, clippy `-D warnings`, fmt clean (the full suite runs in the pre-push Sonar gate under the memory guard), the same sort/diff and per-module counts reproduced, `git status --short` showed only the assigned paths. CodeScene scores of the new files: geometry 10.00, scroll 10.00, main 9.68, viewer_mode 9.57, input 9.25, switching 7.89, mouse 7.68 (was 3.93 for the whole file); remaining findings are the Large Methods (`input.rs:62` 136 lines, `mouse.rs:86` 146, `mouse.rs:309` 212, `switching.rs:4` 70, `switching.rs:81` 72, `viewer_mode.rs:4` 76), Large Assertion Blocks and Duplicated Assertion Blocks in `switching.rs` and `mouse.rs`, and the five-argument `test_model` in `main.rs`; all are 3j38 work. Design read: every module is one responsibility of `Model`; the three mixed-subject tests are named as such and left for 3j38; the move made the code easier to find, not only to score: engineering, not cs-driven.
+
