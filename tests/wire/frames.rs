@@ -205,3 +205,18 @@ fn mode_frame_has_a_boolean_body_and_rejects_invalid_encodings() {
         assert!(ClientFrame::decode(payload).is_err());
     }
 }
+
+#[test]
+fn a_zero_length_frame_ending_a_chunk_is_delivered_in_that_push() {
+    let mut decoder = FrameDecoder::default();
+    assert_eq!(decoder.push(&[0, 0, 0, 0]).unwrap(), vec![Vec::<u8>::new()]);
+}
+
+#[test]
+fn a_zero_length_frame_before_another_frame_keeps_order() {
+    let mut decoder = FrameDecoder::default();
+    assert_eq!(
+        decoder.push(&[0, 0, 0, 0, 0, 0, 0, 2, 7, 8]).unwrap(),
+        vec![Vec::<u8>::new(), vec![7, 8]]
+    );
+}

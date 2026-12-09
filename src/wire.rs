@@ -58,54 +58,59 @@ impl FrameDecoder {
 
         loop {
             if self.expected.is_none() {
-                while self.header_len < self.header.len() && cursor < bytes.len() {
-                    self.header[self.header_len] = bytes[cursor];
-                    self.header_len += 1;
-                    cursor += 1;
-                }
-                if self.header_len < self.header.len() {
+                let Some(length) = self.read_header(bytes, &mut cursor)? else {
                     break;
-                }
-
-                let length = u32::from_be_bytes(self.header) as usize;
-                self.header_len = 0;
-                self.header = [0; 4];
-                if length > MAX_FRAME_LEN {
-                    self.buf.clear();
-                    self.expected = None;
-                    bail!(
-                        "declared frame length {} exceeds maximum {}",
-                        length,
-                        MAX_FRAME_LEN
-                    );
-                }
+                };
                 self.expected = Some(length);
                 self.buf.clear();
-                if length == 0 {
-                    self.expected = None;
-                    frames.push(Vec::new());
-                    continue;
-                }
             }
 
-            let Some(expected) = self.expected else {
-                continue;
-            };
-            let needed = expected - self.buf.len();
-            let available = bytes.len() - cursor;
-            if available == 0 {
+            let Some(frame) = self.read_payload(bytes, &mut cursor) else {
                 break;
-            }
-            let take = needed.min(available);
-            self.buf.extend_from_slice(&bytes[cursor..cursor + take]);
-            cursor += take;
-            if self.buf.len() == expected {
-                self.expected = None;
-                frames.push(std::mem::take(&mut self.buf));
-            }
+            };
+            frames.push(frame);
         }
 
         Ok(frames)
+    }
+
+    fn read_header(&mut self, bytes: &[u8], cursor: &mut usize) -> Result<Option<usize>> {
+        while self.header_len < self.header.len() && *cursor < bytes.len() {
+            self.header[self.header_len] = bytes[*cursor];
+            self.header_len += 1;
+            *cursor += 1;
+        }
+        if self.header_len < self.header.len() {
+            return Ok(None);
+        }
+
+        let length = u32::from_be_bytes(self.header) as usize;
+        self.header_len = 0;
+        self.header = [0; 4];
+        if length > MAX_FRAME_LEN {
+            self.buf.clear();
+            bail!(
+                "declared frame length {} exceeds maximum {}",
+                length,
+                MAX_FRAME_LEN
+            );
+        }
+        Ok(Some(length))
+    }
+
+    fn read_payload(&mut self, bytes: &[u8], cursor: &mut usize) -> Option<Vec<u8>> {
+        let expected = self.expected?;
+        let needed = expected - self.buf.len();
+        let available = bytes.len() - *cursor;
+        let take = needed.min(available);
+        self.buf.extend_from_slice(&bytes[*cursor..*cursor + take]);
+        *cursor += take;
+        if self.buf.len() == expected {
+            self.expected = None;
+            Some(std::mem::take(&mut self.buf))
+        } else {
+            None
+        }
     }
 }
 
@@ -798,42 +803,42 @@ impl ClientFrame {
                 })
             }
             0x03 => {
-                if !body.is_empty() {
-                    bail!("client detach frame body must be empty");
-                }
+                require_empty_body(body, "detach")?;
                 Ok(Self::Detach)
             }
             0x04 => {
-                if !body.is_empty() {
-                    bail!("client redraw frame body must be empty");
-                }
+                require_empty_body(body, "redraw")?;
                 Ok(Self::Redraw)
             }
-            0x05 => {
-                if body.len() != 1 {
-                    bail!("client scroll frame body must be one byte");
-                }
-                Ok(Self::Scroll(byte_to_scroll(body[0])?))
-            }
+            0x05 => Ok(Self::Scroll(byte_to_scroll(single_byte_body(
+                body, "scroll",
+            )?)?)),
             0x06 => {
-                if !body.is_empty() {
-                    bail!("client release frame body must be empty");
-                }
+                require_empty_body(body, "release")?;
                 Ok(Self::Release)
             }
-            0x07 => {
-                if body.len() != 1 {
-                    bail!("client mode frame body must be one byte");
-                }
-                match body[0] {
-                    0 => Ok(Self::Mode { viewer: false }),
-                    1 => Ok(Self::Mode { viewer: true }),
-                    value => bail!("unknown client mode value {value}"),
-                }
-            }
+            0x07 => match single_byte_body(body, "mode")? {
+                0 => Ok(Self::Mode { viewer: false }),
+                1 => Ok(Self::Mode { viewer: true }),
+                value => bail!("unknown client mode value {value}"),
+            },
             _ => bail!("unknown client stream frame tag 0x{tag:02x}"),
         }
     }
+}
+
+fn require_empty_body(body: &[u8], frame: &str) -> Result<()> {
+    if !body.is_empty() {
+        bail!("client {frame} frame body must be empty");
+    }
+    Ok(())
+}
+
+fn single_byte_body(body: &[u8], frame: &str) -> Result<u8> {
+    if body.len() != 1 {
+        bail!("client {frame} frame body must be one byte");
+    }
+    Ok(body[0])
 }
 
 fn scroll_to_byte(scroll: Scroll) -> u8 {
