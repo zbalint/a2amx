@@ -306,11 +306,10 @@ fn scan_session_mouse_modes_and_picker_update() {
 }
 
 #[test]
-fn tester_survivor_guards_and_mouse_edge_cases() {
+fn wheel_in_scroll_mode_with_team_rows_scrolls_instead_of_claiming_the_row() {
     let t0 = Instant::now();
 
-    // 1. granted_top > 0 && live: in Scroll mode with granted_top == 2, wheel press 64 uses handle_mouse_button;
-    // with granted_top == 0 in Live mode, wheel release 64 also uses handle_mouse_button.
+    // granted_top > 0 && live: in Scroll mode with granted_top == 2, wheel press 64 uses handle_mouse_button.
     let mut scroll_team = test_model(true, 2, false, None, t0);
     assert_eq!(
         scroll_team.step(&[0x02, b'['], 0, t0),
@@ -330,6 +329,13 @@ fn tester_survivor_guards_and_mouse_edge_cases() {
             ],
         }
     );
+}
+
+#[test]
+fn wheel_release_in_live_mode_without_team_rows_enters_scroll_mode() {
+    let t0 = Instant::now();
+
+    // with granted_top == 0 in Live mode, wheel release 64 also uses handle_mouse_button.
     let mut top0_live = test_model(false, 0, false, None, t0);
     assert_eq!(
         top0_live.step(b"\x1b[<64;1;1m", 0, t0),
@@ -343,47 +349,13 @@ fn tester_survivor_guards_and_mouse_edge_cases() {
             ],
         }
     );
+}
 
-    // 2. viewer_decorations_visible without status_visible: on_tick emits only SetViewer.
-    let mut hidden_status = Model::new(
-        ModelConfig {
-            session: "s1".to_owned(),
-            geometry: Geometry {
-                viewport: Viewport {
-                    cols: 80,
-                    rows: 24,
-                    status_visible: false,
-                },
-                in_team: false,
-                granted_top: 0,
-            },
-            prefix: 0x02,
-            viewer: false,
-            viewer_after: Some(Duration::from_secs(1)),
-        },
-        t0,
-    );
-    assert_eq!(
-        hidden_status.on_tick(t0 + Duration::from_secs(2)),
-        vec![Intent::SetViewer { viewer: true }]
-    );
+#[test]
+fn a_team_click_release_clears_the_press_so_a_second_release_does_nothing() {
+    let t0 = Instant::now();
 
-    // 3. viewer_decorations_visible without live (picker open): on_tick emits only SetViewer.
-    let mut picker_viewer = test_model(false, 0, false, Some(Duration::from_secs(1)), t0);
-    assert_eq!(
-        picker_viewer.step(&[0x02, b'w'], 0, t0),
-        Step {
-            consumed: 2,
-            intents: vec![Intent::OpenPicker],
-        }
-    );
-    let _ = picker_viewer.picker_opened(vec![summary("s1")]);
-    assert_eq!(
-        picker_viewer.on_tick(t0 + Duration::from_secs(2)),
-        vec![Intent::SetViewer { viewer: true }]
-    );
-
-    // 4. claimed_release take() clears press so second release gives [].
+    // claimed_release take() clears press so second release gives [].
     let mut team_click_twice = test_model(true, 2, false, None, t0);
     let _ = team_click_twice.on_status(team_status("t", &["s1", "s2"]), t0);
     assert_eq!(
@@ -407,8 +379,13 @@ fn tester_survivor_guards_and_mouse_edge_cases() {
             intents: vec![],
         }
     );
+}
 
-    // 6. claimed_release session_mouse requires !viewer.
+#[test]
+fn a_viewer_does_not_forward_a_claimed_release_with_session_mouse_on() {
+    let t0 = Instant::now();
+
+    // claimed_release session_mouse requires !viewer.
     let mut viewer_team = test_model(true, 2, true, None, t0);
     let _ = viewer_team.on_output(b"\x1b[?1000h".to_vec(), t0);
     assert_eq!(
@@ -425,8 +402,13 @@ fn tester_survivor_guards_and_mouse_edge_cases() {
             intents: vec![],
         }
     );
+}
 
-    // 7. mouse_mode_toggle requires ESC [ ? prefix.
+#[test]
+fn a_mouse_mode_toggle_needs_the_escape_bracket_question_prefix() {
+    let t0 = Instant::now();
+
+    // mouse_mode_toggle requires ESC [ ? prefix.
     let mut prefix_check = test_model(false, 0, false, None, t0);
     assert_eq!(
         prefix_check.on_output(b"abc1000h".to_vec(), t0),
@@ -442,8 +424,13 @@ fn tester_survivor_guards_and_mouse_edge_cases() {
             intents: vec![],
         }
     );
+}
 
-    // 8. scan_session_mouse stride is 1 (odd offset toggle still recognized).
+#[test]
+fn a_mouse_mode_toggle_at_an_odd_offset_is_recognized() {
+    let t0 = Instant::now();
+
+    // scan_session_mouse stride is 1 (odd offset toggle still recognized).
     let mut odd_offset = test_model(false, 0, false, None, t0);
     assert_eq!(
         odd_offset.on_output(b"x\x1b[?1000h".to_vec(), t0),
@@ -459,52 +446,13 @@ fn tester_survivor_guards_and_mouse_edge_cases() {
             intents: vec![Intent::Forward(b"\x1b[<0;5;3M".to_vec())],
         }
     );
+}
 
-    // 9. Picker Attach(other) clears mouse_press.
-    let mut attach_other = test_model(true, 2, false, None, t0);
-    let _ = attach_other.on_status(team_status("t", &["s1", "s2"]), t0);
-    assert_eq!(
-        attach_other.step(b"\x1b[<0;1;1M", 0, t0),
-        Step {
-            consumed: 9,
-            intents: vec![],
-        }
-    );
-    assert_eq!(
-        attach_other.step(&[0x02, b'w'], 0, t0),
-        Step {
-            consumed: 2,
-            intents: vec![Intent::OpenPicker],
-        }
-    );
-    let _ = attach_other.picker_opened(vec![summary("s1"), summary("s2")]);
-    let _ = attach_other.step(b"j", 0, t0);
-    assert_eq!(
-        attach_other.step(b"\r", 0, t0),
-        Step {
-            consumed: 1,
-            intents: vec![Intent::Switch {
-                to: "s2".to_owned(),
-            }],
-        }
-    );
-    let _ = attach_other.attached(
-        "s2".to_owned(),
-        Attached {
-            in_team: true,
-            granted_top: 2,
-        },
-    );
-    let _ = attach_other.on_status(team_status("t", &["s1", "s2"]), t0);
-    assert_eq!(
-        attach_other.step(b"\x1b[<0;1;1m", 0, t0),
-        Step {
-            consumed: 9,
-            intents: vec![],
-        }
-    );
+#[test]
+fn only_button_zero_presses_are_remembered() {
+    let t0 = Instant::now();
 
-    // 11. Grid press and claimed press require button == 0.
+    // Grid press and claimed press require button == 0.
     let mut btn_guard = test_model(true, 2, false, None, t0);
     let _ = btn_guard.on_status(team_status("t", &["s1", "s2"]), t0);
     let _ = btn_guard.on_output(b"\x1b[?1000h".to_vec(), t0);

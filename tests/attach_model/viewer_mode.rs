@@ -80,3 +80,52 @@ fn viewer_blocks_batches_and_ignores_focus_report_for_idle_clock() {
     );
     assert_eq!(active_model.on_tick(t0 + Duration::from_secs(1)), vec![]);
 }
+
+#[test]
+fn viewer_idle_with_the_status_line_hidden_draws_no_decorations() {
+    let t0 = Instant::now();
+
+    // viewer_decorations_visible without status_visible: on_tick emits only SetViewer.
+    let mut hidden_status = Model::new(
+        ModelConfig {
+            session: "s1".to_owned(),
+            geometry: Geometry {
+                viewport: Viewport {
+                    cols: 80,
+                    rows: 24,
+                    status_visible: false,
+                },
+                in_team: false,
+                granted_top: 0,
+            },
+            prefix: 0x02,
+            viewer: false,
+            viewer_after: Some(Duration::from_secs(1)),
+        },
+        t0,
+    );
+    assert_eq!(
+        hidden_status.on_tick(t0 + Duration::from_secs(2)),
+        vec![Intent::SetViewer { viewer: true }]
+    );
+}
+
+#[test]
+fn viewer_idle_while_the_picker_is_open_draws_no_decorations() {
+    let t0 = Instant::now();
+
+    // viewer_decorations_visible without live (picker open): on_tick emits only SetViewer.
+    let mut picker_viewer = test_model(false, 0, false, Some(Duration::from_secs(1)), t0);
+    assert_eq!(
+        picker_viewer.step(&[0x02, b'w'], 0, t0),
+        Step {
+            consumed: 2,
+            intents: vec![Intent::OpenPicker],
+        }
+    );
+    let _ = picker_viewer.picker_opened(vec![summary("s1")]);
+    assert_eq!(
+        picker_viewer.on_tick(t0 + Duration::from_secs(2)),
+        vec![Intent::SetViewer { viewer: true }]
+    );
+}

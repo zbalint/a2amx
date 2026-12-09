@@ -395,3 +395,52 @@ fn select_member_clears_press_and_picker_attach_own_vs_other() {
         }
     );
 }
+
+#[test]
+fn picker_attach_to_another_session_clears_a_pending_press() {
+    let t0 = Instant::now();
+
+    // Picker Attach(other) clears mouse_press.
+    let mut attach_other = test_model(true, 2, false, None, t0);
+    let _ = attach_other.on_status(team_status("t", &["s1", "s2"]), t0);
+    assert_eq!(
+        attach_other.step(b"\x1b[<0;1;1M", 0, t0),
+        Step {
+            consumed: 9,
+            intents: vec![],
+        }
+    );
+    assert_eq!(
+        attach_other.step(&[0x02, b'w'], 0, t0),
+        Step {
+            consumed: 2,
+            intents: vec![Intent::OpenPicker],
+        }
+    );
+    let _ = attach_other.picker_opened(vec![summary("s1"), summary("s2")]);
+    let _ = attach_other.step(b"j", 0, t0);
+    assert_eq!(
+        attach_other.step(b"\r", 0, t0),
+        Step {
+            consumed: 1,
+            intents: vec![Intent::Switch {
+                to: "s2".to_owned(),
+            }],
+        }
+    );
+    let _ = attach_other.attached(
+        "s2".to_owned(),
+        Attached {
+            in_team: true,
+            granted_top: 2,
+        },
+    );
+    let _ = attach_other.on_status(team_status("t", &["s1", "s2"]), t0);
+    assert_eq!(
+        attach_other.step(b"\x1b[<0;1;1m", 0, t0),
+        Step {
+            consumed: 9,
+            intents: vec![],
+        }
+    );
+}
