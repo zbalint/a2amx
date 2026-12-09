@@ -43,7 +43,7 @@ Order of effects (unchanged): for a header the bytes are consumed into `header` 
 
 ## 4. Pins
 
-Two new tests in `tests/wire/frames.rs`, written first and shown passing on the old code (they pin the zero-length edge the refactor touches): `a_zero_length_frame_ending_a_chunk_is_delivered_in_that_push` (`push` of `[0, 0, 0, 0]` returns exactly one empty frame) and `a_zero_length_frame_before_another_frame_keeps_order` (`push` of `[0, 0, 0, 0, 0, 0, 0, 2, 7, 8]` returns the empty frame then `[7, 8]`). Differential: per-function body comparison of every other function in `wire.rs` (byte-identical); the moved header and payload statements against the old loop body; every `bail!` string in the old `push` and `decode` against the new code (character for character); the dropped `self.expected = None` assignments and the removed `length == 0` branch are the only deletions and are named in the report.
+Two new tests in `tests/wire/frames.rs`, written first and shown passing on the old code (they pin the zero-length edge the refactor touches): `a_zero_length_frame_ending_a_chunk_is_delivered_in_that_push` (`push` of `[0, 0, 0, 0]` returns exactly one empty frame) and `a_zero_length_frame_before_another_frame_keeps_order` (`push` of `[0, 0, 0, 0, 0, 0, 0, 2, 7, 8]` returns the empty frame then `[7, 8]`). Differential: per-function body comparison of every other function in `wire.rs` (byte-identical); the moved header and payload statements against the old loop body; every `bail!` string in the old `push` and `decode` against the new code (character for character); the only deletions are the dropped `self.expected = None` assignments (in the over-length error path and in the zero-length branch), the removed `length == 0` branch, the dead `let Some(expected) = self.expected else { continue }` (replaced by the `?` in `read_payload`) and the old payload step's `if available == 0 { break }` guard (its work is done by `read_payload` returning `None` while the buffer is short); they are named in the report.
 
 ## 5. Mutation plan (tester)
 
@@ -51,14 +51,18 @@ Scratch snapshot under `target/scratch/3j35-tester/` with its OWN `CARGO_TARGET_
 
 ## 6. Order of work and acceptance
 
-Move first, no other edit. Then `A2AMX_REQUIRE_BWRAP=1 cargo test --no-fail-fast`, `cargo clippy --all-targets -- -D warnings`, `cargo fmt --check`, `RUSTDOCFLAGS='-D warnings' cargo doc --no-deps`, `CS_DISABLE_VERSION_CHECK=1 cs check src/wire.rs` (expected 10.00), `git status --short` shows only `src/wire.rs`.
+Move first, no other edit. Then `A2AMX_REQUIRE_BWRAP=1 cargo test --no-fail-fast`, `cargo clippy --all-targets -- -D warnings`, `cargo fmt --check`, `RUSTDOCFLAGS='-D warnings' cargo doc --no-deps`, `CS_DISABLE_VERSION_CHECK=1 cs check src/wire.rs` (expected 10.00), `git status --short` shows only `src/wire.rs` and `tests/wire/frames.rs`.
 
 ## 7. Out of scope
 
-`encode_frame`, the server frame decoder, the length limits, any new test, other findings in other files.
+`encode_frame`, the server frame decoder, the length limits, any new test other than the two in section 4, other findings in other files.
 
 ## 8. Pre-lock review record
 
 Consultant (Claude): 7 findings, all absorbed: (1) the frame-length text is partly pinned (claim corrected); (2) `buf` is always empty when `expected` is `None`, so its `clear` calls and `header = [0; 4]` are dead and their mutants equivalent (stated; the redundant `expected = None` dropped); (3) no named test sends a zero-length frame, so two named tests were added (scope grows by one test file); (4) with no early return in `read_payload` the `length == 0` branch is redundant and was removed; (5) "decoder is reusable" reworded (no pending state, stream misaligned); (6) mutant list corrected, `--test daemon` added; (7) no duplication of the helpers (a near-duplicate of the length check in `client.rs` and `bridge.rs` is noted for a later spec). Lesson: list the invariants of an incremental decoder first; they show which statements and mutants are dead.
 
 Architect miss: the first lock commit (2b6e4d7) went out with the unamended draft because the amendment script failed on a string mismatch and the commit ran anyway; caught before any assignment and fixed in the next commit.
+
+## 9. Amendments
+
+A1 (tester BLOCKED, architect adjudicated, 2026-12-09): three sections disagreed after the consultant review was absorbed. Section 7 excluded any new test while sections 0 and 4 require two; section 6 required `git status --short` to show only `src/wire.rs` while section 0 scopes `tests/wire/frames.rs`; section 4 named two deletions as the only ones while section 3 and the diff also remove the dead `else continue` and the old `if available == 0 { break }` guard. Fixed in place in sections 7, 6 and 4. The target shape, the two pins, the mutation plan and the acceptance commands do not change. Architect miss: absorbing review finding 3 edited sections 0 and 4 but not the other sections that state the same scope, and the gate step that greps the old wording after a review-driven change was not re-run; the tester caught it before running any check.
