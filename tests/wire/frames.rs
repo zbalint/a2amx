@@ -32,9 +32,9 @@ fn frame_decoder_rejects_oversized_declared_length_before_payload() {
     let error = decoder.push(&oversized).err();
     assert!(error.is_some());
     let message = error.map_or_else(String::new, |error| error.to_string());
-    assert!(
-        message.contains("maximum") || message.contains("large"),
-        "{message}"
+    assert_eq!(
+        message,
+        "declared frame length 1048577 exceeds maximum 1048576"
     );
 }
 
@@ -218,5 +218,33 @@ fn a_zero_length_frame_before_another_frame_keeps_order() {
     assert_eq!(
         decoder.push(&[0, 0, 0, 0, 0, 0, 0, 2, 7, 8]).unwrap(),
         vec![Vec::<u8>::new(), vec![7, 8]]
+    );
+}
+
+#[test]
+fn empty_body_frames_reject_a_body_naming_the_frame() {
+    assert_eq!(
+        ClientFrame::decode(&[0x03, 0]).unwrap_err().to_string(),
+        "client detach frame body must be empty"
+    );
+    assert_eq!(
+        ClientFrame::decode(&[0x04, 0]).unwrap_err().to_string(),
+        "client redraw frame body must be empty"
+    );
+    assert_eq!(
+        ClientFrame::decode(&[0x06, 0]).unwrap_err().to_string(),
+        "client release frame body must be empty"
+    );
+}
+
+#[test]
+fn one_byte_body_frames_reject_an_empty_body_naming_the_frame() {
+    assert_eq!(
+        ClientFrame::decode(&[0x05]).unwrap_err().to_string(),
+        "client scroll frame body must be one byte"
+    );
+    assert_eq!(
+        ClientFrame::decode(&[0x07]).unwrap_err().to_string(),
+        "client mode frame body must be one byte"
     );
 }

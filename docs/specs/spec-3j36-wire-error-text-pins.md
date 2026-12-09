@@ -48,3 +48,15 @@ Any production change, changing an error text, the `ServerFrame::decode` texts, 
 ## 6. Pre-lock review record
 
 Consultant (Claude), 7 findings, all absorbed: (1) the new over-length test duplicated the existing one with the same input, so the existing test is tightened instead; (2) one test covered two behaviours, split in two; (3) the mutation line now cites every bound of 3j35 section 5 and says a `wire` survivor runs the other targets; (4) the third mutant is named; (5) the assertion form is named; (6) the `git status` line counts the untracked spec; (7) line anchors corrected. Claims in section 2 all confirmed by the consultant by reading and by the architect's grep. The consultant also walked each test input through `push` and `decode` and found no failure on the current code.
+
+## 7. Review record
+
+Models: architect Claude Sonnet 5.5; consultant Claude (model not confirmed, pre-lock only); developer (junior, omp) openai-codex/gpt-5.6-luna; tester (omp) opencode-go/deepseek-v4.1-flash. BLOCKED/amend cycles: 0.
+
+| Where found | By | Problem | Resolution | Tag |
+| --- | --- | --- | --- | --- |
+| Draft review | consultant | Seven findings (section 6): a new test duplicated an existing one, one test covered two behaviours, the mutation line restated only part of the 3j35 bounds, the third mutant was unnamed, the assertion form unnamed, `git status` ignored the untracked spec, line anchors off by one | all absorbed before the lock | engineering |
+| Tester pass | tester | The first application of mutant E2 used a Perl placeholder that Perl interpolated; the substitution aborted, the diff was empty and the unmutated build ran green | run excluded, reapplied with `sed`, killed; disclosed in the report | engineering |
+
+Tester pass: baseline 43 wire tests, build 84 s, lowest available 3487 MB; five mutants, all killed by exactly one named test: M1 frame-length text, M2 `require_empty_body` text, M3 `single_byte_body` text, E1 printed maximum (MAX_FRAME_LEN + 1), E2 swapped detach and redraw names. No survivor; the two 3j35 ledger rows (M11b, M12) are deleted in this commit. Architect: `cargo test --test wire` 43 passed (lowest available 4181 MB under the guard), clippy `-D warnings`, fmt clean, cs `tests/wire/frames.rs` 10.00, `git status --short` showed only the assigned file before this commit. Design read: the tightened test and the two new tests each pin one behaviour with literal expected strings; engineering, not cs-driven.
+
