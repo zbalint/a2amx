@@ -1,0 +1,100 @@
+# Spec 3j47: `AcceptedGrants` owns the accepted-grants file; `confirm_new_grants` takes it
+
+## 0. Status
+
+DRAFT. Context id `a2amx-codescene-refactor-3j47-2026-12-10`. Location: main checkout, branch `develop`, from the commit
+that holds this spec (6f1ce3c or later).
+
+Scope (edit): `src/commands/grants.rs`, `src/commands/team.rs`, `docs/cs-false-positive-candidates.md` (candidate 15 only),
+the spec's own review record. Does not touch: `src/grant.rs` (`Accepted`, `parse_accepted`, `render_accepted` stay),
+`src/commands/team/dry_run.rs`, `src/layout.rs`, any test, `AGENTS.md`. Behaviour-preserving: the prompt text, the order of
+reads, notices and prompt, the file content, its mode and every error message are unchanged. Public seam: the real
+`a2amx team up` command in `tests/auto_confine/` and `tests/team/dry_run.rs`.
+
+## 1. Why
+
+CodeScene flags `confirm_new_grants(home, project, accepted, new_grants, yes)` (`src/commands/grants.rs:77`, 5
+arguments). `home` and `accepted` are not a consent request: `accepted` is the whole accepted-grants map that the
+caller loaded with `load_accepted_grants(home)` (`team.rs:680`), and the callee clones it, merges the new project grants
+and saves it back through `home` (`grants.rs:94-100`). That is a load-modify-save of one file split across two modules
+with `home` and the map passed separately. `AcceptedGrants { home, projects }` names the file's contents with its
+location, owns the load and the save, and lets the confirmation consume it, so the clone goes away too.
+
+Rejected: reusing `AutoGrantConsent` (it is `team.rs`-private with a private `TeamOrigin`, the callee needs only
+`origin.dir` and never reads `dry_run`; moving it would put team-file origin into the grants module); a new
+`ConsentRequest { project, new_grants, yes }` (three values used once, a bundle for the metric); leaving the finding
+(a senior would keep it if the type read worse, see the fallback in section 3). The sibling finding
+`dry_run_report(home, origin, actions, existing, accepted)` has five distinct inputs of one report; it is recorded as
+false-positive candidate 15, not changed. The `(home, TeamOrigin)` pair travels through seven functions in `commands/team`
+and the duplicated "already running" report line in `dry_run.rs:77-82` and `team.rs:724-731` are separate follow-ups, not
+this spec.
+
+## 2. Claims
+
+| Claim | Where | How verified |
+| --- | --- | --- |
+| `confirm_new_grants` has 5 arguments, one caller, flagged | `grants.rs:77-83`, `team.rs:699-705`; `cs check` shows `grants.rs:77` Arguments = 5 | read, probed |
+| `load_accepted_grants` has one caller (`confirm_team_auto_grants`); `save_accepted_grants` has one (`confirm_new_grants`); `read_accepted_grants` is private to grants.rs | `team.rs:680`, `grants.rs:100`, `:11`; `rg 'load_accepted_grants\|save_accepted_grants\|read_accepted_grants' src tests` | probed |
+| `crate::grant::Accepted = BTreeMap<String, BTreeSet<String>>`; no other module names it outside `src/grant.rs` and `grants.rs` | `src/grant.rs:679`; `rg 'Accepted\b' src` (the other hits are `Response::Accepted`) | read, probed |
+| The non-auto path never loads the file | `team.rs:679-683` (`has_auto` guard); `tests/auto_confine/consent_prompts.rs:503 non_auto_team_skips_loading_accepted_grants` | read |
+| Order today: load (only if `has_auto`), `project_key`, per-project subset, `new_auto_grants`, escape notices, then the non-dry-run confirmation | `team.rs:679-706` | read |
+| `--yes` prints the consent lines to stderr and writes nothing; a refusal bails with `auto grants not accepted; nothing started`; acceptance merges into the full map and saves | `grants.rs:84-100` | read |
+| Tests pin the file content, mode 0600, merging a second project, refusal, EOF, dedup, seeded subtraction and the load errors | `consent_prompts.rs:4,111,222,284,342`; `tests/auto_confine/dry_run_reports.rs:119,233` | read (names) |
+
+## 3. Change
+
+In `src/commands/grants.rs`:
+
+```rust
+/// The accepted auto grants as read from `auto-grants.toml` under `home`, keyed by project directory.
+pub(super) struct AcceptedGrants {
+    home: PathBuf,
+    projects: crate::grant::Accepted,
+}
+
+impl AcceptedGrants {
+    pub(super) async fn load(home: &Path) -> anyhow::Result<Self> { /* body of load_accepted_grants */ }
+    pub(super) fn empty(home: &Path) -> Self { /* no file read, no projects */ }
+    pub(super) fn for_project(&self, key: &str) -> BTreeSet<String> { /* get(key).cloned().unwrap_or_default() */ }
+    async fn save(&self) -> anyhow::Result<()> { /* body of save_accepted_grants, over self.home and self.projects */ }
+}
+```
+
+`load_accepted_grants` and `save_accepted_grants` are replaced by `AcceptedGrants::load` and `save`;
+`read_accepted_grants` stays as it is. `confirm_new_grants(accepted: AcceptedGrants, project: &Path, new_grants:
+&[(String, String)], yes: bool)` (4 arguments) keeps its body: the `--yes` doc comment, the consent lines, the prompt,
+the refusal, the `shortcut:` comment word for word. It takes `mut accepted`, extends
+`accepted.projects.entry(project_key(project)?.to_owned()).or_default()`, calls `accepted.save().await`, and no longer
+clones the map.
+
+In `src/commands/team.rs` (`confirm_team_auto_grants`): `accepted_all` becomes
+`if has_auto { AcceptedGrants::load(consent.home).await? } else { AcceptedGrants::empty(consent.home) }`; the project
+subset reads `accepted_all.for_project(key)` instead of `get(key).cloned().unwrap_or_default()`; the call becomes
+`confirm_new_grants(accepted_all, consent.origin.dir, &new_grants, consent.yes)`. The order of load, `project_key`,
+notices and prompt, and the `!consent.dry_run && !new_grants.is_empty()` guard stay in the caller. The `use` line in
+`team.rs` swaps `load_accepted_grants` for `AcceptedGrants`.
+
+Behaviour constraints: do not reload the file before saving (the lost-acceptance window and its `shortcut:` comment are
+unchanged); the load error still precedes every notice; the non-auto path still never reads the file.
+
+Fallback: if the developer finds the non-auto path cannot keep both "never loads" and a plain `AcceptedGrants` value,
+they report `BLOCKED — SPEC ADJUDICATION REQUIRED` and the finding is recorded as false-positive candidate instead.
+
+## 4. Out of scope
+
+`dry_run_report` and `dry_run_start`; a `TeamContext { home, origin }` across `commands/team`; sharing the "already running"
+line; the lost-acceptance race; `src/grant.rs`; tests.
+
+## 5. Acceptance
+
+1. `cargo test`, `cargo clippy --all-targets -- -D warnings`, `cargo fmt --check` pass under the memory guard; the
+   architect runs the full suite fresh. No test file changes; the pins in section 2 run unchanged (contract tests).
+2. `CS_DISABLE_VERSION_CHECK=1 cs check src/commands/grants.rs src/commands/team.rs`: the `grants.rs:77` finding is gone,
+   no new finding; the architect reads the output.
+3. `rg -n 'load_accepted_grants|save_accepted_grants' src` matches nothing; `rg -n 'confirm_new_grants\(' src` shows the
+   definition and one call.
+4. Mutation (tester, scratch snapshot, bounded): in `confirm_new_grants` drop the merge of the new grants; save only the
+   new project (drop the other projects); skip the save; `for_project` returning an empty set; `empty` used on the auto
+   path; `load` called on the non-auto path (the test `non_auto_team_skips_loading_accepted_grants` must fail); `yes`
+   path saving. The tester names the failing test per mutant.
+5. `git diff --stat` lists `grants.rs`, `team.rs`, the candidates doc and the spec only.
