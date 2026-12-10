@@ -9,7 +9,7 @@ use crate::client::Client;
 use crate::wire::ClientFrame;
 
 use super::model::{Attached, Intent};
-use super::{AttachOutcome, AttachmentState, Opened, open_attachment};
+use super::{AttachOutcome, AttachRequest, AttachmentState, Opened, open_attachment};
 
 fn push_front_in_order(queue: &mut VecDeque<Intent>, intents: Vec<Intent>) {
     for intent in intents.into_iter().rev() {
@@ -86,15 +86,13 @@ impl AttachmentState {
 
     async fn attach_session(&self, session: &str) -> anyhow::Result<Opened> {
         let client = Client::connect(&self.home).await?;
-        open_attachment(
-            client,
-            &self.home,
-            session,
-            false,
-            self.model.is_viewer(),
-            self.model.viewport(),
-        )
-        .await
+        let request = AttachRequest {
+            session: session.to_owned(),
+            force: false,
+            viewer: self.model.is_viewer(),
+            viewport: self.model.viewport(),
+        };
+        open_attachment(client, &self.home, &request).await
     }
 
     async fn switch_session(&mut self, selected: String) -> anyhow::Result<Vec<Intent>> {

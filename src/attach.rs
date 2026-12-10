@@ -24,14 +24,37 @@ pub struct AttachOptions {
     pub prefix: u8,
     pub viewer_after: Option<Duration>,
 }
+
+/// What a client asks the daemon to attach: the session, whether to take it over from another client, whether to
+/// attach as a read-only viewer, and the viewport. It mirrors the `Client::attach` call it ends in.
+pub struct AttachRequest {
+    session: String,
+    force: bool,
+    viewer: bool,
+    viewport: Viewport,
+}
+
+impl AttachRequest {
+    pub fn new(session: String, force: bool, cols: u16, rows: u16) -> Self {
+        Self {
+            session,
+            force,
+            // run never attaches as a viewer; a switch from the picker carries the model's mode.
+            viewer: false,
+            viewport: Viewport {
+                cols,
+                rows,
+                status_visible: true,
+            },
+        }
+    }
+}
+
 pub async fn run(
     client: Client,
     home: &Path,
     attach_options: AttachOptions,
-    session: String,
-    force: bool,
-    cols: u16,
-    rows: u16,
+    request: AttachRequest,
 ) -> anyhow::Result<()> {
     let AttachOptions {
         prefix,
@@ -41,19 +64,10 @@ pub async fn run(
         attachment,
         in_team,
         ..
-    } = open_attachment(
-        client,
-        home,
-        &session,
-        force,
-        false,
-        Viewport {
-            cols,
-            rows,
-            status_visible: true,
-        },
-    )
-    .await?;
+    } = open_attachment(client, home, &request).await?;
+    let AttachRequest {
+        session, viewport, ..
+    } = request;
     let output = Output::start()?;
     let mut terminal = TerminalGuard::enter(output.handle()?)?;
     output.send(b"\x1b[?1049h".to_vec())?;
@@ -66,8 +80,8 @@ pub async fn run(
             home: home.to_owned(),
             prefix,
             session,
-            cols,
-            rows,
+            cols: viewport.cols,
+            rows: viewport.rows,
             in_team,
             viewer_after,
             output: output.handle()?,
@@ -91,14 +105,11 @@ struct Opened {
 async fn open_attachment(
     client: Client,
     home: &Path,
-    session: &str,
-    force: bool,
-    viewer: bool,
-    viewport: Viewport,
+    request: &AttachRequest,
 ) -> anyhow::Result<Opened> {
-    let in_team = session_in_team(home, session).await?;
-    let requested_top = viewport.desired_top(in_team);
-    let mode = if viewer {
+    let in_team = session_in_team(home, &request.session).await?;
+    let requested_top = request.viewport.desired_top(in_team);
+    let mode = if request.viewer {
         AttachMode::Viewer {
             top_rows: requested_top,
         }
@@ -109,11 +120,11 @@ async fn open_attachment(
     };
     let mut attachment = client
         .attach(
-            session,
-            force,
+            &request.session,
+            request.force,
             Size {
-                cols: viewport.cols,
-                rows: viewport.pty_rows(requested_top),
+                cols: request.viewport.cols,
+                rows: request.viewport.pty_rows(requested_top),
             },
             mode,
         )
@@ -123,8 +134,8 @@ async fn open_attachment(
     if requested_top > 0 && top_rows == 0 {
         attachment
             .send(ClientFrame::Resize {
-                cols: viewport.cols,
-                rows: viewport.pty_rows(0),
+                cols: request.viewport.cols,
+                rows: request.viewport.pty_rows(0),
             })
             .await?;
     }

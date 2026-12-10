@@ -111,3 +111,19 @@ positive candidates list (the argument is the same one in about 100 test call si
    fails on each or classifies the survivor (a tester finding that no test pins `attach --force` is a ledger row, not
    a block).
 5. `git diff --stat` lists only the five source files in section 0 and the spec.
+
+## 6. Review record
+
+Models: architect Claude Sonnet 5.5; consultant claude-opus-5-5; developer (junior, omp) openai-codex/gpt-5.6-luna; tester (omp) opencode-go/deepseek-v4.1-flash. BLOCKED/amend cycles: 0.
+
+| Where found | By | Problem | Resolution | Tag |
+| --- | --- | --- | --- | --- |
+| Draft review | consultant | The draft's wording destructured the request before `open_attachment(&request)`, which moves it (E0382) | spec states the order: open first, then destructure | engineering |
+| Draft review | consultant | Section 0 called `attach::run` crate-internal; `pub mod attach` is exported by `lib.rs`, so `AttachRequest` must be `pub` (`private_interfaces` under `-D warnings`) | wording corrected | engineering |
+| Draft review | consultant | The first shape left `viewer` outside the request, so `open_attachment` kept a loose bool and the field set looked chosen to fit the argument threshold | `viewer` became a field; the request mirrors `Client::attach` | engineering |
+| Draft review | consultant | Acceptance grep for `open_attachment(` also matches the definition; the mutation list missed a switch passing the current session | wording and mutant list corrected | engineering |
+| Developer | developer | Compile error E0425: the refused-top-rows resize in `open_attachment` still read the removed `viewport` parameter | read through `request.viewport` | engineering |
+| Architect review | architect | The new type and `run` sat against the neighbouring items with no blank line | two blank lines added in `attach.rs` | engineering |
+| Tester pass | tester | The first mutant driver had an inverted diff gate and a wrong guard path; nothing ran | fixed, scratch verified byte-identical before the rerun | process |
+
+Mutants: all ten killed (M1 and M9 `force` only by `attach_force_takes_the_session_over_from_another_attachment`; M2 switch `force: true` only by `picker_switches_sessions_and_exit_status_is_reported`, since the fake daemon ignores `force`, a known blind spot; M3 to M10 by the viewer, picker, status and resize tests). No survivors. cs: `src/attach.rs` 9.68 to 10.00 (the 7- and 6-argument findings gone), the other four files unchanged (`commands/sessions.rs` keeps its two 5-argument findings, specs to come). The change reads as an `engineering` change: the request names what a client asks the daemon to attach. `Client::attach` (5 counting the receiver) is recorded as false-positive candidate 14. Architect fresh checks under the memory guard: `cargo test` 2012 passed, 0 failed, 74 suites; clippy and `cargo fmt --check` clean.

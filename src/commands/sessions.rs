@@ -1,6 +1,6 @@
 //! Commands operating on existing sessions and messages.
 
-use crate::attach::{self, AttachOptions};
+use crate::attach::{self, AttachOptions, AttachRequest};
 use crate::client::Client;
 use crate::lookup::{find, resolve_session};
 use crate::messaging;
@@ -275,5 +275,11 @@ pub(super) async fn run_attach_command(
     let session = resolve_session(&home, &session).await?;
     let client = Client::connect(&home).await?;
     let (cols, rows) = terminal_size_with_default()?;
-    attach::run(client, &home, attach_options, session, force, cols, rows).await
+    attach::run(
+        client,
+        &home,
+        attach_options,
+        AttachRequest::new(session, force, cols, rows),
+    )
+    .await
 }

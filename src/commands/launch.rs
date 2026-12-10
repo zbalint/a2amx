@@ -1,6 +1,6 @@
 //! Session launch request construction and session creation.
 
-use crate::attach::{self, AttachOptions};
+use crate::attach::{self, AttachOptions, AttachRequest};
 use crate::cli::{Command, ConfineFlags};
 use crate::client::Client;
 use crate::confine::ConfineRequest;
@@ -231,7 +231,13 @@ pub(super) async fn run_new(
     if !stdin_is_terminal() {
         return Err(anyhow!("attach needs a terminal on stdin"));
     }
-    attach::run(client, &home, attach_options, session, false, cols, rows).await
+    attach::run(
+        client,
+        &home,
+        attach_options,
+        AttachRequest::new(session, false, cols, rows),
+    )
+    .await
 }
 
 pub(super) struct NewOptions {

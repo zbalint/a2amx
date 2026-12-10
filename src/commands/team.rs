@@ -6,7 +6,7 @@ use super::{
     grants::{auto_grants_for, confirm_new_grants, load_accepted_grants, project_key},
     launch::{NewOptions, create_session, parse_activity_watch, resolved_confine_request},
 };
-use crate::attach::{self, AttachOptions};
+use crate::attach::{self, AttachOptions, AttachRequest};
 use crate::client::Client;
 use crate::harness::Harness;
 use crate::messaging::{TeamScope, display_duration};
@@ -759,10 +759,7 @@ async fn finish_team_up(mut client: Client, tail: TeamUpTail) -> anyhow::Result<
             client,
             &tail.home,
             tail.attach_options,
-            session,
-            false,
-            attach_cols,
-            attach_rows,
+            AttachRequest::new(session, false, attach_cols, attach_rows),
         )
         .await?;
     }
