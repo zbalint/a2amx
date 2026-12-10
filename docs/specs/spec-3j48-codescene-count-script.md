@@ -313,3 +313,16 @@ score: S` where `S` is `N.NN` (one or more digits, a dot, two digits) or the lit
 Add to `main.rs` a fake-cs switch `FAKE_CS_NA=<path>` that prints `N/A` for that path, and to `scan.rs` the test
 `scan_accepts_a_not_applicable_score_and_keeps_it_in_scores`: one fixture file scored `N/A`, the run succeeds, `scores.tsv`
 holds `N/A` for it and a numeric score for the others, `scanned` counts it. Everything else stands.
+
+## Amendment 3 (architect, found at review: the file count in section 2 and acceptance 4)
+
+Section 2 says 344 tracked files have a supported extension (338 `.rs`, 5 `.mjs`, 1 `.ts`) and acceptance 4 says `scanned`
+equals the count of tracked `.rs`/`.mjs`/`.ts` files. The developer's real run reports `scanned 345`: one tracked fixture,
+`tests/fixtures/frozen_realtime.c`, has a supported extension (`.c`) that my narrower probe did not list. The script's
+selection (the 51-extension list) is the definition; the claim and the criterion were too narrow. Corrected statements:
+
+- At `0859f93` plus the spec files, 345 tracked files have a supported extension: 338 `.rs`, 5 `.mjs`, 1 `.ts`, 1 `.c`
+  (`git ls-files | grep -ciE '\.(kt|pl|...|tcl)$'` with the extension list of section 2); the 344 `info` lines of the earlier
+  probe were that probe's own file list. The 800 `warn` lines are unchanged by the extra file.
+- Acceptance 4's `scanned` equals the number of tracked files whose extension (lower-cased) is in the section 2 list, computed
+  by `git ls-files` and `grep -iE` as above, not the `.rs`/`.mjs`/`.ts` count.
