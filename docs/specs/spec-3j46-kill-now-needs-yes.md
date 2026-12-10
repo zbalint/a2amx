@@ -53,3 +53,18 @@ The tty half (`kill --now` on a terminal prompts, then skips Ctrl-D only after `
    test is required to. Also `running && !options.yes` to `false` must fail the new test (the sibling tests at `:4` and `:29` fail too, the latter after its 10 s wait; rustc warns dead_code for the unread `options.yes`, which is not a build error).
 3. `git diff --stat` lists only the test file, the ledger and the spec; `rg -n 'confirmation guard' docs/verification-debt.md`
    matches nothing.
+
+## 6. Review record
+
+Models: architect Claude Sonnet 5.5; consultant claude-opus-5-5; developer (junior, omp) openai-codex/gpt-5.6-luna; tester (omp) opencode-go/deepseek-v4.1-flash. BLOCKED/amend cycles: 0.
+
+| Where found | By | Problem | Resolution | Tag |
+| --- | --- | --- | --- | --- |
+| Draft | architect | The no-test claim named a grep that matched `tests/refs_and_list.rs:248` (`kill --exited --now`, rejected by the CLI) | claim row rewritten with the match explained | engineering |
+| Draft review | consultant | Helpers were cited to the wrong file (defined in `tests/daemon_cli/main.rs`) | anchors corrected | engineering |
+| Draft review | consultant | Spec silent on stdout, on which neighbour the cleanup copies, on the CodeScene duplication a near-copy raises, and on the collateral failures of the `false` mutant | all four stated before lock | engineering |
+| Tester pass | tester | A memguard kill (exit 99) left cargo leftovers and the next run used a stale M2 binary, giving two invalid failures | leftovers killed by pid, M3 rebuilt fresh and rerun; invalid results discarded | process |
+| Tester pass | tester | The new test does not assert `list` succeeded (the sibling does); `contains("running")` is a whole-output match | accepted: same shape as the sibling, one session in a fresh home, no mutant depends on it | accepted |
+| Tester pass | tester | M4: the test passes with `--now` removed from its args, so it pins the guard, not the argument | by design (section 5.2: the mutant is the proof) | accepted |
+
+Mutants: M1 (`yes || now` in the guard) killed by the new test; M2 (guard `false`) killed by the new test and the two siblings; M3 (refusal also writes `not killed` to stdout) killed only by the new stdout assertion, so that assertion is not vacuous. No survivors; the 3j45 ledger row is deleted. CodeScene: the near-copy raises a Code Duplication warning on `kill_and_down.rs` (line 29), accepted as in section 3; it is not a `cs-driven` change. Architect fresh checks under the memory guard: `cargo test` 2013 passed, 0 failed, 74 suites; clippy and `cargo fmt --check` clean.

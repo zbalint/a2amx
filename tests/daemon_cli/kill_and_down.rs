@@ -26,6 +26,29 @@ fn kill_running_session_requires_confirmation_without_a_terminal() {
 }
 
 #[test]
+fn kill_now_without_yes_still_refuses_without_a_terminal() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().join("state");
+    let _cleanup = Cleanup(&home);
+    assert!(run(&home, &["daemon", "start"]).status.success());
+    let created = run(&home, &["new", "--detach", "--", "sh", "-c", "sleep 30"]);
+    assert!(created.status.success(), "stderr: {}", stderr(&created));
+    let id = stdout(&created).trim().to_owned();
+
+    let refused = run(&home, &["kill", &id, "--now"]);
+
+    assert!(!refused.status.success());
+    assert_eq!(stdout(&refused), "");
+    assert_eq!(
+        stderr(&refused),
+        format!("a2amx: refusing to kill: session {id} is running; pass --yes to end it\n")
+    );
+    let listing = stdout(&run(&home, &["list"]));
+    assert!(listing.contains(&id));
+    assert!(listing.contains("running"));
+}
+
+#[test]
 fn kill_declined_at_the_prompt_leaves_the_session_running() {
     let dir = tempfile::tempdir().unwrap();
     let home = dir.path().join("state");
