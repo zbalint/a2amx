@@ -326,3 +326,16 @@ selection (the 51-extension list) is the definition; the claim and the criterion
   probe were that probe's own file list. The 800 `warn` lines are unchanged by the extra file.
 - Acceptance 4's `scanned` equals the number of tracked files whose extension (lower-cased) is in the section 2 list, computed
   by `git ls-files` and `grep -iE` as above, not the `.rs`/`.mjs`/`.ts` count.
+
+## Amendment 4 (architect, recorded at the tester's second pass: statements the implementation settled differently)
+
+Three statements of sections 3.1 and 3.2 differ from the accepted implementation. The implementation is the contract;
+the text is corrected:
+
+- Order of `scan`: argument parsing and the option-like-revision usage error (exit 2), then tree resolution, then the
+  `cs` pin check, so `scan -bad` exits 2 even where `cs` is missing or unpinned (step 1 pin and step 2 tree swap places;
+  for `--index` the tree object is written before the pin check, which only adds objects to the object database).
+- Signals: on `INT` or `TERM` the script sends `TERM` to the one child it started (`timeout`, which is the `cs` run's
+  parent and forwards the signal to `cs`), waits for it, then removes the work directory. It does not signal a process
+  group. The test pins that the recorded `timeout` and `cs` pids are gone and the scratch directory is removed.
+- Publication uses `mv -T` (output absent before the move; a directory that appears in between is not entered).
