@@ -408,6 +408,55 @@ async fn pty_subtracts_seeded_auto_grants_from_consent() -> anyhow::Result<()> {
     );
     Ok(())
 }
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn pty_no_new_grants_skips_the_consent_prompt() -> anyhow::Result<()> {
+    let bwrap = AsyncCommand::new("bwrap").arg("--version").output().await;
+    if !matches!(bwrap, Ok(output) if output.status.success()) {
+        eprintln!("skipping PTY no-new-grants test: bubblewrap unavailable");
+        return Ok(());
+    }
+    let state = tempfile::tempdir()?;
+    let project = tempfile::tempdir()?;
+    let user_home = tempfile::tempdir()?;
+    let runtime = tempfile::tempdir()?;
+    let _daemon = common::spawn_daemon_process(state.path(), user_home.path(), runtime.path());
+    let seeded = format!(
+        "[projects.{:?}]\ngrants = [\"cache\", \"cargo\"]\n",
+        project.path().to_string_lossy()
+    );
+    std::fs::write(state.path().join("state/auto-grants.toml"), &seeded)?;
+    std::fs::write(project.path().join("Cargo.toml"), "")?;
+    std::fs::write(
+        state.path().join("config/team.toml"),
+        format!(
+            "[confine]\nenabled = true\nauto = true\n[[session]]\nname = \"worker\"\ncommand = [\"sh\", \"-c\", \"sleep 30\"]\ncwd = {:?}\n",
+            project.path().to_string_lossy()
+        ),
+    )?;
+    let args = vec![
+        "--home".to_owned(),
+        state.path().to_string_lossy().into_owned(),
+        "team".to_owned(),
+        "up".to_owned(),
+        "--detach".to_owned(),
+    ];
+    let home_env = user_home.path().to_string_lossy().into_owned();
+    let runtime_env = runtime.path().to_string_lossy().into_owned();
+    let mut pty = PtyHarness::spawn_with_env_in(
+        &args,
+        state.path(),
+        project.path(),
+        &[("HOME", &home_env), ("XDG_RUNTIME_DIR", &runtime_env)],
+    )?;
+    assert_eq!(pty.wait_exit(Duration::from_secs(10))?, 0);
+    let screen = pty.screen_text();
+    assert!(!screen.contains("Accept these for auto mode"), "{screen}");
+    assert_eq!(
+        std::fs::read(state.path().join("state/auto-grants.toml"))?,
+        seeded.as_bytes()
+    );
+    Ok(())
+}
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn escape_notice_precedes_auto_confinement_summary() {

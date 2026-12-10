@@ -2,7 +2,7 @@
 
 use crate::terminal::{confirm, write_stderr, write_stdout};
 use anyhow::{Context, anyhow, bail};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
@@ -48,20 +48,36 @@ fn read_accepted_grants(path: &Path) -> anyhow::Result<crate::grant::Accepted> {
         .with_context(|| format!("invalid accepted auto-grants.toml file {}", path.display()))
 }
 
-pub(super) async fn load_accepted_grants(home: &Path) -> anyhow::Result<crate::grant::Accepted> {
-    let path = crate::layout::Layout::new(home.to_owned()).auto_grants();
-    tokio::task::spawn_blocking(move || read_accepted_grants(&path)).await?
+/// The accepted auto grants as read from `auto-grants.toml` under `home`, keyed by project directory.
+pub(super) struct AcceptedGrants {
+    path: PathBuf,
+    projects: crate::grant::Accepted,
 }
 
-async fn save_accepted_grants(
-    home: &Path,
-    accepted: &crate::grant::Accepted,
-) -> anyhow::Result<()> {
-    let path = crate::layout::Layout::new(home.to_owned()).auto_grants();
-    let content = crate::grant::render_accepted(accepted);
-    tokio::task::spawn_blocking(move || crate::omp::write_if_changed(&path, content.as_bytes()))
+impl AcceptedGrants {
+    pub(super) async fn load(home: &Path) -> anyhow::Result<Self> {
+        let path = crate::layout::Layout::new(home.to_owned()).auto_grants();
+        let projects = tokio::task::spawn_blocking({
+            let path = path.clone();
+            move || read_accepted_grants(&path)
+        })
         .await??;
-    Ok(())
+        Ok(Self { path, projects })
+    }
+
+    pub(super) fn for_project(&self, key: &str) -> BTreeSet<String> {
+        self.projects.get(key).cloned().unwrap_or_default()
+    }
+
+    async fn save(&self) -> anyhow::Result<()> {
+        let path = self.path.clone();
+        let content = crate::grant::render_accepted(&self.projects);
+        tokio::task::spawn_blocking(move || {
+            crate::omp::write_if_changed(&path, content.as_bytes())
+        })
+        .await??;
+        Ok(())
+    }
 }
 
 pub(super) fn project_key(dir: &Path) -> anyhow::Result<&str> {
@@ -75,9 +91,8 @@ pub(super) fn project_key(dir: &Path) -> anyhow::Result<&str> {
 
 /// `--yes` applies to this run only and is not saved.
 pub(super) async fn confirm_new_grants(
-    home: &Path,
+    mut accepted: AcceptedGrants,
     project: &Path,
-    accepted: &crate::grant::Accepted,
     new_grants: &[(String, String)],
     yes: bool,
 ) -> anyhow::Result<()> {
@@ -91,13 +106,13 @@ pub(super) async fn confirm_new_grants(
     if !confirm(&prompt, &refusal).await? {
         bail!("auto grants not accepted; nothing started");
     }
-    let mut accepted = accepted.clone();
     accepted
+        .projects
         .entry(project_key(project)?.to_owned())
         .or_default()
         .extend(new_grants.iter().map(|(grant, _)| grant.clone()));
     // shortcut: concurrent team up runs can lose one project's acceptance; add a file lock if repeated prompts matter.
-    save_accepted_grants(home, &accepted).await
+    accepted.save().await
 }
 
 const MAX_GIT_CONFIG_BYTES: usize = 65_536;

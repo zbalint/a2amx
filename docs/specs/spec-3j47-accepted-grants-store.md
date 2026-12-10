@@ -148,3 +148,19 @@ is a contract test: it passes on the current code, so there is no red phase; the
 the test must fail on it, and runs the new test five times for flakes). No `src/` change, no new helper.
 
 Everything else in the spec stands. Acceptance gains: `cargo test --test auto_confine pty_no_new_grants` shows 1 passed.
+
+## Review record
+
+Models: architect Claude Sonnet 5.5; consultant claude-opus-5-5; developer (junior, omp) openai-codex/gpt-5.6-luna; tester (omp) opencode-go/deepseek-v4.1-flash. BLOCKED/amend cycles: 1 BLOCKED (amendment 1) and one tester-driven amendment (amendment 2).
+
+| Where found | By | Problem | Resolution | Tag |
+| --- | --- | --- | --- | --- |
+| Draft review | consultant | Findings F1 to F4 (Option and path shape, load/modify/save split across modules, placeholder `empty` constructor reaching save, orphaned std import under `-D warnings`) | spec redesigned to `AcceptedGrants` with `Option` on the auto path | engineering |
+| Lock | architect | First lock commit 22f24d9 held the unedited draft: the edit script raised AssertionError (anchor wrapped across two lines) but `git commit` ran as a separate statement | corrective commit ca1667e, local only, never pushed; rule: chain commit behind the edit with `&&` and require "written" | process |
+| Implementation | developer (BLOCKED) | The locked let-chain with two `&&` raised a new CodeScene Complex Conditional at `team.rs:692`, against acceptance 2 | verified real; amendment 1 (f1356d8): `confirmable` intermediate with one `&&`; the pre-lock review had not run `cs` on the guard shape | engineering |
+| Tester pass | tester | M9 (drop `&& !new_grants.is_empty()`) survived: a real PTY run showed the consent prompt with every grant already accepted; no test pinned it on the old code either | closed by a test, not ledgered (amendment 2): `pty_no_new_grants_skips_the_consent_prompt`; M9 now killed by it | gap |
+| Implementation | developer | New test left unformatted (one `assert!` over three lines); the developer's clippy runs were killed twice by memguard at 1,998 and 1,974 MB with two analyzer processes resident | architect ran `cargo fmt` check, clippy (guard floor 1800 MB, a lower floor than the usual 2000; clean) and the full `cargo test` itself | process |
+| Tester pass | tester | The new test has no positive control that the auto path was reached (an auto-confinement-off change would still pass it) | accepted: the sibling auto tests pin that the path is reached; M9 and the prompt-text assertion are what this test is for | accepted |
+| Tester pass | tester | After a memguard kill the retry reused a fingerprint from the killed run | fresh rebuild forced per mutant (touch, remove binaries, require `Compiling a2amx`) | process |
+
+Mutants: M1 to M8, M10, M11 killed on the first pass; M9 survived, killed after amendment 2 by the new test; extra M12 (unconditional save at the top of `confirm_new_grants`) killed by `pty_no_and_eof_refuse_without_starting_or_writing` and `refusal_blocks_auto_start_and_yes_is_one_run_only`. Unpinned and accepted, as section 3 says: the load-error-before-notice order and the no-reload-before-save shortcut. Tag note: the refactor is `engineering` (it replaces a load/clone/merge/save split with one owner of the file); amendment 1 is `engineering` (one `&&` reads the same as before). CodeScene: `grants.rs` and `team.rs` both 10.00, no warnings. Architect fresh checks: `cargo test` exit 0, clippy `--all-targets -D warnings` and `cargo fmt --check` clean, `git diff --check` clean, the two acceptance greps as specified.

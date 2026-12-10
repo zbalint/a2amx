@@ -3,7 +3,7 @@ mod dry_run;
 
 use self::dry_run::dry_run_report;
 use super::{
-    grants::{auto_grants_for, confirm_new_grants, load_accepted_grants, project_key},
+    grants::{AcceptedGrants, auto_grants_for, confirm_new_grants, project_key},
     launch::{NewOptions, create_session, parse_activity_watch, resolved_confine_request},
 };
 use crate::attach::{self, AttachOptions, AttachRequest};
@@ -16,7 +16,7 @@ use crate::terminal::confirm;
 use crate::terminal::{stdin_is_terminal, terminal_size_with_default, write_stderr, write_stdout};
 use crate::wire::SessionSummary;
 use anyhow::{Context, anyhow, bail};
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeSet, HashSet};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -677,33 +677,23 @@ async fn confirm_team_auto_grants(
         )
     });
     let accepted_all = if has_auto {
-        load_accepted_grants(consent.home).await?
-    } else {
-        BTreeMap::new()
-    };
-    let project_key = if has_auto {
-        Some(project_key(consent.origin.dir)?.to_owned())
+        Some(AcceptedGrants::load(consent.home).await?)
     } else {
         None
     };
-    let accepted = project_key
-        .as_ref()
-        .and_then(|key| accepted_all.get(key))
-        .cloned()
-        .unwrap_or_default();
+    let accepted = match &accepted_all {
+        Some(all) => all.for_project(project_key(consent.origin.dir)?),
+        None => BTreeSet::new(),
+    };
     let new_grants = team::new_auto_grants(actions, &accepted);
     for output in team::escape_notices(actions, crate::grant::all()) {
         write_stderr(output.into_bytes()).await?;
     }
-    if !consent.dry_run && !new_grants.is_empty() {
-        confirm_new_grants(
-            consent.home,
-            consent.origin.dir,
-            &accepted_all,
-            &new_grants,
-            consent.yes,
-        )
-        .await?;
+    let confirmable = if consent.dry_run { None } else { accepted_all };
+    if let Some(all) = confirmable
+        && !new_grants.is_empty()
+    {
+        confirm_new_grants(all, consent.origin.dir, &new_grants, consent.yes).await?;
     }
     write_auto_summaries(actions).await?;
     Ok(accepted)
