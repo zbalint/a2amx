@@ -301,3 +301,15 @@ behaviour, gate step 7 missed it). Ruling: section 3.3 governs. For equal report
 `category` block with every delta `0`, then the `changed` header line and the `added` header line, separated by one empty line
 each, and nothing else. The test is renamed `compare_of_equal_reports_has_no_changed_or_added_rows` and pins that exact stdout
 (literal). Everything else in the spec stands.
+
+## Amendment 2 (BLOCKED, developer: real `cs` prints `Code health score: N/A`)
+
+Section 3.2 step 7 allowed only `N.NN` as the score. The real pinned `cs` prints `Code health score: N/A` for a file with
+nothing it can score (a fixture holding only comments or attributes): 10 of the 344 files at `0859f93`, for example
+`.semgrep/tests/terminal-types-outside-emulator.rs`, and every other file prints `N.NN`. My probe counted `info` lines and never
+looked at the score text, so claim row 4 ("nothing else") was true of the line kinds and false of the score format (gate step 9:
+a claim recorded as probed that I had not probed at the level the rule needs). Ruling: step 7 accepts `info: PATH:1: Code health
+score: S` where `S` is `N.NN` (one or more digits, a dot, two digits) or the literal `N/A`; `scores.tsv` keeps `S` as printed.
+Add to `main.rs` a fake-cs switch `FAKE_CS_NA=<path>` that prints `N/A` for that path, and to `scan.rs` the test
+`scan_accepts_a_not_applicable_score_and_keeps_it_in_scores`: one fixture file scored `N/A`, the run succeeds, `scores.tsv`
+holds `N/A` for it and a numeric score for the others, `scanned` counts it. Everything else stands.
