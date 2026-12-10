@@ -156,3 +156,20 @@ The consultant read all eleven mutants against `model.rs`: the old test fails ea
 each (P5 and P8 leave unused-variable warnings, not errors; P9 at line 248, not 241). Nothing was executed; the
 tester's pass is the probe.
 
+## 9. Review record
+
+Models: architect Claude Sonnet 5.5; consultant Claude (model not confirmed, pre-lock only); developer (junior, omp) openai-codex/gpt-5.6-luna; tester (omp) opencode-go/deepseek-v4.1-flash. BLOCKED/amend cycles: 0.
+
+| Where found | By | Problem | Resolution | Tag |
+| --- | --- | --- | --- | --- |
+| Draft review | consultant | Three findings (section 8): test 2's name covered half its statements, P1 is killed only through the empty read, brace-indentation wording | all absorbed before the lock | engineering |
+| Tester pass | tester | Own mutant E1 (`pass_through` without `live &&`, `model.rs:202`) survives old and new tests: no test turns session mouse on and steps a mouse report outside Live mode | gap, ledger row; not a regression of this spec | engineering |
+| Tester pass | tester | Own mutant E3 (Picker arm `consumed: 1` becomes `segment.len()`, `model.rs:241`) survives: every picker step in the old test is a one-byte segment | gap, ledger row | engineering |
+| Tester pass | tester | P1's offset-at-the-end half is unpinned and `Picker` and `Scroll` mode panic on `segment[..1]` at `offset == len` (probe: `model.rs:239,246`); the suite kills P1 only through the idle-timer tick | gap named in section 6 before the lock, ledger row | engineering |
+| Tester pass | tester | Plain `setsid timeout ... <bin>` forks and returns at once in this environment, so a run can be read before the binary finishes; the tester used `setsid -w` | process note, stored as memory 6ecde574 by the tester; the bound text stays as it is, no run was affected | engineering |
+| Architect review | architect | CodeScene: `input.rs` 9.25 to 9.38, the 136-line Large Method is gone, but two Code Duplication findings are new (tests 1 and 2 repeat the expected idle-timeout tick vector) | recorded; the shared expected-value literal is a candidate for the assertion-literals spec | engineering; the file score is better, two findings introduced |
+
+Tester pass: 36 old and 42 new tests passed, five repeat runs of the `input::` filter stable; line multiset delta exactly one removed `fn` line, seven added `fn` lines, six `#[test]`, six `}`, six `let t0`, two `let after`; P1-P11 killed in both layouts by the named new test (OLD layout by the giant test), with extra failing tests listed for P3, P4, P5, P7, P8, P9, P10 in other modules (all expected shared paths); every mutant build log showed a `Compiling a2amx` line; the restored source was touched and compared.
+
+Architect fresh checks: `cargo test --test attach_model` 42 passed under the memory guard; `cargo clippy --all-targets -- -D warnings` clean; `cargo fmt --check` clean; `git diff --check` clean; no suppression added; sorted statement multiset of the old test and the seven new ones identical apart from the `fn` line and the extra `let t0` and `let after` lines; the diff touches only `tests/attach_model/input.rs`.
+

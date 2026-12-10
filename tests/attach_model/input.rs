@@ -59,7 +59,7 @@ fn step_open_picker_then_filter_key_in_same_read() {
 }
 
 #[test]
-fn step_guards_pass_through_segmentation_and_mode_dispatch() {
+fn an_empty_read_or_an_offset_at_the_end_consumes_nothing_and_keeps_the_viewer_idle_timer() {
     let t0 = Instant::now();
     let after = Some(Duration::from_secs(10));
 
@@ -87,6 +87,12 @@ fn step_guards_pass_through_segmentation_and_mode_dispatch() {
             Intent::Output(viewer::marker(80, 24)),
         ]
     );
+}
+
+#[test]
+fn a_focus_report_or_a_later_segment_does_not_reset_the_viewer_idle_timer() {
+    let t0 = Instant::now();
+    let after = Some(Duration::from_secs(10));
 
     // Focus report at offset 0 and non-zero offset do NOT call viewer.own_input.
     let mut model = test_model(false, 0, false, after, t0);
@@ -112,6 +118,12 @@ fn step_guards_pass_through_segmentation_and_mode_dispatch() {
             Intent::Output(viewer::marker(80, 24)),
         ]
     );
+}
+
+#[test]
+fn other_input_at_offset_zero_resets_the_viewer_idle_timer() {
+    let t0 = Instant::now();
+    let after = Some(Duration::from_secs(10));
 
     // Non-focus input at offset 0 resets viewer_after timer.
     let mut model = test_model(false, 0, false, after, t0);
@@ -123,6 +135,11 @@ fn step_guards_pass_through_segmentation_and_mode_dispatch() {
         }
     );
     assert_eq!(model.on_tick(t0 + Duration::from_secs(10)), vec![]);
+}
+
+#[test]
+fn a_live_mouse_report_is_forwarded_raw_when_the_session_has_mouse_mode_and_no_team_rows() {
+    let t0 = Instant::now();
 
     // pass_through: live + session_mouse + !viewer + granted_top == 0 forwards raw mouse report.
     let mut model = test_model(false, 0, false, None, t0);
@@ -134,6 +151,11 @@ fn step_guards_pass_through_segmentation_and_mode_dispatch() {
             intents: vec![Intent::Forward(b"\x1b[<64;1;1M".to_vec())],
         }
     );
+}
+
+#[test]
+fn a_viewer_does_not_pass_mouse_reports_through_and_the_wheel_scrolls() {
+    let t0 = Instant::now();
 
     // With viewer=true and granted_top=0, pass_through is false: wheel 64 enters scroll mode.
     let mut viewer_model = test_model(false, 0, true, None, t0);
@@ -150,6 +172,11 @@ fn step_guards_pass_through_segmentation_and_mode_dispatch() {
             ],
         }
     );
+}
+
+#[test]
+fn a_segment_ends_at_a_later_mouse_report_and_scroll_mode_takes_one_byte_a_step() {
+    let t0 = Instant::now();
 
     // segment_end stops at a later mouse report (start > offset).
     let mut seg_model = test_model(false, 0, false, None, t0);
@@ -181,6 +208,11 @@ fn step_guards_pass_through_segmentation_and_mode_dispatch() {
             intents: vec![Intent::Scroll(Scroll::Bottom), Intent::Redraw],
         }
     );
+}
+
+#[test]
+fn in_the_picker_a_mouse_report_is_swallowed_and_only_a_lone_escape_cancels() {
+    let t0 = Instant::now();
 
     // Picker mode: mouse report at offset is consumed whole with no intents;
     // escape_alone uses full read == [0x1b] (so b"x\x1b" at offset 1 does NOT cancel).
