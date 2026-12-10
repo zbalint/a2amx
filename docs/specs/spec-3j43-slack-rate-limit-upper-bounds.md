@@ -89,8 +89,7 @@ async fn rate_limit_429_without_a_hint_waits_at_most_the_cap() {
 
 Both are contract tests: they pass on the current code (no red phase). They copy their neighbours' setup on purpose;
 the duplication flag is expected and the setup refactor stays a separate decision (section 4). The first test's cap is set well above the real wait on purpose: only the mutant sleeps the cap, so a 5 s cap with a `< 4 s` bound gives a 3 s load margin over the 1 s wait at no cost to a green run; the second leaves
-480 ms over a 20 ms wait, the margin of the existing capped-header test. Both tests assert only an upper bound where
-the lower bound is already pinned by `rate_limit_429_waits_the_retry_after_header_and_succeeds` and the 3j42 test.
+480 ms over a 20 ms wait, the margin of the existing capped-header test. The second test asserts only an upper bound, and the first adds the upper bound to a lower bound that is already pinned by `rate_limit_429_waits_the_retry_after_header_and_succeeds` and the 3j42 test.
 
 ## 4. Out of scope
 
@@ -107,3 +106,16 @@ mutant is not in the ledger); asserting the request count (the existing tests pi
    states whether either new test could be flaky under load (each has an upper bound).
 3. `cargo clippy --all-targets -- -D warnings`, `cargo fmt --check`, `git diff --stat` shows one file.
 4. After acceptance the architect removes the M1b and E ledger rows from `docs/verification-debt.md`.
+
+## 6. Review record
+
+Models: architect Claude Sonnet 5.5; consultant claude-opus-5-5; developer (junior, omp) openai-codex/gpt-5.6-luna; tester (omp) opencode-go/deepseek-v4.1-flash. BLOCKED/amend cycles: 0.
+
+| Where found | By | Problem | Resolution | Tag |
+| --- | --- | --- | --- | --- |
+| Draft review | consultant | Test one's 1 s load margin over a 1 s wait could be widened at no cost: only the mutant sleeps the cap | cap 5 s with a `< 4 s` bound (3 s margin) | engineering |
+| Draft review | consultant | Section 1 said an existing upper bound "a 1 s wait would also satisfy"; the capped-header bound is not met by a 1 s wait | reworded: no existing upper bound is crossed by either mutant's wait | engineering |
+| Tester pass | tester | Section 3 said both tests assert only an upper bound; test one also asserts the lower bound | prose corrected in this commit | engineering |
+| Tester pass | tester | Fallback constant 1 s changed to 1500 ms survives: the only no-hint test with a large cap bounds it to [1 s, 2 s) (the consultant predicted this tolerance band) | gap, ledger row, owner approval pending | engineering |
+
+Mutants: E (`value >= 1.0`) fails only the first new test; M1b fails only the second; `>` for `>=` in the cap is equivalent; cap branch removed, fallback 0 s and 2 s are killed by existing tests, `.min` to `.max` by the second new test and the infinite-header test; the 1500 ms fallback survives (ledger). The M1b and E ledger rows are removed. Developer: 92 to 94 tests; cs `tests/slack/rest.rs` 6.49 unchanged with two expected duplication warnings. Architect fresh checks under the memory guard: see the commit. Tag: both tests `engineering`; no `cs-driven` change.
