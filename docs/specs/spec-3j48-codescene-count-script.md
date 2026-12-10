@@ -339,3 +339,44 @@ the text is corrected:
   parent and forwards the signal to `cs`), waits for it, then removes the work directory. It does not signal a process
   group. The test pins that the recorded `timeout` and `cs` pids are gone and the scratch directory is removed.
 - Publication uses `mv -T` (output absent before the move; a directory that appears in between is not entered).
+
+## Review record
+
+Models: architect Claude Sonnet 5.5; consultant claude-opus-5-5; developer (junior, omp) openai-codex/gpt-5.6-luna; tester
+(omp) opencode-go/deepseek-v4.1-flash. BLOCKED/amend cycles: 2 BLOCKED (amendments 1 and 2), 2 architect amendments (3 and
+4). Spec commits 47e6d3c (lock), a4c592b, fb30dab, 0aa9ae6, b63bb05. Scope grew by `docs/verification-debt.md` (three
+rows below), the ledger the AGENTS.md verification standard requires, and by `tests/codescene_count/fake_cs.sh` (the fake `cs`
+as its own shell file, see the last table row).
+
+| Where found | By | Problem | Resolution | Tag |
+| --- | --- | --- | --- | --- |
+| Draft review | consultant | Five high findings on the first draft (cs `:` and glob handling in `--file-list`, path scoring, rules-file threshold adding findings, stderr and exit handling, report layout) and nine further findings | spec rewritten before lock | engineering |
+| Lock | architect | Spec stated the same behaviour twice after the rewrite (3.3 headers-only vs a test named `..._is_empty`); gate step 7 not re-run on test names | BLOCKED 1, amendment 1 (a4c592b) | process |
+| Implementation | developer (BLOCKED) | Real `cs` prints `Code health score: N/A` for 10 of 344 files; my probe counted `info` lines and never read the score text | amendment 2 (fb30dab): `N.NN` or `N/A`; lesson: probe a format regex against every real output line | process (architect miss) |
+| Architect review | architect | Spec counted 344 supported files; a tracked `tests/fixtures/frozen_realtime.c` makes it 345 | amendment 3 (0aa9ae6) | process (architect miss) |
+| Architect review | architect | `scan --index` without `--out` wrote to `target/codescene-count/unknown` (default derived from `rev-parse "--index^{tree}"`); `compare` had five copies of the delta formatting and one awk launch per finding | developer fixes F1 and F2, new tests for both default paths | engineering |
+| Tester pass 1 | tester | Mutants M15 (score format), M19 (uppercase extension), M23 (summary counted after-rules findings) survived; the working-directory assertion could never match (`\\n` literal); working-tree and `--index` tests pinned only tree selection because the fake never read file content; N/A, rules and failure tests asserted less than the spec says; option-like revision checked after the `cs` pin | developer T1 to T10: new tests, fake `cs` logs file content and fails on a listed path missing from its cwd, usage check before the pin, extra tests for negative deltas, numeric line order and submodule mode | engineering |
+| Tester pass 1 addendum | tester | An export of HEAD instead of the resolved tree was invisible to all tests | closed by the content log and missing-path failure of the fake (probed by a HEAD-export mutant) | engineering |
+| Design read | consultant | R1: `compare` printed an empty candidate count and a shifted delta for a finding that disappears (empty awk field collapsed by `IFS=$'\t' read`); no test | fixed with test `compare_reports_a_rule_that_disappears` | engineering (bug) |
+| Design read | consultant | R2: compare data passed four times through a tagged C/A stream, a filler column and two read loops | one awk with a mode argument and sort pipes, output byte-identical | engineering |
+| Design read | consultant | R3: the `--index` test made its unstaged edit after the scan and never checked the tree sha | edit before the run, tree line equals `git write-tree` | engineering |
+| Design read | consultant | F1 category counts unvalidated, F2 dotless names matched as extensions, F3 tab in a finding detail truncates a row, F6 child pid depends on bash, F7 `mv` race, F4 cleanups | all fixed with tests except F4a, F4b, F9 (not done: no gain), F5 (order recorded in amendment 4), F8 (one comment) | engineering |
+| Tester pass 2 | tester | N4 (present but invalid category count) survived; amendment text and implementation differed on scan order, signal target and `mv -T` | test `compare_rejects_a_non_numeric_category_count` (red probe by removing the guard); amendment 4 (b63bb05) | engineering, process |
+| Tester pass 2 | tester | Deviation: the tester copied a mutated script over the checkout's untracked script for one probe and restored it (sha256 and git status unchanged) | recorded; no tracked file touched | process |
+| Developer | developer | One memguard-free smoke wrapper used the wrong awk field and failed its own integer assertion after the diff and count checks passed | corrected and rerun | process |
+| Developer | developer | Fake `cs` held as a 75-line shell string in `main.rs` (`write_fake_cs`) | the architect's checkpoint (`scan --index` compared with the base report) listed it as a new Large Method; moved to `tests/codescene_count/fake_cs.sh` via `include_str!`, shellcheck clean | engineering (also clears the finding) |
+
+Mutants: round 1 killed 20 of 23 (M15, M19, M23 closed by tests); round 2 killed all of M1 to M23 and N1 to N3, N5, N6, N9, N10;
+N4 killed by the new test; N7 equivalent, N8 no seam, N11 unobservable (three ledger rows in `docs/verification-debt.md`).
+No gap remains open. The script writes only under `target/`, touches no delivery, consent or security path.
+
+Fresh checks by the architect on the final tree: `shellcheck` clean, `cargo fmt --check`, `git diff --check`,
+`cargo clippy --all-targets -- -D warnings`, full `cargo test` 2055 passed in 75 suites (`codescene_count` 41), real `cs` 1.0.58
+scans of one tree twice byte-identical (345 scanned, 800 findings). Design tag: no change here exists to satisfy
+CodeScene; the script is a tool, not a refactor.
+
+CodeScene checkpoint (the script's own `scan --index` against the HEAD report at `0aa9ae6`, same `cs` 1.0.58, both rules none):
+the candidate tree added 7 findings, all in the new tests (Large Method in `main.rs`, cleared by the fake `cs` extraction; six
+Large Assertion Blocks in `scan.rs`). The six assertion-block findings are accepted: the tests assert the exact output
+lines of a script, the same shape as the 133 existing findings of this kind, and splitting the asserts to clear the finding
+would not read better. They are listed for the owner with the other test findings, not suppressed.
