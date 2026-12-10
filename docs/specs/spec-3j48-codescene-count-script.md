@@ -243,7 +243,7 @@ for what it pins.
     no `target/scratch/codescene-count.*` and no running fake `cs`.
 
 `compare.rs`: `compare_reports_category_and_rule_deltas_and_the_added_findings` (exact stdout for two scans),
-`compare_ignores_line_moves` (same key, other lines, no change), `compare_of_equal_reports_is_empty`,
+`compare_ignores_line_moves` (same key, other lines, no change), `compare_of_equal_reports_has_no_changed_or_added_rows`,
 `compare_accepts_reports_whose_rules_differ_and_prints_both`, `compare_refuses_reports_from_different_cs_builds` and
 `compare_refuses_a_missing_report_file`.
 
@@ -292,3 +292,12 @@ so they do not depend on the host git configuration.
 
 `scripts/` holds the repo's maintenance scripts (`prepush-*.sh`, `install.sh`); this is another. The tests live under
 `tests/codescene_count/` because the script has a command line contract worth pinning; the fake `cs` keeps them hermetic.
+
+## Amendment 1 (BLOCKED, developer: compare output for equal reports)
+
+Section 3.3 says that with no differences the `changed` and `added` sections hold only their header line; section 4 named the
+test `compare_of_equal_reports_is_empty`, which reads as empty output. The contradiction is real (two statements of one
+behaviour, gate step 7 missed it). Ruling: section 3.3 governs. For equal reports `compare` prints the two header lines, the
+`category` block with every delta `0`, then the `changed` header line and the `added` header line, separated by one empty line
+each, and nothing else. The test is renamed `compare_of_equal_reports_has_no_changed_or_added_rows` and pins that exact stdout
+(literal). Everything else in the spec stands.
