@@ -115,12 +115,17 @@ fn confine_block(session: &SessionSummary) -> String {
     block
 }
 
+/// How a kill goes: whether to skip the confirmation prompt and whether to skip the graceful exit.
+pub(super) struct KillOptions {
+    pub(super) yes: bool,
+    pub(super) now: bool,
+}
+
 pub(super) async fn run_kill(
     home: PathBuf,
     reference: Option<String>,
     exited: bool,
-    yes: bool,
-    now: bool,
+    options: KillOptions,
 ) -> anyhow::Result<()> {
     let mut client = Client::connect(&home).await?;
     let sessions = client.sessions().await?;
@@ -129,7 +134,7 @@ pub(super) async fn run_kill(
     }
 
     let reference = reference.ok_or_else(|| anyhow!("kill requires a session or --exited"))?;
-    kill_one(&mut client, &sessions, &reference, yes, now).await
+    kill_one(&mut client, &sessions, &reference, options).await
 }
 
 async fn kill_exited(client: &mut Client, sessions: &[SessionSummary]) -> anyhow::Result<()> {
@@ -162,13 +167,12 @@ async fn kill_one(
     client: &mut Client,
     sessions: &[SessionSummary],
     reference: &str,
-    yes: bool,
-    now: bool,
+    options: KillOptions,
 ) -> anyhow::Result<()> {
     let target = find(sessions, reference);
     let id = target.map_or_else(|| reference.to_owned(), |session| session.id.clone());
     let running = target.is_some_and(|session| session.exit_code.is_none());
-    if running && !yes {
+    if running && !options.yes {
         let prompt = format!("Killing {id} ends a running session. Continue? [y/N] ");
         if !confirm(
             &prompt,
@@ -179,7 +183,7 @@ async fn kill_one(
             return write_stdout(b"not killed\n".to_vec()).await;
         }
     }
-    client.kill(id, now).await
+    client.kill(id, options.now).await
 }
 
 pub(super) async fn run_reset(home: PathBuf, reference: String) -> anyhow::Result<()> {

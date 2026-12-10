@@ -18,8 +18,8 @@ use self::{
     home::resolve_home,
     launch::run_new,
     sessions::{
-        run_attach_command, run_cancel, run_confine_show, run_explain, run_kill, run_list,
-        run_messages, run_reset, run_screen,
+        KillOptions, run_attach_command, run_cancel, run_confine_show, run_explain, run_kill,
+        run_list, run_messages, run_reset, run_screen,
     },
     team::{ResetArgs, UpOptions, run_team_down, run_team_reset, run_team_status, run_team_up},
 };
@@ -82,7 +82,7 @@ pub async fn run(cli: Cli) -> Result<ExitCode> {
             exited,
             yes,
             now,
-        } => succeeded(run_kill(home, session, exited, yes, now).await),
+        } => succeeded(run_kill(home, session, exited, KillOptions { yes, now }).await),
         Command::Reset { session } => succeeded(run_reset(home, session).await),
         Command::Explain { session } => succeeded(run_explain(home, session).await),
         Command::Screen { session, rows } => succeeded(run_screen(home, session, rows).await),

@@ -74,3 +74,18 @@ statements in the same order.
    `reference` handling untouched. The tester names the test that fails on each (expected: the kill refusal, decline
    and `--now` tests) or classifies the survivor.
 5. `git diff --stat` lists only the two source files and the spec.
+
+## 6. Review record
+
+Models: architect Claude Sonnet 5.5; consultant claude-opus-5-5; developer (junior, omp) openai-codex/gpt-5.6-luna; tester (omp) opencode-go/deepseek-v4.1-flash. BLOCKED/amend cycles: 0.
+
+| Where found | By | Problem | Resolution | Tag |
+| --- | --- | --- | --- | --- |
+| Draft review | consultant | False claim: `team down` takes the same two flags as `kill`; it has only `--now` and no prompt, only `daemon stop` shares the pair | rejected-alternative text rewritten on the true fact | engineering |
+| Draft review | consultant | The draft left `&KillOptions` or by value open | one form fixed: plain struct, by value, like `UpOptions` and `ResetArgs` | engineering |
+| Draft review | consultant | Claims row 3 anchor `139-158` for `kill_exited` was `135-158` | corrected | engineering |
+| Draft review | consultant | Enum `KillRequest` alternative not recorded | added to the rejected alternatives | engineering |
+| Tester pass | tester | First M1 run built the unmutated checkout (a missing `cd`), a false 14/14 pass | fixed and rerun with a cargo-metadata target check; the invalid run discarded | process |
+| Tester pass | tester | No test runs `kill --now` without `--yes` on a running session, so `running && !(yes \|\| now)` would survive | ledger row in `docs/verification-debt.md` (gap, confirmation path, not delivery) | gap |
+
+Mutants: M1 to M6 all killed (M1 by 7 tests, M2 by 9, M3 only by `kill_now_skips_ctrl_d`, M4 by 5, M5 by the refusal and decline tests, M6 by 8). No survivors among the listed mutants; the unlisted `yes || now` mutant is the ledger row. cs: `commands/sessions.rs` 9.68 to 10.00 (both argument findings gone), `commands.rs` 10.00. The change is `engineering-marginal` per the consultant (a senior would not have bothered at 5 arguments, and the result reads no worse: `KillOptions` names the consent and the method of one kill). Architect fresh checks under the memory guard: `cargo test` 2012 passed, 0 failed, 74 suites; clippy and `cargo fmt --check` clean; `cs check` 10.00 on both files.
