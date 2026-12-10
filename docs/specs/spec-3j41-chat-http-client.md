@@ -111,3 +111,23 @@ The architect changes the `chat_http` row of the `AGENTS.md` module table to "Bl
 clients: the `Transport` (agent, retry cap, body hint), size limit, 429 retry, error kinds; no provider names" in the
 acceptance commit. The type is named `Transport`, not `Client`, because `crate::client::Client` is the daemon client and
 a reader grepping `Client` in the gateway code would find two unrelated types.
+
+## 8. Review record
+
+Models: architect Claude Sonnet 5.5; consultant claude-opus-5-5; developer (junior, omp) openai-codex/gpt-5.6-luna; tester (omp) opencode-go/deepseek-v4.1-flash. BLOCKED/amend cycles: 0.
+
+| Where found | By | Problem | Resolution | Tag |
+| --- | --- | --- | --- | --- |
+| Draft review | consultant | Stale line anchors in sections 1, 2, 5; test ranges missed redirect, status and body-over-header tests | anchors and ranges corrected before the lock | engineering |
+| Draft review | consultant | Mutation expectations wrong: M3 and M4 are killed, not survivors; the cap-and-three test survives M2 and the body-over-header test is the killer | section 6 rewritten with named killers | engineering |
+| Draft review | consultant | The name `Client` clashes with `crate::client::Client` (the daemon client) | type named `Transport`; the `AGENTS.md` row updated at acceptance | engineering |
+| Developer | developer | Compile error E0599 calling a function-pointer field as a method | fixed as `(self.body_hint)(...)` | engineering |
+| Architect review | architect | The developer left two `impl Transport` blocks split by `map_ureq_error`; `retry_wait` sat apart from `request` and `call_once` | architect merged them into one impl and moved `map_ureq_error` after it; guarded tests, clippy, fmt re-run | engineering |
+| Tester pass | tester | M1b (the `.min(self.max_wait)` fallback of `retry_wait` removed) survives: no test bounds the wait of a 429 with no header or body hint | gap, ledger row | engineering |
+| Tester pass | tester | M6 (Slack built with Discord's body hint) survives: every Slack 429 fixture has an empty body; spec 6.5 predicted it | gap, ledger row; on a delivery-timing path, so it needs the owner's approval to stay open (asked of Majel in the acceptance message) | engineering |
+| Tester pass | tester | The first baseline build wrote into `target/scratch/3j39-tester/target-new` through an inherited `CARGO_TARGET_DIR`; that directory (843 MB) was still on disk although the 3j39 tester reported its scratch deleted | architect deleted it; the tester corrected its report (m_12315); a process miss of the 3j39 tester (scratch not deleted) and of this tester (environment variable not unset) | engineering |
+
+Tester pass: baseline 43 Discord and 91 Slack; M1a, M2 (Discord), M3, M4, M5 and the tester's own timeout, argument-swap, hint and retry-counter mutants killed by named existing tests; Slack M2 equivalent (its hint is already `None`); every mutant build showed `Compiling a2amx`; scratch deleted.
+
+Architect fresh checks: full `cargo test` 2009 passed, 0 failed, 74 suites, under the memory guard; clippy and `cargo fmt --check` clean; `git diff --check` clean; `rg 'chat_http::(agent|request)' src` empty; CodeScene `chat_http.rs` 10.00 (the Excess Number of Function Arguments finding is gone; `discord.rs` 9.68 and `slack.rs` 9.53 keep their earlier findings, none new). The diff has 137 insertions and 131 deletions in three files, mostly indentation from moving the functions into the `impl`.
+

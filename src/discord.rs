@@ -105,15 +105,19 @@ impl std::error::Error for Fatal {}
 #[derive(Clone)]
 pub struct Discord {
     config: Arc<DiscordConfig>,
-    agent: ureq::Agent,
+    transport: chat_http::Transport,
 }
 
 impl Discord {
     pub fn new(config: DiscordConfig) -> Self {
-        let agent = chat_http::agent(config.request_timeout);
+        let transport = chat_http::Transport::new(
+            config.request_timeout,
+            config.max_retry_wait,
+            retry_after_body_hint,
+        );
         Self {
             config: Arc::new(config),
-            agent,
+            transport,
         }
     }
 
@@ -265,18 +269,13 @@ impl Discord {
             ("Authorization", authorization.as_str()),
             ("User-Agent", user_agent.as_str()),
         ];
-        let response = chat_http::request(
-            &self.agent,
-            &url,
-            &headers,
-            &call,
-            self.config.max_retry_wait,
-            retry_after_body_hint,
-        )
-        .map_err(|failure| match failure {
-            Failure::Status(code) => DiscordError::Status(code),
-            Failure::Transport(kind) => DiscordError::Transport(kind),
-        })?;
+        let response = self
+            .transport
+            .request(&url, &headers, &call)
+            .map_err(|failure| match failure {
+                Failure::Status(code) => DiscordError::Status(code),
+                Failure::Transport(kind) => DiscordError::Transport(kind),
+            })?;
         if response.body.is_empty() {
             return Ok(Value::Null);
         }

@@ -199,7 +199,7 @@ specs showing it found nothing.
 | `channel` | The `a2amx mcp --channel` process that relays daemon deliveries to Claude Code as channel events |
 | `delivery` | Ordered delivery attempts and the PTY, native, and Codex delivery channels |
 | `chat` | The `ChatProvider` and `ChatWatch` traits that decouple `relay` from a specific chat backend; no policy |
-| `chat_http` | Blocking HTTP transport shared by the chat clients: agent, size limit, 429 retry, error kinds; no provider names |
+| `chat_http` | Blocking HTTP transport shared by the chat clients: the `Transport` (agent, retry cap, body hint), size limit, 429 retry, error kinds; no provider names |
 | `chat_ws` | WebSocket helpers shared by the chat clients: TLS connect with size limits, backoff, URL parts; no provider names or protocol |
 | `discord` | The Discord side of the gateway: REST calls (channels, messages) using `chat_http`, the gateway websocket connection and its reconnect rules (`discord/watch.rs`, behind `Watch`), and the `ChatProvider` / `ChatWatch` impls; names no a2amx policy |
 | `slack` | The Slack REST client, `ChatProvider` implementation (flat `<category>_<name>` public channels, workspace check in `member_count`), and the Socket Mode watch (`slack/watch.rs`, behind `Watch`), which applies the `<@ID>` mention filter and matches the configured bot allowlist; names no other a2amx policy |

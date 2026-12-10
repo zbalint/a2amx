@@ -106,15 +106,16 @@ pub struct Identity {
 #[derive(Clone)]
 pub struct Slack {
     config: Arc<SlackConfig>,
-    agent: ureq::Agent,
+    transport: chat_http::Transport,
 }
 
 impl Slack {
     pub fn new(config: SlackConfig) -> Self {
-        let agent = chat_http::agent(config.request_timeout);
+        let transport =
+            chat_http::Transport::new(config.request_timeout, config.max_retry_wait, |_| None);
         Self {
             config: Arc::new(config),
-            agent,
+            transport,
         }
     }
 
@@ -315,18 +316,13 @@ impl Slack {
             ("Authorization", authorization.as_str()),
             ("User-Agent", user_agent),
         ];
-        let response = chat_http::request(
-            &self.agent,
-            &url,
-            &headers,
-            &Call::PostForm(form),
-            self.config.max_retry_wait,
-            |_| None,
-        )
-        .map_err(|failure| match failure {
-            Failure::Status(code) => SlackError::Status(code),
-            Failure::Transport(kind) => SlackError::Transport(kind),
-        })?;
+        let response = self
+            .transport
+            .request(&url, &headers, &Call::PostForm(form))
+            .map_err(|failure| match failure {
+                Failure::Status(code) => SlackError::Status(code),
+                Failure::Transport(kind) => SlackError::Transport(kind),
+            })?;
         let value: Value = serde_json::from_str(&response.body)
             .map_err(|_| SlackError::Transport("response json"))?;
         if !value.is_object() {
