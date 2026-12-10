@@ -129,3 +129,22 @@ if let Some(all) = confirmable
 The same three conditions hold (not a dry run, something was loaded, there are new grants), in the same place, after the
 escape notices and before `write_auto_summaries`. Everything else in section 3 stands. The developer's other results
 (clippy, fmt, `auto_confine` 36, `team` 154) were produced with the old form and are rerun after this change.
+
+## Amendment 2 (tester M9, consent-path gap closed by a test)
+
+The tester's mutant M9 (drop `&& !new_grants.is_empty()` from the confirmation guard) survived `auto_confine` (36) and
+`team` (154); with the mutant binary a real PTY run of `team up --detach` in a project whose auto grants were all already
+seeded still printed `Accept these for auto mode in this project (...) ? [y/N]`. The guard line is spec-owned, the old
+code had the same condition (`!consent.dry_run && !new_grants.is_empty()`) and no test pinned it, so this is a gap on a
+consent path and may not stay open without the owner's approval. It is closed here, not ledgered.
+
+Scope grows by `tests/auto_confine/consent_prompts.rs` (one new test; the file has 551 lines). Add after
+`pty_subtracts_seeded_auto_grants_from_consent` a test `pty_no_new_grants_skips_the_consent_prompt`, copied in shape from
+that test (same bubblewrap skip, same fixtures): one session whose `cwd` is a directory containing `Cargo.toml`, the
+accepted file seeded with both auto grants for that project (`grants = ["cache", "cargo"]`, the pair the sibling test shows
+the project yields), `team up --detach` on the PTY without `--yes`; assert the PTY exits with status 0 within 10 s, the
+screen never contains `Accept these for auto mode`, and `state/auto-grants.toml` is byte-for-byte the seeded text. The test
+is a contract test: it passes on the current code, so there is no red phase; the proof is M9 (the tester reruns M9 and
+the test must fail on it, and runs the new test five times for flakes). No `src/` change, no new helper.
+
+Everything else in the spec stands. Acceptance gains: `cargo test --test auto_confine pty_no_new_grants` shows 1 passed.
