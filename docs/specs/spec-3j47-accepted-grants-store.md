@@ -2,7 +2,7 @@
 
 ## 0. Status
 
-DRAFT. Context id `a2amx-codescene-refactor-3j47-2026-12-10`. Location: main checkout, branch `develop`, from the commit
+LOCKED. Context id `a2amx-codescene-refactor-3j47-2026-12-10`. Location: main checkout, branch `develop`, from the commit
 that holds this spec (6f1ce3c or later).
 
 Scope (edit): `src/commands/grants.rs`, `src/commands/team.rs`, `docs/cs-false-positive-candidates.md` (candidate 15 only),
@@ -17,8 +17,11 @@ CodeScene flags `confirm_new_grants(home, project, accepted, new_grants, yes)` (
 arguments). `home` and `accepted` are not a consent request: `accepted` is the whole accepted-grants map that the
 caller loaded with `load_accepted_grants(home)` (`team.rs:680`), and the callee clones it, merges the new project grants
 and saves it back through `home` (`grants.rs:94-100`). That is a load-modify-save of one file split across two modules
-with `home` and the map passed separately. `AcceptedGrants { home, projects }` names the file's contents with its
-location, owns the load and the save, and lets the confirmation consume it, so the clone goes away too.
+with `home` and the map passed separately. `AcceptedGrants { path, projects }` names the file's contents with its
+location, owns the load and the save, and lets the confirmation consume it, so the clone goes away too. The non-auto
+path holds `None`, not an empty placeholder: a value that was never loaded cannot reach the save and overwrite the file
+with one project (today that is safe only because `team::new_auto_grants`, `src/team.rs:103-120`, returns nothing when no
+started session is auto).
 
 Rejected: reusing `AutoGrantConsent` (it is `team.rs`-private with a private `TeamOrigin`, the callee needs only
 `origin.dir` and never reads `dry_run`; moving it would put team-file origin into the grants module); a new
@@ -48,37 +51,45 @@ In `src/commands/grants.rs`:
 ```rust
 /// The accepted auto grants as read from `auto-grants.toml` under `home`, keyed by project directory.
 pub(super) struct AcceptedGrants {
-    home: PathBuf,
+    path: PathBuf,
     projects: crate::grant::Accepted,
 }
 
 impl AcceptedGrants {
-    pub(super) async fn load(home: &Path) -> anyhow::Result<Self> { /* body of load_accepted_grants */ }
-    pub(super) fn empty(home: &Path) -> Self { /* no file read, no projects */ }
+    pub(super) async fn load(home: &Path) -> anyhow::Result<Self> { /* body of load_accepted_grants; path = Layout::auto_grants() computed once */ }
     pub(super) fn for_project(&self, key: &str) -> BTreeSet<String> { /* get(key).cloned().unwrap_or_default() */ }
-    async fn save(&self) -> anyhow::Result<()> { /* body of save_accepted_grants, over self.home and self.projects */ }
+    async fn save(&self) -> anyhow::Result<()> { /* body of save_accepted_grants, over self.path and self.projects */ }
 }
 ```
 
 `load_accepted_grants` and `save_accepted_grants` are replaced by `AcceptedGrants::load` and `save`;
-`read_accepted_grants` stays as it is. `confirm_new_grants(accepted: AcceptedGrants, project: &Path, new_grants:
+`read_accepted_grants` stays as it is. `grants.rs` adds `BTreeSet` to its `std::collections` import (`BTreeMap` stays, it is still used). `confirm_new_grants(accepted: AcceptedGrants, project: &Path, new_grants:
 &[(String, String)], yes: bool)` (4 arguments) keeps its body: the `--yes` doc comment, the consent lines, the prompt,
 the refusal, the `shortcut:` comment word for word. It takes `mut accepted`, extends
 `accepted.projects.entry(project_key(project)?.to_owned()).or_default()`, calls `accepted.save().await`, and no longer
 clones the map.
 
-In `src/commands/team.rs` (`confirm_team_auto_grants`): `accepted_all` becomes
-`if has_auto { AcceptedGrants::load(consent.home).await? } else { AcceptedGrants::empty(consent.home) }`; the project
-subset reads `accepted_all.for_project(key)` instead of `get(key).cloned().unwrap_or_default()`; the call becomes
-`confirm_new_grants(accepted_all, consent.origin.dir, &new_grants, consent.yes)`. The order of load, `project_key`,
-notices and prompt, and the `!consent.dry_run && !new_grants.is_empty()` guard stay in the caller. The `use` line in
-`team.rs` swaps `load_accepted_grants` for `AcceptedGrants`.
+In `src/commands/team.rs` (`confirm_team_auto_grants`), the two `if has_auto` blocks fold into one `Option`:
+
+```rust
+let accepted_all = if has_auto { Some(AcceptedGrants::load(consent.home).await?) } else { None };
+let accepted = match &accepted_all {
+    Some(all) => all.for_project(project_key(consent.origin.dir)?),
+    None => BTreeSet::new(),
+};
+```
+
+and the confirmation becomes `if let Some(all) = accepted_all && !consent.dry_run && !new_grants.is_empty() {
+confirm_new_grants(all, consent.origin.dir, &new_grants, consent.yes).await?; }` (edition 2024 let-chains). The order of load,
+`project_key`, notices and prompt is unchanged: the `project_key` call stays after the load and before the notices.
+The `use` line swaps `load_accepted_grants` for `AcceptedGrants`, and the `std::collections` import drops `BTreeMap`
+(its only use in `team.rs` is the removed `BTreeMap::new()`; leaving it fails `clippy -D warnings`).
 
 Behaviour constraints: do not reload the file before saving (the lost-acceptance window and its `shortcut:` comment are
 unchanged); the load error still precedes every notice; the non-auto path still never reads the file.
 
-Fallback: if the developer finds the non-auto path cannot keep both "never loads" and a plain `AcceptedGrants` value,
-they report `BLOCKED — SPEC ADJUDICATION REQUIRED` and the finding is recorded as false-positive candidate instead.
+Unpinned constraint, kept by the shape: a load error still precedes every notice (`dry_run_reports.rs:119` checks only
+that stderr names the path).
 
 ## 4. Out of scope
 
@@ -94,7 +105,7 @@ line; the lost-acceptance race; `src/grant.rs`; tests.
 3. `rg -n 'load_accepted_grants|save_accepted_grants' src` matches nothing; `rg -n 'confirm_new_grants\(' src` shows the
    definition and one call.
 4. Mutation (tester, scratch snapshot, bounded): in `confirm_new_grants` drop the merge of the new grants; save only the
-   new project (drop the other projects); skip the save; `for_project` returning an empty set; `empty` used on the auto
+   new project (drop the other projects); skip the save; `for_project` returning an empty set; `None` on the auto
    path; `load` called on the non-auto path (the test `non_auto_team_skips_loading_accepted_grants` must fail); `yes`
    path saving. The tester names the failing test per mutant.
 5. `git diff --stat` lists `grants.rs`, `team.rs`, the candidates doc and the spec only.
