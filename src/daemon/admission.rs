@@ -48,6 +48,12 @@ struct HumanBound {
     sender_receives: bool,
 }
 
+/// Who is talking to an agent and the rate limits that bound them.
+struct Speaker<'a> {
+    address: &'a str,
+    windows: &'a [(&'a str, u32, Duration, &'static str)],
+}
+
 impl Runtime {
     fn recipient(&self, to: &str) -> Option<Arc<Session>> {
         let local = messaging::local_part(to, &self.host_name)?;
@@ -58,13 +64,9 @@ impl Runtime {
             .cloned()
     }
 
-    async fn send_to_human(
-        &self,
-        sender: &Session,
-        bot: Option<&str>,
-        subject: String,
-        body: String,
-    ) -> Response {
+    async fn send_to_human(&self, sender: &Session, outgoing: Outgoing) -> Response {
+        let Outgoing { to, subject, body } = outgoing;
+        let bot = messaging::parse_bot_address(&to);
         if let Some((error_code, message)) =
             self.remote_ineligible(sender, Instant::now(), messaging::Direction::ToHuman)
         {
@@ -172,11 +174,11 @@ impl Runtime {
         let Some((_, sender)) = lookup(self, sender_id) else {
             return failed(code::INTERNAL, "sender session is unavailable");
         };
-        if to == messaging::HUMAN_SESSION {
-            return self.send_to_human(&sender, None, subject, body).await;
-        }
-        if let Some(bot) = messaging::parse_bot_address(&to) {
-            return self.send_to_human(&sender, Some(bot), subject, body).await;
+        // The caller has checked that `to` is the human session or a valid bot address.
+        if to == messaging::HUMAN_SESSION || messaging::parse_bot_address(&to).is_some() {
+            return self
+                .send_to_human(&sender, Outgoing { to, subject, body })
+                .await;
         }
         let recipient = match self.routable_recipient(&sender, &to) {
             Ok(recipient) => recipient,
@@ -240,8 +242,11 @@ impl Runtime {
             Duration::from_secs(60),
             "human inbound rate limit reached",
         )];
-        self.remote_inbound(to, messaging::HUMAN_SESSION, body, &windows)
-            .await
+        let speaker = Speaker {
+            address: messaging::HUMAN_SESSION,
+            windows: &windows,
+        };
+        self.remote_inbound(to, body, &speaker).await
     }
 
     pub(super) async fn bot_inbound(&self, to: String, bot: String, body: String) -> Response {
@@ -265,16 +270,14 @@ impl Runtime {
                 "bot inbound rate limit reached",
             ),
         ];
-        self.remote_inbound(to, &sender, body, &windows).await
+        let speaker = Speaker {
+            address: &sender,
+            windows: &windows,
+        };
+        self.remote_inbound(to, body, &speaker).await
     }
 
-    async fn remote_inbound(
-        &self,
-        to: String,
-        sender: &str,
-        body: String,
-        windows: &[(&str, u32, Duration, &'static str)],
-    ) -> Response {
+    async fn remote_inbound(&self, to: String, body: String, speaker: &Speaker<'_>) -> Response {
         if let Err(error) = messaging::validate_message(messaging::HUMAN_SUBJECT, &body) {
             return failed(error.code, &error.message);
         }
@@ -294,8 +297,8 @@ impl Runtime {
         }
         let new = NewMessage {
             boot: self.boot.clone(),
-            sender_session: sender.into(),
-            sender_address: sender.into(),
+            sender_session: speaker.address.into(),
+            sender_address: speaker.address.into(),
             recipient_session: recipient.id().0.clone(),
             recipient_address: messaging::address(
                 recipient.name(),
@@ -305,7 +308,7 @@ impl Runtime {
             subject: messaging::HUMAN_SUBJECT.into(),
             body,
         };
-        match insert_outcome(self.insert_message_rate_limited(windows, new).await) {
+        match insert_outcome(self.insert_message_rate_limited(speaker.windows, new).await) {
             Ok(seq) => {
                 recipient.message_notify().notify_one();
                 Response::Accepted {

@@ -127,3 +127,31 @@ owner, not into the ledger, except the two known rows named in 7.4).
    rows for this file (`bot_inbound` window durations, spec 3j2 M28 and M29; `send_to_human` presence read after the
    insert, spec 3j3 M5); a survivor outside them on this delivery path needs the owner's approval to stay open.
 5. Order of effects (section 4) read against the diff (judge: consultant design read and architect).
+
+## Review record
+
+Models: architect Claude Sonnet 5.5; consultant Claude Opus 5.5; developer openai-codex/gpt-5.6-luna (OMP); tester
+opencode-go/deepseek-v4.1-flash (OMP). BLOCKED/amend cycles: 0. Consultant reviews before lock: two (the second only on the
+changed section 3).
+
+| Found at | By | Problem | Resolution | Tag |
+| --- | --- | --- | --- | --- |
+| Draft review | consultant | M2 (bot sender address) is pinned only in `tests/gateway_bots.rs`, outside the `tests/human_inbound` target the draft named; a mutation pass on that target alone would report a false gap on a delivery path | acceptance names the full `cargo test` and the killer | process |
+| Draft review | consultant | `RemoteInbound { to, sender, body }` carried values past the counter; the message was never the clump | replaced by `Speaker { address, windows }` | cs-driven, neutral to slightly clearer |
+| Draft review | consultant | spec cited neither ledger row for this file (`bot_inbound` window durations, `send_to_human` presence read) and left the presence read out of section 4 | both rows cited as out of scope; read stated in section 4 | process |
+| Draft review | consultant | probe `rg -c 'fn '` gave 52, the claim said 46; M6 as worded did not compile after the change; section 1 cited findings.tsv lines for source lines | probe, M6 and wording fixed | engineering |
+| Draft review 2 | consultant | the reason for rejecting a `RemoteSender` enum was false (it needs no `insert_message_rate_limited` signature change) | replaced by the real costs (window count differs by speaker, one-line pass-through) | engineering |
+| Draft review 2 | consultant | stale wording: title and Why still said "message value", section 6 unqualified about ledger rows | fixed before lock | engineering |
+| Architect review | architect | `Speaker` had no blank line before it and no comment saying why it exists | blank line and one doc line added | engineering |
+| Architect review | architect | first `scan --index` after `git add -N` showed no change (an intent-to-add entry is not the file content) | file staged, rescanned | process |
+
+Mutants: the tester killed M1 to M6 and its two own mutants (S1 `Speaker.windows` swapped between callers, S2 `Outgoing`
+subject and body swapped); no survivor, no ledger row. Run bound: one `timeout 300` cannot cover the 834 s suite, so each
+mutant ran as one guarded build and four guarded suite batches, each under the literal 300 s bound (tester FYI m_12551);
+memguard killed one S2 build on swap growth, the rerun completed.
+
+Fresh checks by the architect on the final tree: `cargo fmt --check`, `git diff --check`, `cargo clippy --all-targets --
+-D warnings`, full `cargo test` exit 0. CodeScene checkpoint (`scan --index` against the baseline at 85c58fd, `cs` 1.0.58,
+rules none): base tree 66b888c1c2e2449f7bf74e7db7f4e6d49a431230 806 findings (src 47, tests 739, other 20); candidate tree
+023c6d1482547ef9b66a6aae191ddcc2116eb394 804 (src 45, tests 739, other 20). The only change is
+`src/daemon/admission.rs` Excess Number of Function Arguments 2 -> 0; no added key.
