@@ -109,3 +109,23 @@ line; the lost-acceptance race; `src/grant.rs`; tests.
    path; `load` called on the non-auto path (the test `non_auto_team_skips_loading_accepted_grants` must fail); `yes`
    path saving. The tester names the failing test per mutant.
 5. `git diff --stat` lists `grants.rs`, `team.rs`, the candidates doc and the spec only.
+
+## Amendment 1 (BLOCKED — SPEC ADJUDICATION REQUIRED, developer, `cs check`)
+
+The section 3 let-chain `if let Some(all) = accepted_all && !consent.dry_run && !new_grants.is_empty()` has two `&&`
+and CodeScene reports `team.rs:692 Complex Conditional (2 complex conditional expressions)`; acceptance 2 forbids a new
+finding, and the old guard (`!consent.dry_run && !new_grants.is_empty()`, one `&&`) was not flagged. The conflict is real
+(the developer's report and `cs check` agree). Ruling: keep the semantics, use one `&&`. Replace the confirmation with
+
+```rust
+let confirmable = if consent.dry_run { None } else { accepted_all };
+if let Some(all) = confirmable
+    && !new_grants.is_empty()
+{
+    confirm_new_grants(all, consent.origin.dir, &new_grants, consent.yes).await?;
+}
+```
+
+The same three conditions hold (not a dry run, something was loaded, there are new grants), in the same place, after the
+escape notices and before `write_auto_summaries`. Everything else in section 3 stands. The developer's other results
+(clippy, fmt, `auto_confine` 36, `team` 154) were produced with the old form and are rerun after this change.
