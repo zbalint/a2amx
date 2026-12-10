@@ -490,6 +490,31 @@ async fn rate_limit_wait_is_capped_by_max_retry_wait() {
 }
 
 #[tokio::test]
+async fn rate_limit_429_ignores_a_retry_after_in_the_body() {
+    let fake = http_fake(vec![
+        HttpReply {
+            status: 429,
+            body: json!({"retry_after": 0.05}).to_string(),
+            headers: vec![("Retry-After".into(), "2".into())],
+            silent: false,
+        },
+        HttpReply::json(200, json!({"ok": true})),
+    ]);
+    let mut config = SlackConfig::new(
+        "test-token".into(),
+        "xapp-test-token".into(),
+        "T12345678".into(),
+    );
+    config.api_base = fake.base.clone();
+    config.max_retry_wait = Duration::from_secs(3);
+    let slack = Slack::new(config);
+    let started = Instant::now();
+    slack.send("C12345678", "hi").await.unwrap();
+    assert!(started.elapsed() >= Duration::from_secs(2));
+    assert_eq!(fake.requests.lock().unwrap().len(), 2);
+}
+
+#[tokio::test]
 async fn rate_limit_gives_up_after_three_retries() {
     let fake = http_fake(vec![
         HttpReply::text(429, ""),

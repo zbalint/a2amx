@@ -86,3 +86,17 @@ rate-limit tests (the assertion-literal and setup spec decides that).
    survived the whole suite before (every existing finite header equals the 1 s fallback or its capped value).
 3. `cargo clippy --all-targets -- -D warnings`, `cargo fmt --check`, `git diff --stat` shows one file.
 4. After acceptance the architect removes the M6 row from `docs/verification-debt.md`.
+
+## 6. Review record
+
+Models: architect Claude Sonnet 5.5; consultant claude-opus-5-5; developer (junior, omp) openai-codex/gpt-5.6-luna; tester (omp) opencode-go/deepseek-v4.1-flash. BLOCKED/amend cycles: 0.
+
+| Where found | By | Problem | Resolution | Tag |
+| --- | --- | --- | --- | --- |
+| Draft review | consultant | The draft claimed the header-ignored mutant is caught by existing header tests; it survived the whole suite (every finite header equals the 1 s fallback or its capped value) | test changed to header 2 s with a 3 s cap; the header-ignored mutant is now killed too | engineering |
+| Draft review | consultant | Test count off by one (90, not 91, before the 3j41 reports; the fresh baseline is 91) and anchor line 507 wrong (the named test ends at 490) | spec wording and anchor corrected | engineering |
+| Draft review | consultant | Test name clunky; near-duplicate of `rate_limit_429_waits_the_retry_after_header_and_succeeds` | renamed `rate_limit_429_ignores_a_retry_after_in_the_body`; the expected duplication flag stated in section 3 | engineering |
+| Tester pass | tester | Mutant E (cap threshold `>= self.max_wait.as_secs_f64()` replaced by `>= 1.0`) survives: no test has an upper bound on a header wait | gap on the delivery-timing path; ledger row, owner approval pending (an upper bound needs a load margin the owner should weigh) | engineering |
+| Architect review | architect | The 3j41 ledger row for M6 said the closing test asserts "the short wait" (backwards) | row removed; new row written for E | engineering |
+
+Mutants: M6, the constant hint `|_| Some(0.05)` and the header-ignored mutant are killed by the new test (the constant hint also fails two existing header tests); M1b (fallback `.min`) and E (cap threshold) survive and are ledgered. Developer: baseline 91 tests, 92 after; cs `tests/slack/rest.rs` 6.69 to 6.49 (the expected duplication finding, one test copying its neighbour's setup, deliberately not refactored here). Architect fresh checks under the memory guard: `cargo test --test slack` 92 passed, clippy and `cargo fmt --check` clean, `git diff --check` clean. Tag: the added test is `engineering`; no `cs-driven` change.
