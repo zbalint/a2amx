@@ -151,3 +151,20 @@ The central claim held: the consultant traced every step; each group boundary le
 `session_mouse` on, regions and status untouched; no blocker. R1-R6 compile, the old test fails each and exactly one new
 test fails each. Nothing was executed; the tester's pass is the probe.
 
+## 9. Review record
+
+Models: architect Claude Sonnet 5.5; consultant Claude (model not confirmed, pre-lock only); developer (junior, omp) openai-codex/gpt-5.6-luna; tester (omp) opencode-go/deepseek-v4.1-flash. BLOCKED/amend cycles: 0.
+
+| Where found | By | Problem | Resolution | Tag |
+| --- | --- | --- | --- | --- |
+| Draft review | consultant | Four findings (section 8): two test names claimed more than they pin, R2 needs R2b, a wrong column in the evidence | all absorbed before the lock | engineering |
+| Tester pass | tester | The spec expected survivor M2 (`take()` removed at `model.rs:663`) to be a gap. It is not: the existing test `a_team_click_release_clears_the_press_so_a_second_release_does_nothing` kills it in both layouts; the five new tests do not, so the old test did not pin it either | the spec's plan to ledger M2 was wrong; no ledger row; architect claim about existing coverage was unverified when locked (a claims-table miss: the grep for tests that pin line 663 was not run) | engineering |
+| Tester pass | tester | M1 (`claimed_press` clearing the press on other buttons, `model.rs:681`) survives old and new tests | gap, ledger row | engineering |
+| Tester pass | tester | Removal of the `Some(MousePress::Team) => {}` arm (`model.rs:693`) survives | equivalent (`take()` already consumed the press) | engineering |
+| Tester pass | tester | Own mutants N3 (664), N7 (677) and N8 (667) survive the five new tests but are killed by existing mouse, switching and viewer tests | not debt; noted | engineering |
+| Architect review | architect | CodeScene: `mouse.rs` score 6.56 to 6.11; the 146-line Large Method is gone but two Code Duplication findings are new (the repeated setup lines of tests 1-4) and Large Assertion Blocks stay | recorded; this split lowers the file score, the repeated setup was a stated decision (section 1), the assertion-literal spec and a shared setup decision come next | engineering; the score got worse, the readability of each test improved |
+
+Tester pass: 42 old and 46 new tests passed (three repeats stable); acceptance 2 delta exactly +4 `let t0`, +3 each of old lines 88-90, +1 `no_mouse` line, +4 `#[test]`, +4 `}`, five `fn` lines for one; R1-R5 and R2b killed in both layouts by the named new test (OLD by the old test); R6 killed by the old test and, in the new layout, by test 5 plus two existing tests (listed collateral); every mutant build log showed `Compiling a2amx`; scratch deleted.
+
+Architect fresh checks: `cargo test --test attach_model` 46 passed under the memory guard; `cargo clippy --all-targets -- -D warnings` clean; `cargo fmt --check` clean; `git diff --check` clean; no suppression added; the diff touches only `tests/attach_model/mouse.rs`, 32 insertions and 1 deletion, and its added and removed lines are exactly the setup lines, five `fn` lines and braces named above.
+

@@ -83,7 +83,7 @@ fn on_output_reemits_mouse_capture_only_after_disable() {
 }
 
 #[test]
-fn mouse_report_and_wheel_branches_are_exact() {
+fn a_press_on_the_rule_row_makes_a_team_row_release_do_nothing() {
     let t0 = Instant::now();
     let mut model = test_model(true, 2, false, None, t0);
     let _ = model.on_status(team_status("t", &["s1", "s2"]), t0);
@@ -112,6 +112,14 @@ fn mouse_report_and_wheel_branches_are_exact() {
             intents: vec![],
         }
     );
+}
+
+#[test]
+fn claimed_presses_of_other_buttons_do_nothing_and_a_grid_press_replaces_a_team_press() {
+    let t0 = Instant::now();
+    let mut model = test_model(true, 2, false, None, t0);
+    let _ = model.on_status(team_status("t", &["s1", "s2"]), t0);
+    let _ = model.on_output(b"\x1b[?1000h".to_vec(), t0);
 
     // Claimed non-release with button != 0 (including wheel 64/65 on row 1/2) does nothing
     // and leaves existing Team press intact.
@@ -153,6 +161,14 @@ fn mouse_report_and_wheel_branches_are_exact() {
             intents: vec![Intent::Forward(b"\x1b[<0;5;1m".to_vec())],
         }
     );
+}
+
+#[test]
+fn a_grid_release_discards_a_team_press_without_forwarding() {
+    let t0 = Instant::now();
+    let mut model = test_model(true, 2, false, None, t0);
+    let _ = model.on_status(team_status("t", &["s1", "s2"]), t0);
+    let _ = model.on_output(b"\x1b[?1000h".to_vec(), t0);
 
     // Claimed press on row 1 followed by Grid release ignores Team press and clears it.
     assert_eq!(
@@ -176,6 +192,14 @@ fn mouse_report_and_wheel_branches_are_exact() {
             intents: vec![],
         }
     );
+}
+
+#[test]
+fn a_grid_release_without_a_press_is_forwarded_only_with_session_mouse() {
+    let t0 = Instant::now();
+    let mut model = test_model(true, 2, false, None, t0);
+    let _ = model.on_status(team_status("t", &["s1", "s2"]), t0);
+    let _ = model.on_output(b"\x1b[?1000h".to_vec(), t0);
 
     // Grid release with None press + session_mouse forwards; without session_mouse does nothing.
     assert_eq!(
@@ -193,6 +217,13 @@ fn mouse_report_and_wheel_branches_are_exact() {
             intents: vec![],
         }
     );
+}
+
+#[test]
+fn without_session_mouse_the_wheel_scrolls_up_from_live_and_down_only_in_scroll_mode() {
+    let t0 = Instant::now();
+    let mut no_mouse = test_model(true, 2, false, None, t0);
+
     // Without session_mouse, wheel 65 in Live mode does nothing; wheel 64 enters Scroll + 3 LineUp;
     // wheel 64 again pushes 3 LineUp without Redraw; wheel 65 in Scroll pushes 3 LineDown; button 0 nothing.
     assert_eq!(
