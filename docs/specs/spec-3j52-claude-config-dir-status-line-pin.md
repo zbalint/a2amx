@@ -2,7 +2,7 @@
 
 ## 0. Status
 
-LOCKED when committed. Context id `a2amx-excess-args-3j51-2026-12-11` (continues spec 3j51, whose O1 survivor this closes).
+LOCKED (committed 58bfe74 before its consultant review; amended by this commit after it). Context id `a2amx-excess-args-3j51-2026-12-11` (continues spec 3j51, whose O1 survivor this closes).
 Base: the commit that holds this spec. Scope (edit): `tests/attach_cli/attach_session.rs` only, one new test. Does not touch any
 `src/` file, any other test, `docs/`, `AGENTS.md`, `Cargo.toml`. Test-only: no behaviour or seam changes.
 
@@ -24,10 +24,14 @@ Add one `#[tokio::test(flavor = "multi_thread", worker_threads = 2)]` in `tests/
    `{"statusLine":{"type":"command","command":"echo cfg-dir-status-line"}}`, and an empty `dir/work` directory.
 2. Run the binary directly with `std::process::Command` (not `run_binary`, which cannot set a working directory), args
    `cli_args(dir.path(), ["new","--detach","--harness","claude","--no-channel","--","sh","-c", <the printf capture script>, "sh"])`,
-   `current_dir(dir/work)`, `CLAUDE_CONFIG_DIR=dir/cfg`, `HOME=dir/home` (an empty directory, so the test reads nothing from the
-   real home), `OUT` = the capture file, stdin null. Assert exit code 0.
-3. `wait_for_file(.., 8)`; the argument after `--settings` parses as JSON and
-   `settings["statusLine"]["command"]` contains `cfg-dir-status-line`.
+   `current_dir(dir/work)`, `CLAUDE_CONFIG_DIR=dir/cfg`, `HOME=dir/home` (a directory the test creates empty, so the test reads
+   nothing from the real home), `OUT` = the capture file, stdin null. Assert exit code 0. Use `Command` and `Stdio` as
+   `main.rs` makes them visible to `attach_session.rs`, or their full paths; do not edit `main.rs`. The working directory is
+   needed, not decoration: `resolve_status_line` reads `cwd/.claude/settings.local.json` and `settings.json` before
+   `config_dir`, and a developer's untracked checkout `.claude/settings.local.json` could carry a status line.
+3. `wait_for_file(.., 8)`; as in the neighbour test, line index 6 is `--settings` and line 7 parses as JSON;
+   `settings["statusLine"]["command"]` (read as a string, not with `unwrap_or_default`) contains both `statusline --report`
+   (the chain) and `cfg-dir-status-line` (the user's command from `config_dir`).
 
 No helper, no change to `tests/attach_cli/main.rs`. The working directory and `HOME` make the test independent of the
 checkout's `.claude/` and of the machine's real settings.
@@ -50,9 +54,11 @@ directory to the harness cleanup like its neighbours. No filesystem write outsid
 
 1. `cargo test`, `cargo clippy --all-targets -- -D warnings`, `cargo fmt --check` pass; `git diff --check` clean.
 2. `git diff --stat` names only `tests/attach_cli/attach_session.rs`; existing test bodies unchanged.
-3. Mutation pass (tester, scratch snapshot, bounded as in AGENTS.md, narrow-then-full per spec 3j51 Amendment 1; the new test is the named killer; each mutant marked not isolated from `exe`/`current_exe` only if it touches them, none here):
+3. Mutation pass M1 to M4b (tester, scratch snapshot, bounded as in AGENTS.md, narrow-then-full per spec 3j51 Amendment 1; the new test is the named killer; each mutant marked not isolated from `exe`/`current_exe` only if it touches them, none here):
    - M1 `wire_claude` passes `config_dir: &wire_cwd` (the 3j51 O1): must be KILLED by the new test.
    - M2 `wire_config_dir` ignores `CLAUDE_CONFIG_DIR` (always `$HOME/.claude`): KILLED.
    - M3 `wire_config_dir` is always empty: KILLED.
-   - M4 delete the `--settings` status-line chaining in `claude_argv`: report the killer; a survivor is a gap row.
+   - M4a delete `settings["statusLine"] = status_line;` (`src/harness.rs`, in `claude_argv`): KILLED (the string read fails on null).
+   - M4b in `build_status_line` return `status_line.clone()` unchained instead of the `chained_command` object: KILLED by the
+     `statusline --report` half of the assertion (also by `tests/statusline.rs:412` at function level).
    Also report whether the test passes when run alone and twice in a row.
