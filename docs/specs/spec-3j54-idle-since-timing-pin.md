@@ -48,3 +48,14 @@ None beyond the test's own daemon and bridge, as before.
    - Run the test five times unmutated and report any flake.
 
 Not chosen: the consultant's alternative of keeping the 1100 ms sleep and adding `assert!(second < first)`; it is equally sound, but the one-number change is the smaller diff and keeps the existing assertion as the pin. `== 0` is rejected (flakier, kills nothing extra).
+
+## Review record
+
+Models: architect Claude Sonnet 5.5; consultant Claude (model not recorded); developer: none (the architect made this one-number test change directly, the tiny-change exception); tester openai-codex/gpt-5.6-luna (omp). BLOCKED/amend cycles: 0. The power outages interrupted the tester's first pass; its result was kept because the saved plan and the checks rerun by the architect agree.
+
+| Where found | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| draft review | consultant | the spec named the first reading (`:183`) as the killer of M1b; only the third reading at `:275` can kill it | spec section 4 and acceptance 4 corrected before the lock |
+| draft review | consultant | the spec asked for the largest `idle_for` after the transition, which `as_secs` always prints as 0 | dropped from the report request |
+
+Tester pass: M1 killed at `reset_diagnostics.rs:204` (`idle_for=2s`), M1b killed at `:275` (`idle_for=0s`), M1 against the old 1100 ms test survived as expected, five unmutated runs green, full `cargo test` rc=0. Architect, on the checkout with the file restored by checksum: M1, M1b and M1c (reset only when the new report is not idle) all killed by the named test; `cargo fmt --check`, `git diff --check`, `cargo clippy --all-targets -- -D warnings` clean; whole-tree CodeScene 800 to 800, no changed or added key. Tag: `engineering`.

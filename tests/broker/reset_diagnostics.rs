@@ -169,7 +169,7 @@ async fn reset_diagnostic_native_timing_survives_reconnect() {
         })
         .await
         .unwrap();
-    tokio::time::sleep(Duration::from_millis(1100)).await;
+    tokio::time::sleep(Duration::from_millis(2100)).await;
     let first = reset_rejection(
         address,
         &token,
