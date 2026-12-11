@@ -1,0 +1,58 @@
+# Spec 3j52: a launch test pins where the Claude global status line is read from
+
+## 0. Status
+
+LOCKED when committed. Context id `a2amx-excess-args-3j51-2026-12-11` (continues spec 3j51, whose O1 survivor this closes).
+Base: the commit that holds this spec. Scope (edit): `tests/attach_cli/attach_session.rs` only, one new test. Does not touch any
+`src/` file, any other test, `docs/`, `AGENTS.md`, `Cargo.toml`. Test-only: no behaviour or seam changes.
+
+## 1. Why
+
+Spec 3j51's tester mutant O1 (`src/commands/launch.rs`, `wire_claude`: `config_dir: &wire_cwd` instead of
+`&wire_config_dir`) survived the full suite. The launch path computes `wire_config_dir` from `CLAUDE_CONFIG_DIR`, else
+`$HOME/.claude`, and `resolve_status_line` (`src/harness.rs:569`) reads `<config_dir>/settings.json` last, so no launch-path
+test observes it; only the `harness_wiring.rs` unit test does, at the function level. Majel (m_12626) asked for a focused,
+behaviour-preserving test that closes it without widening the refactor.
+
+## 2. The test
+
+Add one `#[tokio::test(flavor = "multi_thread", worker_threads = 2)]` in `tests/attach_cli/attach_session.rs`, next to
+`claude_new_wires_mcp_and_optional_peer_authorization`, named
+`claude_new_chains_the_status_line_from_the_claude_config_dir`. Shape (same capture technique as that test):
+
+1. `common::start_daemon()` for `dir`; create `dir/cfg` with a `settings.json` holding
+   `{"statusLine":{"type":"command","command":"echo cfg-dir-status-line"}}`, and an empty `dir/work` directory.
+2. Run the binary directly with `std::process::Command` (not `run_binary`, which cannot set a working directory), args
+   `cli_args(dir.path(), ["new","--detach","--harness","claude","--no-channel","--","sh","-c", <the printf capture script>, "sh"])`,
+   `current_dir(dir/work)`, `CLAUDE_CONFIG_DIR=dir/cfg`, `HOME=dir/home` (an empty directory, so the test reads nothing from the
+   real home), `OUT` = the capture file, stdin null. Assert exit code 0.
+3. `wait_for_file(.., 8)`; the argument after `--settings` parses as JSON and
+   `settings["statusLine"]["command"]` contains `cfg-dir-status-line`.
+
+No helper, no change to `tests/attach_cli/main.rs`. The working directory and `HOME` make the test independent of the
+checkout's `.claude/` and of the machine's real settings.
+
+## 3. Order of effects
+
+The test only starts the test daemon and one detached session in a temporary root; a failing assertion leaves the temporary
+directory to the harness cleanup like its neighbours. No filesystem write outside `dir`.
+
+## 4. Claims about existing code
+
+| Claim | Basis |
+| --- | --- |
+| `wire_claude` reads `CLAUDE_CONFIG_DIR` in the client process, so the env var set on the spawned `a2amx new` reaches it | read, `src/commands/launch.rs:291-294` |
+| `Wiring.cwd` is `std::env::current_dir()` of the client | read, `src/commands/launch.rs:193,218` |
+| with no user `--settings` and no project statusLine, `resolve_status_line` falls back to `<config_dir>/settings.json` | read, `src/harness.rs:569-591` |
+| the capture script prints one argument per line, 8 lines with default `--authorize-peers`, `--no-channel` | read, `attach_session.rs:249-300` |
+
+## 5. Acceptance
+
+1. `cargo test`, `cargo clippy --all-targets -- -D warnings`, `cargo fmt --check` pass; `git diff --check` clean.
+2. `git diff --stat` names only `tests/attach_cli/attach_session.rs`; existing test bodies unchanged.
+3. Mutation pass (tester, scratch snapshot, bounded as in AGENTS.md, narrow-then-full per spec 3j51 Amendment 1; the new test is the named killer; each mutant marked not isolated from `exe`/`current_exe` only if it touches them, none here):
+   - M1 `wire_claude` passes `config_dir: &wire_cwd` (the 3j51 O1): must be KILLED by the new test.
+   - M2 `wire_config_dir` ignores `CLAUDE_CONFIG_DIR` (always `$HOME/.claude`): KILLED.
+   - M3 `wire_config_dir` is always empty: KILLED.
+   - M4 delete the `--settings` status-line chaining in `claude_argv`: report the killer; a survivor is a gap row.
+   Also report whether the test passes when run alone and twice in a row.
