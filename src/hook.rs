@@ -28,114 +28,97 @@ const STDOUT_WRITE_FAILED: &str = "cannot write hook decision";
 /// error. Hook stdout is part of the harness conversation, so it stays empty
 /// unless the daemon explicitly blocks the prompt.
 pub async fn run() -> anyhow::Result<()> {
-    let input = match read_stdin().await {
-        Ok(input) => input,
-        Err(ReadError::TooLarge) => {
-            note(STDIN_TOO_LARGE);
+    let outcome = async {
+        let input = read_stdin().await?;
+        let Some(prompt) = prompt_of(&input)? else {
             return Ok(());
+        };
+        if let Some(reason) = block_reason(prompt).await? {
+            write_block(reason).await?;
         }
-        Err(ReadError::Failed) => {
-            note(STDIN_READ_FAILED);
-            return Ok(());
-        }
-    };
-
-    let mut payload: Value = match serde_json::from_slice(&input) {
-        Ok(payload) => payload,
-        Err(_) => {
-            note(INVALID_PAYLOAD);
-            return Ok(());
-        }
-    };
-    let Some(object) = payload.as_object_mut() else {
-        note(INVALID_PAYLOAD);
-        return Ok(());
-    };
-    if let Some(event) = object.get("hook_event_name")
-        && event.as_str() != Some("UserPromptSubmit")
-    {
-        return Ok(());
+        Ok::<(), &'static str>(())
     }
-    let Some(prompt) = object.remove("prompt") else {
-        note(PROMPT_MISSING);
-        return Ok(());
-    };
-    let Value::String(prompt) = prompt else {
-        note(PROMPT_MISSING);
-        return Ok(());
-    };
-    // shortcut: larger prompts are allowed unexamined; envelopes are about 33 KiB.
-    // Raise the cap if huge human prompts need this same safety net.
-    if prompt.len() > MAX_HOOK_PROMPT_BYTES {
-        note(PROMPT_TOO_LARGE);
-        return Ok(());
-    }
-
-    let (address, token) = match mcp::configuration() {
-        Ok(configuration) => configuration,
-        Err(_) => {
-            note(CONFIGURATION_FAILED);
-            return Ok(());
-        }
-    };
-    let response = tokio::time::timeout(HOOK_TIMEOUT, async move {
-        let mut client = Client::connect_addr(address, &token).await?;
-        client.request(Request::ReportPrompt { prompt }).await
-    })
     .await;
-    match response {
-        Err(_) => note(REQUEST_TIMED_OUT),
-        Ok(Err(_)) => note(REQUEST_FAILED),
-        Ok(Ok(Response::PromptVerdict { verdict, reason })) => match verdict.as_str() {
-            "allow" => {}
-            "block" => {
-                let written = tokio::task::spawn_blocking(move || -> anyhow::Result<()> {
-                    let stdout = io::stdout();
-                    let mut output = stdout.lock();
-                    serde_json::to_writer(
-                        &mut output,
-                        &serde_json::json!({
-                            "decision": "block", "reason": reason.unwrap_or_default(),
-                        }),
-                    )?;
-                    output.write_all(b"\n")?;
-                    output.flush()?;
-                    Ok(())
-                })
-                .await;
-                if !matches!(written, Ok(Ok(()))) {
-                    note(STDOUT_WRITE_FAILED);
-                }
-            }
-            _ => note(UNEXPECTED_RESPONSE),
-        },
-        Ok(Ok(_)) => note(UNEXPECTED_RESPONSE),
+    if let Err(text) = outcome {
+        note(text);
     }
     Ok(())
 }
 
-enum ReadError {
-    TooLarge,
-    Failed,
+fn prompt_of(input: &[u8]) -> Result<Option<String>, &'static str> {
+    let mut payload: Value = serde_json::from_slice(input).map_err(|_| INVALID_PAYLOAD)?;
+    let object = payload.as_object_mut().ok_or(INVALID_PAYLOAD)?;
+    if let Some(event) = object.get("hook_event_name")
+        && event.as_str() != Some("UserPromptSubmit")
+    {
+        return Ok(None);
+    }
+    let Value::String(prompt) = object.remove("prompt").ok_or(PROMPT_MISSING)? else {
+        return Err(PROMPT_MISSING);
+    };
+    // shortcut: larger prompts are allowed unexamined; envelopes are about 33 KiB.
+    // Raise the cap if huge human prompts need this same safety net.
+    if prompt.len() > MAX_HOOK_PROMPT_BYTES {
+        return Err(PROMPT_TOO_LARGE);
+    }
+    Ok(Some(prompt))
 }
 
-async fn read_stdin() -> Result<Vec<u8>, ReadError> {
+async fn block_reason(prompt: String) -> Result<Option<String>, &'static str> {
+    let (address, token) = mcp::configuration().map_err(|_| CONFIGURATION_FAILED)?;
+    let response = tokio::time::timeout(HOOK_TIMEOUT, async move {
+        let mut client = Client::connect_addr(address, &token).await?;
+        client.request(Request::ReportPrompt { prompt }).await
+    })
+    .await
+    .map_err(|_| REQUEST_TIMED_OUT)?
+    .map_err(|_| REQUEST_FAILED)?;
+    match response {
+        Response::PromptVerdict { verdict, reason } => match verdict.as_str() {
+            "allow" => Ok(None),
+            "block" => Ok(Some(reason.unwrap_or_default())),
+            _ => Err(UNEXPECTED_RESPONSE),
+        },
+        _ => Err(UNEXPECTED_RESPONSE),
+    }
+}
+
+async fn write_block(reason: String) -> Result<(), &'static str> {
+    tokio::task::spawn_blocking(move || -> io::Result<()> {
+        let stdout = io::stdout();
+        let mut output = stdout.lock();
+        serde_json::to_writer(
+            &mut output,
+            &serde_json::json!({
+                "decision": "block", "reason": reason,
+            }),
+        )?;
+        output.write_all(b"\n")?;
+        output.flush()?;
+        Ok(())
+    })
+    .await
+    .map_err(|_| STDOUT_WRITE_FAILED)?
+    .map_err(|_| STDOUT_WRITE_FAILED)
+}
+
+async fn read_stdin() -> Result<Vec<u8>, &'static str> {
     tokio::task::spawn_blocking(|| {
         let stdin = io::stdin();
         let stdin = stdin.lock();
         let mut input = Vec::new();
-        let limit = u64::try_from(MAX_STDIN_BYTES + 1).map_err(|_| ReadError::Failed)?;
+        let limit = u64::try_from(MAX_STDIN_BYTES + 1).map_err(|_| STDIN_READ_FAILED)?;
         stdin
             .take(limit)
             .read_to_end(&mut input)
-            .map_err(|_| ReadError::Failed)?;
+            .map_err(|_| STDIN_READ_FAILED)?;
         if input.len() > MAX_STDIN_BYTES {
-            return Err(ReadError::TooLarge);
+            return Err(STDIN_TOO_LARGE);
         }
         Ok(input)
     })
     .await
-    .map_err(|_| ReadError::Failed)?
+    .map_err(|_| STDIN_READ_FAILED)?
 }
 
 fn note(reason: &str) {

@@ -98,3 +98,21 @@ architect decided the open points above.
 ## 7. Out of scope
 
 Hook behavior, note texts, the caps, the timeout, `mcp::configuration`, `Client`, the wire types, `src/commands.rs`.
+
+## Review record
+
+Models: architect Claude Sonnet 5.5; consultant Claude (model not recorded); developer Antigravity CLI Gemini 4 Hydrogen (Medium, one model for planning, working and advisor); tester openai-codex/gpt-5.6-luna (omp). BLOCKED/amend cycles: 0.
+
+| Where found | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| draft review | consultant | the draft called the stdout-write failure and the unexpected-response path "no seam"; both are reachable through the real binary (admin token; dropping the child's stdout read end) | pins 6 and 7 added before the lock |
+| draft review | consultant | the five existing fail-open tests assert only the `a2amx hook:` prefix, so swapped notes survive; the draft's own claims row overstated their coverage | pin 1 tightens them to exact text |
+| draft review | consultant | a block with no reason cannot come from the real daemon; the draft listed it as a pin | moved to a no-seam row, the architect decided against a fake daemon in this spec |
+| draft review | consultant | the target shape repeated one error match four times (the complexity would return) and `verdict_of` hid what its `Option` meant | one error site in `run`, `block_reason`, no new enum, `ReadError` removed |
+| draft review | consultant | mutant list spoke of "early returns" that no longer exist, the prompt and stdin cap boundaries had no pin, and the timeout mutant kills only via the outer timeout | mutation list restated, boundary pins 2 and 3 added |
+| draft review | architect | the draft claimed every failure leaves stdout empty (false for a stdout write failure) and did not allow `docs/verification-debt.md` in the scope | section 3 exception and scope fixed |
+| tester pass | tester | own mutant: ignoring the `flush()` error survives, no seam | row added to `docs/verification-debt.md` by the architect |
+| tester pass | tester | deviation: it deleted its scratch snapshot while three of its scratch daemons were alive, then killed those exact pids and logged it | own paths only, nothing shared touched; no process left |
+| architect review | architect | a hung mutant run (event-name mutant) left a mutated `src/hook.rs` in the checkout for about nine minutes | stopped my own task, restored by checksum, confirmed no mutant text remains |
+
+Tester pass: 11 required mutants killed, 5 unmutated hook runs green, one own mutant (flush) no seam. Architect: own mutants (decision key, trailing newline, event name) killed; `cargo test` 2,067 passed, 0 failed, 3 ignored (75 suites); the developer's clippy, fmt and diff checks and the tester's rerun agree; whole-tree CodeScene 800 to 798, both `src/hook.rs` findings gone, no added key. Tag: `engineering` (a senior would split `run` without the finding). Changelog: none, internal refactor.

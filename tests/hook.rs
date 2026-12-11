@@ -14,6 +14,7 @@ use a2amx::client::{AttachMode, Attachment, Client};
 use a2amx::daemon::Daemon;
 use a2amx::emulator::{Emulator, Size};
 use a2amx::harness::{Deliver, Harness};
+use a2amx::layout::Layout;
 use a2amx::messaging::CORRUPTED_SUBMISSION_REASON;
 use a2amx::wire::{MessageInfo, NewSession, Request, Response, ServerFrame};
 use serde_json::{Value, json};
@@ -232,6 +233,13 @@ fn hook_payload_with_event(event: &str, prompt: &str) -> String {
     .to_string()
 }
 
+fn assert_fail_open(output: &Output, expected_note: &str) {
+    assert!(output.status.success());
+    assert!(output.stdout.is_empty());
+    let stderr = String::from_utf8(output.stderr.clone()).unwrap();
+    assert_eq!(stderr, format!("a2amx hook: {expected_note}\n"));
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn hook_exact_wrapped_envelope_records_receipt_and_cli_detail() {
     let mut case = HookCase::start().await;
@@ -298,11 +306,8 @@ async fn hook_corrupted_submission_blocks_with_fixed_reason() {
 async fn hook_missing_credentials_fails_open_without_secrets() {
     let payload = hook_payload("hello");
     let output = run_hook(&payload, None, None).await;
-    assert!(output.status.success());
-    assert!(output.stdout.is_empty());
-    let stderr = String::from_utf8(output.stderr).unwrap();
-    assert!(stderr.starts_with("a2amx hook:"));
-    assert!(!stderr.contains("hello"));
+    assert_fail_open(&output, "daemon credentials are unavailable");
+    assert!(!String::from_utf8_lossy(&output.stderr).contains("hello"));
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -311,25 +316,13 @@ async fn hook_closed_port_fails_open() {
     let address = listener.local_addr().unwrap();
     drop(listener);
     let output = run_hook(&hook_payload("hello"), Some(address), Some("a".repeat(64))).await;
-    assert!(output.status.success());
-    assert!(output.stdout.is_empty());
-    assert!(
-        String::from_utf8(output.stderr)
-            .unwrap()
-            .starts_with("a2amx hook:")
-    );
+    assert_fail_open(&output, "daemon request failed");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn hook_invalid_json_fails_open() {
     let output = run_hook("not json", None, None).await;
-    assert!(output.status.success());
-    assert!(output.stdout.is_empty());
-    assert!(
-        String::from_utf8(output.stderr)
-            .unwrap()
-            .starts_with("a2amx hook:")
-    );
+    assert_fail_open(&output, "invalid hook payload");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -353,13 +346,7 @@ async fn hook_oversized_prompt_fails_open() {
     let case = HookCase::start().await;
     let prompt = "x".repeat(512 * 1024 + 1);
     let output = case.run_hook(&hook_payload(&prompt)).await;
-    assert!(output.status.success());
-    assert!(output.stdout.is_empty());
-    assert!(
-        String::from_utf8(output.stderr)
-            .unwrap()
-            .starts_with("a2amx hook:")
-    );
+    assert_fail_open(&output, "hook prompt is too large");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -375,12 +362,126 @@ async fn hook_unresponsive_daemon_finishes_within_eight_seconds() {
     let output = run_hook(&hook_payload("hello"), Some(address), Some("a".repeat(64))).await;
     done_tx.send(()).unwrap();
     server.join().unwrap();
+    assert_fail_open(&output, "daemon request timed out");
+    assert!(started.elapsed() < Duration::from_secs(8));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn hook_oversized_stdin_fails_open() {
+    let payload = "x".repeat(2 * 1024 * 1024 + 1);
+    let output = run_hook(&payload, None, None).await;
+    assert_fail_open(&output, "hook input is too large");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn hook_max_stdin_non_json_fails_open() {
+    let payload = "x".repeat(2 * 1024 * 1024);
+    let output = run_hook(&payload, None, None).await;
+    assert_fail_open(&output, "invalid hook payload");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn hook_max_prompt_reaches_daemon() {
+    let case = HookCase::start().await;
+    let prompt = "x".repeat(512 * 1024);
+    let output = case.run_hook(&hook_payload(&prompt)).await;
     assert!(output.status.success());
     assert!(output.stdout.is_empty());
-    assert!(
-        String::from_utf8(output.stderr)
+    assert!(output.stderr.is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn hook_missing_prompt_fails_open() {
+    let payload = json!({"hook_event_name": "UserPromptSubmit"}).to_string();
+    let output = run_hook(&payload, None, None).await;
+    assert_fail_open(&output, "hook payload has no prompt");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn hook_non_string_prompt_fails_open() {
+    let payload = json!({"hook_event_name": "UserPromptSubmit", "prompt": 123}).to_string();
+    let output = run_hook(&payload, None, None).await;
+    assert_fail_open(&output, "hook payload has no prompt");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn hook_array_payload_fails_open() {
+    let output = run_hook("[1, 2, 3]", None, None).await;
+    assert_fail_open(&output, "invalid hook payload");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn hook_other_event_without_prompt_is_silent() {
+    let payload = json!({"hook_event_name": "SessionStart"}).to_string();
+    let output = run_hook(&payload, None, None).await;
+    assert!(output.status.success());
+    assert!(output.stdout.is_empty());
+    assert!(output.stderr.is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn hook_missing_event_name_reports_receipt() {
+    let mut case = HookCase::start().await;
+    let _attachment = case.attach_ready().await;
+    let id = case.send().await;
+    let before = case.wait_state(&id, "submitted").await;
+    assert_eq!(before.evidence.as_deref(), Some("write_complete"));
+
+    let payload = json!({"prompt": wrapped(ENVELOPE_TEXT)}).to_string();
+    let output = case.run_hook(&payload).await;
+    assert!(output.status.success());
+    assert!(output.stdout.is_empty());
+    assert!(output.stderr.is_empty());
+    let after = case.wait_state(&id, "submitted").await;
+    assert_eq!(after.evidence.as_deref(), Some("submission_observed"));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn hook_admin_token_fails_open_with_unexpected_response() {
+    let case = HookCase::start().await;
+    let layout = Layout::new(case.dir.path().to_owned());
+    let addr: SocketAddr = std::fs::read_to_string(layout.addr())
+        .unwrap()
+        .lines()
+        .next()
+        .unwrap()
+        .parse()
+        .unwrap();
+    let token = std::fs::read_to_string(layout.admin_token()).unwrap();
+    let output = run_hook(&hook_payload("hello"), Some(addr), Some(token)).await;
+    assert_fail_open(&output, "unexpected daemon response");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn hook_closed_stdout_on_block_fails_open() {
+    let mut case = HookCase::start().await;
+    let _attachment = case.attach_ready().await;
+    let id = case.send().await;
+    case.wait_state(&id, "submitted").await;
+
+    let payload = hook_payload(&format!("my draft {}", wrapped(ENVELOPE_TEXT)));
+    let addr = case.addr;
+    let token = case.token.clone();
+    let output = tokio::task::spawn_blocking(move || {
+        let mut command = clean_command();
+        command
+            .arg("hook")
+            .env("A2AMX_ADDR", addr.to_string())
+            .env("A2AMX_TOKEN", token)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        let mut child = command.spawn().unwrap();
+        drop(child.stdout.take());
+        child
+            .stdin
+            .take()
             .unwrap()
-            .starts_with("a2amx hook:")
-    );
-    assert!(started.elapsed() < Duration::from_secs(8));
+            .write_all(payload.as_bytes())
+            .unwrap();
+        child.wait_with_output().unwrap()
+    })
+    .await
+    .unwrap();
+    assert_fail_open(&output, "cannot write hook decision");
 }
