@@ -13,6 +13,15 @@ pub(crate) struct NativeGuard {
     pub(crate) down: mpsc::UnboundedReceiver<BridgeDown>,
 }
 
+/// The agent state that gates native delivery, as OMP reports it: `in_flight` is already adjusted for a reminder held while
+/// idle. The frame's display-only diagnostics go separately through `native_diagnostics`.
+pub(crate) struct NativeReport {
+    pub(crate) idle: bool,
+    pub(crate) draft: bool,
+    pub(crate) in_flight: bool,
+    pub(crate) provider: Option<String>,
+}
+
 impl Session {
     pub(crate) fn native_attach(self: &Arc<Self>) -> Option<NativeGuard> {
         let mut state = self.lock();
@@ -44,23 +53,17 @@ impl Session {
         self.message_notify.notify_one();
     }
 
-    pub(crate) fn native_state(
-        &self,
-        idle: bool,
-        draft: bool,
-        pending: bool,
-        provider: Option<String>,
-    ) {
+    pub(crate) fn native_state(&self, report: NativeReport) {
         let mut state = self.lock();
         let now = Instant::now();
-        if state.native.idle_since.is_none() || state.native.idle != idle {
+        if state.native.idle_since.is_none() || state.native.idle != report.idle {
             state.native.idle_since = Some(now);
         }
         state.native.reported_at = Some(now);
-        state.native.provider = provider;
-        state.native.idle = idle;
-        state.native.draft = draft;
-        state.native.in_flight = pending;
+        state.native.provider = report.provider;
+        state.native.idle = report.idle;
+        state.native.draft = report.draft;
+        state.native.in_flight = report.in_flight;
         drop(state);
         self.message_notify.notify_one();
     }

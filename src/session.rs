@@ -28,7 +28,7 @@ mod test_support;
 #[cfg(test)]
 mod tests;
 
-pub(crate) use native::NativeGuard;
+pub(crate) use native::{NativeGuard, NativeReport};
 pub(crate) use spawn::{mark_inherited_fds_cloexec, spawn_on_worker};
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]

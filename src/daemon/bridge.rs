@@ -5,7 +5,7 @@ use super::trust::session_id;
 use super::{Role, Runtime, lookup, record_receipt, response};
 use crate::client::Framed;
 use crate::harness::Harness;
-use crate::session::{NativeGuard, Session};
+use crate::session::{NativeGuard, NativeReport, Session};
 use crate::wire::{BRIDGE_PROTOCOL, BridgeDown, BridgeUp, Response};
 
 pub(super) async fn bridge_attach(
@@ -95,7 +95,12 @@ async fn bridge_frame(
         } => {
             // OMP holds next-turn reminders while idle; an empty extension queue means a2amx has nothing in flight.
             let waiting_for_turn = idle && queue == Some(0) && host_pending == Some(true);
-            session.native_state(idle, draft, pending && !waiting_for_turn, provider);
+            session.native_state(NativeReport {
+                idle,
+                draft,
+                in_flight: pending && !waiting_for_turn,
+                provider,
+            });
             session.native_diagnostics(queue, host_pending);
         }
         BridgeUp::Ack { id } => session.native_ack(&id, Ok(())),

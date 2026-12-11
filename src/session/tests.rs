@@ -1,10 +1,11 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+use futures_util::FutureExt;
 use tempfile::TempDir;
 
-use super::test_support::{base_spec, spawn_test_session, wait_for_exit};
-use super::{Hold, Session};
+use super::test_support::{base_spec, sh_spec, spawn_test_session, wait_for_exit};
+use super::{Hold, NativeReport, Session};
 use crate::emulator::Scroll;
 use crate::harness::Harness;
 use crate::messaging;
@@ -279,5 +280,25 @@ async fn restore_draft_holds_the_gate_and_rechecks_the_screen_while_the_queue_is
     drop(permits);
     tokio::time::sleep(Duration::from_millis(50)).await;
     assert_eq!(std::fs::read(&record).unwrap_or_default(), b"");
+    session.kill(false).await.expect("cleanup kill");
+}
+
+#[tokio::test]
+async fn native_state_wakes_the_delivery_loop() {
+    let session = spawn_test_session(sh_spec("sleep 5"));
+    let _ = tokio::time::timeout(
+        Duration::from_millis(10),
+        session.message_notify().notified(),
+    )
+    .await;
+
+    session.native_state(NativeReport {
+        idle: true,
+        draft: false,
+        in_flight: false,
+        provider: None,
+    });
+
+    assert!(session.message_notify().notified().now_or_never().is_some());
     session.kill(false).await.expect("cleanup kill");
 }

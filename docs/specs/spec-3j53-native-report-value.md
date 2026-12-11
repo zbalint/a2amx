@@ -134,3 +134,19 @@ goes to the owner, never the ledger); M7 the `native_diagnostics` call moved bef
 EXPECTED SURVIVOR, class unobservable (equivalent sequentially; only an intermediate snapshot between two synchronous lock
 acquisitions differs); recorded as a design-intent decision, the overseer having rejected the change of snapshots.
 M1 and M5 are reported separately in the tester's report and the review record.
+
+## Review record
+
+Models: architect Claude Sonnet 5.5; consultant Claude (model not recorded); developer Antigravity CLI Gemini 4 Hydrogen (Medium); tester openai-codex/gpt-5.6-luna. BLOCKED/amend cycles: 0; one design reversal (Amendment 1) on the owner overseer's direction.
+
+| Where found | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| draft review | consultant | claims fine; M1 would survive (timing assertion), M4b missing, M5 no seam | M1 and M5 named, M4b added |
+| architect review | owner overseer (Majel m_12664) | the merged `native_report` design (one lock) changes which diagnostic snapshots a concurrent reader can observe; the spec called it an equivalent refactor | architect conceded it was a behavior change; option A chosen (m_12666): keep two lock acquisitions, the notify and the call order; the merged design, its staged diff and the first tester pass (stopped by STOP, m_12667) discarded |
+| amendment review | consultant | the amendment contradicted section 0, section 1 (which rejected exactly this design), the acceptance 3 grep, and said `native_state` was a wrapper; the value is a parameter object, borderline | section 1 rewritten on the gating-state rationale, tag `cs-driven` with the swap-hazard benefit, contradictions fixed |
+| amendment review | consultant | M5 (`notify_one` removed) is not no-seam: a deterministic in-crate test exists | test `native_state_wakes_the_delivery_loop` added to scope (owner overseer asked to accept the `pub(crate)` seam) |
+| architect review | owner overseer (m_12687) | the architect classed M7 (call order swapped) as equivalent; an order that was explicitly preserved is not equivalent because tests cannot see it | corrected: M7 is no seam (a test needs a hook between two synchronous lock acquisitions); ledger row only with the overseer's approval, pending |
+| tester pass | tester | M1 (idle-since reset) survives: `reset_diagnostics.rs` asserts `idle_for <= 1` after 1100 ms | spec 3j54 (test-only) closes it, the overseer having refused a waiver |
+| tester pass | tester | removing the permit-draining timeout from the new test leaves it passing with production intact | the drain is what makes M5 killable (the spec says so); not a production gap |
+
+Mutants: M2, M3, M3b, M4, M4b KILLED by the named broker and quota tests; M5 KILLED by the new test (`src/session/tests.rs:302`), 5 of 5 runs green unmutated; M1 SURVIVED (gap on diagnostic text; closed by 3j54); M7 SURVIVED, class no seam, pending the overseer's ledger approval. Fresh checks: `cargo fmt --check`, `git diff --check`, clippy `-D warnings` clean; full `cargo test` 2,057 passed, 0 failed. CodeScene 801 to 800: the `src/session/native.rs` Excess Number of Function Arguments row gone, no added key. Backlog row G24 records the atomic-snapshot idea.
