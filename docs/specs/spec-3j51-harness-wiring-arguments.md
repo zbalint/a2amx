@@ -141,3 +141,16 @@ named test fail is KILLED. A mutant that passes every named killer, or whose nam
 against the full `cargo test` before it may be reported SURVIVED; only that full run, not the narrow one, decides a
 survivor. The bounded-run rules, the isolation marks, the scratch location and the cleanup are unchanged. No expected
 killer, mutant, scope file or acceptance item other than item 6's run form changes.
+
+## Amendment 2: one binding for the repeated `Installed` in one test
+
+The architect's fresh CodeScene compare on the developer's tree (803 to 801) shows the three `src/harness.rs` rows gone
+but one added key: `tests/omp_wiring.rs` Large Method, 86 lines, for
+`wire_omp_argv_inserts_before_a_separator_and_honors_authorize_peers`. The test passes the same
+`&a2amx::omp::Installed { extension: PathBuf::from("E"), overlay: PathBuf::from("O") }` at five call sites, and rustfmt
+expands each literal to six lines. Section 4 ("call forms only, no helper") did not foresee that. Section 8 item 2
+("no added key") stands and takes precedence. In that one test only, bind the value once at the top,
+`let installed = a2amx::omp::Installed { extension: PathBuf::from("E"), overlay: PathBuf::from("O") };`, and pass
+`&installed` at the five sites. The test's `argv` closure, expected vectors and assertions do not change, and no other
+test or file changes. Item 3 (diff stat names only the six files) is unchanged. The count compare must then show no added key; if the test is still
+flagged, report it instead of splitting the test.
