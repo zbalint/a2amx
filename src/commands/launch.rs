@@ -294,20 +294,17 @@ async fn wire_claude(command: Vec<String>, wiring: &Wiring<'_>) -> anyhow::Resul
         .unwrap_or_default();
     let wire_role = wiring.role.map(str::to_owned);
     let authorize_peers = wiring.authorize_peers;
-    let wire = if wiring.channel {
-        crate::harness::wire_claude_channel_argv
-    } else {
-        crate::harness::wire_claude_argv
-    };
+    let channel = wiring.channel;
     tokio::task::spawn_blocking(move || {
-        wire(
-            command,
-            &exe,
-            &wire_cwd,
-            &wire_config_dir,
+        crate::harness::wire_claude_argv(crate::harness::ClaudeArgvOptions {
+            argv: command,
+            exe: &exe,
+            cwd: &wire_cwd,
+            config_dir: &wire_config_dir,
             authorize_peers,
-            wire_role.as_deref(),
-        )
+            role: wire_role.as_deref(),
+            channel,
+        })
     })
     .await?
 }
@@ -349,8 +346,7 @@ async fn wire_omp(
         tokio::task::spawn_blocking(move || crate::omp::install(&install_layout)).await??;
     Ok(crate::harness::wire_omp_argv(
         command,
-        &installed.extension,
-        &installed.overlay,
+        &installed,
         wiring.authorize_peers,
         wiring.role,
     ))

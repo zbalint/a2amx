@@ -1,6 +1,6 @@
 mod common;
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use a2amx::harness::PEER_AUTHORIZATION_PROMPT;
@@ -183,9 +183,13 @@ fn the_rendered_extension_embeds_the_tool_schemas_and_the_protocol() {
 
 #[test]
 fn wire_omp_argv_inserts_before_a_separator_and_honors_authorize_peers() {
+    let installed = a2amx::omp::Installed {
+        extension: PathBuf::from("E"),
+        overlay: PathBuf::from("O"),
+    };
     let argv = || vec!["omp".to_owned(), "--".to_owned(), "hello".to_owned()];
     assert_eq!(
-        a2amx::harness::wire_omp_argv(argv(), Path::new("E"), Path::new("O"), true, None),
+        a2amx::harness::wire_omp_argv(argv(), &installed, true, None),
         vec![
             "omp",
             "-e",
@@ -198,13 +202,7 @@ fn wire_omp_argv_inserts_before_a_separator_and_honors_authorize_peers() {
             "hello"
         ],
     );
-    let combined = a2amx::harness::wire_omp_argv(
-        argv(),
-        Path::new("E"),
-        Path::new("O"),
-        true,
-        Some("architect"),
-    );
+    let combined = a2amx::harness::wire_omp_argv(argv(), &installed, true, Some("architect"));
     assert_eq!(
         combined,
         vec![
@@ -222,13 +220,7 @@ fn wire_omp_argv_inserts_before_a_separator_and_honors_authorize_peers() {
             "hello".to_owned()
         ],
     );
-    let role_only = a2amx::harness::wire_omp_argv(
-        argv(),
-        Path::new("E"),
-        Path::new("O"),
-        false,
-        Some("consultant"),
-    );
+    let role_only = a2amx::harness::wire_omp_argv(argv(), &installed, false, Some("consultant"));
     assert_eq!(
         role_only,
         vec![
@@ -244,7 +236,7 @@ fn wire_omp_argv_inserts_before_a_separator_and_honors_authorize_peers() {
         ],
     );
     assert_eq!(
-        a2amx::harness::wire_omp_argv(argv(), Path::new("E"), Path::new("O"), false, None),
+        a2amx::harness::wire_omp_argv(argv(), &installed, false, None),
         vec!["omp", "-e", "E", "--config", "O", "--", "hello"],
     );
 }

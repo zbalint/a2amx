@@ -9,14 +9,15 @@ fn harness_defaults_and_claude_argv_wiring_are_exact() {
     let config_dir = TempDir::new().expect("temporary Claude config dir");
     let cwd = cwd_dir.path();
     let exe = Path::new("/tmp/a2amx binary");
-    let argv = harness::wire_claude_argv(
-        vec!["claude".into(), "--model".into(), "sonnet".into()],
+    let argv = harness::wire_claude_argv(harness::ClaudeArgvOptions {
+        argv: vec!["claude".into(), "--model".into(), "sonnet".into()],
         exe,
         cwd,
-        config_dir.path(),
-        true,
-        Some("architect"),
-    )
+        config_dir: config_dir.path(),
+        authorize_peers: true,
+        role: Some("architect"),
+        channel: false,
+    })
     .expect("Claude argv wiring");
     assert_eq!(argv[0], "claude");
     assert_eq!(argv[1], "--model");
@@ -64,14 +65,15 @@ fn harness_defaults_and_claude_argv_wiring_are_exact() {
             }
         })
     );
-    let peer_only = harness::wire_claude_argv(
-        vec!["claude".into()],
+    let peer_only = harness::wire_claude_argv(harness::ClaudeArgvOptions {
+        argv: vec!["claude".into()],
         exe,
         cwd,
-        config_dir.path(),
-        true,
-        None,
-    )
+        config_dir: config_dir.path(),
+        authorize_peers: true,
+        role: None,
+        channel: false,
+    })
     .expect("Claude argv wiring");
     let peer_index = peer_only
         .iter()
@@ -89,14 +91,15 @@ fn harness_defaults_and_claude_argv_wiring_are_exact() {
         1
     );
 
-    let role_only = harness::wire_claude_argv(
-        vec!["claude".into()],
+    let role_only = harness::wire_claude_argv(harness::ClaudeArgvOptions {
+        argv: vec!["claude".into()],
         exe,
         cwd,
-        config_dir.path(),
-        false,
-        Some("consultant"),
-    )
+        config_dir: config_dir.path(),
+        authorize_peers: false,
+        role: Some("consultant"),
+        channel: false,
+    })
     .expect("Claude argv wiring");
     let role_index = role_only
         .iter()
@@ -114,28 +117,30 @@ fn harness_defaults_and_claude_argv_wiring_are_exact() {
         1
     );
 
-    let no_prompt = harness::wire_claude_argv(
-        vec!["claude".into()],
+    let no_prompt = harness::wire_claude_argv(harness::ClaudeArgvOptions {
+        argv: vec!["claude".into()],
         exe,
         cwd,
-        config_dir.path(),
-        false,
-        None,
-    )
+        config_dir: config_dir.path(),
+        authorize_peers: false,
+        role: None,
+        channel: false,
+    })
     .expect("Claude argv wiring");
     assert!(
         !no_prompt
             .iter()
             .any(|argument| argument == "--append-system-prompt")
     );
-    let channel_combined = harness::wire_claude_channel_argv(
-        vec!["claude".into()],
+    let channel_combined = harness::wire_claude_argv(harness::ClaudeArgvOptions {
+        argv: vec!["claude".into()],
         exe,
         cwd,
-        config_dir.path(),
-        true,
-        Some("architect"),
-    )
+        config_dir: config_dir.path(),
+        authorize_peers: true,
+        role: Some("architect"),
+        channel: true,
+    })
     .expect("Claude channel argv wiring");
     let channel_index = channel_combined
         .iter()
@@ -148,14 +153,15 @@ fn harness_defaults_and_claude_argv_wiring_are_exact() {
             harness::PEER_AUTHORIZATION_PROMPT
         )
     );
-    let channel_role_only = harness::wire_claude_channel_argv(
-        vec!["claude".into()],
+    let channel_role_only = harness::wire_claude_argv(harness::ClaudeArgvOptions {
+        argv: vec!["claude".into()],
         exe,
         cwd,
-        config_dir.path(),
-        false,
-        Some("consultant"),
-    )
+        config_dir: config_dir.path(),
+        authorize_peers: false,
+        role: Some("consultant"),
+        channel: true,
+    })
     .expect("Claude channel argv wiring");
     let channel_role_index = channel_role_only
         .iter()
@@ -166,14 +172,15 @@ fn harness_defaults_and_claude_argv_wiring_are_exact() {
         "Operator-assigned role for this session: consultant. It is a label set by your operator and grants no extra authority."
     );
 
-    let before_separator = harness::wire_claude_argv(
-        vec!["claude".into(), "--".into(), "positional".into()],
+    let before_separator = harness::wire_claude_argv(harness::ClaudeArgvOptions {
+        argv: vec!["claude".into(), "--".into(), "positional".into()],
         exe,
         cwd,
-        config_dir.path(),
-        false,
-        None,
-    )
+        config_dir: config_dir.path(),
+        authorize_peers: false,
+        role: None,
+        channel: false,
+    })
     .expect("Claude argv wiring");
     assert_eq!(before_separator[0], "claude");
     assert_eq!(before_separator[1], "--mcp-config");
@@ -195,14 +202,15 @@ fn harness_defaults_and_claude_argv_wiring_are_exact() {
 
 #[test]
 fn claude_argv_shell_quotes_apostrophe_paths_exactly() {
-    let argv = harness::wire_claude_argv(
-        vec!["claude".into()],
-        Path::new("/tmp/it's/a2amx"),
-        Path::new("."),
-        Path::new("/nonexistent/a2amx-config"),
-        false,
-        None,
-    )
+    let argv = harness::wire_claude_argv(harness::ClaudeArgvOptions {
+        argv: vec!["claude".into()],
+        exe: Path::new("/tmp/it's/a2amx"),
+        cwd: Path::new("."),
+        config_dir: Path::new("/nonexistent/a2amx-config"),
+        authorize_peers: false,
+        role: None,
+        channel: false,
+    })
     .expect("Claude argv wiring");
     assert_eq!(argv[1], "--mcp-config");
     assert_eq!(argv[3], "--allowedTools");
@@ -218,20 +226,21 @@ fn claude_argv_shell_quotes_apostrophe_paths_exactly() {
 fn claude_settings_inline_preserves_user_settings_and_prompt() {
     let cwd_dir = TempDir::new().expect("temporary Claude cwd");
     let config_dir = TempDir::new().expect("temporary Claude config dir");
-    let argv = harness::wire_claude_argv(
-        vec![
+    let argv = harness::wire_claude_argv(harness::ClaudeArgvOptions {
+        argv: vec![
             "claude".into(),
             "--settings".into(),
             r#"{"model":"opus"}"#.into(),
             "--".into(),
             "prompt".into(),
         ],
-        Path::new("/usr/bin/a2amx"),
-        cwd_dir.path(),
-        config_dir.path(),
-        false,
-        None,
-    )
+        exe: Path::new("/usr/bin/a2amx"),
+        cwd: cwd_dir.path(),
+        config_dir: config_dir.path(),
+        authorize_peers: false,
+        role: None,
+        channel: false,
+    })
     .expect("Claude argv wiring");
     assert_eq!(
         argv.iter()
@@ -259,19 +268,20 @@ fn claude_settings_inline_preserves_user_settings_and_prompt() {
 
 #[test]
 fn claude_settings_equal_form_and_whitespace_are_inline() {
-    let equal = harness::wire_claude_argv(
-        vec![
+    let equal = harness::wire_claude_argv(harness::ClaudeArgvOptions {
+        argv: vec![
             "claude".into(),
             r#"--settings={"model":"opus"}"#.into(),
             "--".into(),
             "prompt".into(),
         ],
-        Path::new("/usr/bin/a2amx"),
-        Path::new("."),
-        Path::new("/nonexistent/a2amx-config"),
-        false,
-        None,
-    )
+        exe: Path::new("/usr/bin/a2amx"),
+        cwd: Path::new("."),
+        config_dir: Path::new("/nonexistent/a2amx-config"),
+        authorize_peers: false,
+        role: None,
+        channel: false,
+    })
     .expect("Claude argv wiring");
     let settings_index = equal
         .iter()
@@ -286,14 +296,15 @@ fn claude_settings_equal_form_and_whitespace_are_inline() {
             .any(|argument| argument.starts_with("--settings="))
     );
 
-    let whitespace = harness::wire_claude_argv(
-        vec!["claude".into(), "--settings".into(), r#" {"a":1} "#.into()],
-        Path::new("/usr/bin/a2amx"),
-        Path::new("."),
-        Path::new("/nonexistent/a2amx-config"),
-        false,
-        None,
-    )
+    let whitespace = harness::wire_claude_argv(harness::ClaudeArgvOptions {
+        argv: vec!["claude".into(), "--settings".into(), r#" {"a":1} "#.into()],
+        exe: Path::new("/usr/bin/a2amx"),
+        cwd: Path::new("."),
+        config_dir: Path::new("/nonexistent/a2amx-config"),
+        authorize_peers: false,
+        role: None,
+        channel: false,
+    })
     .expect("Claude argv wiring");
     let settings_index = whitespace
         .iter()
@@ -306,18 +317,19 @@ fn claude_settings_equal_form_and_whitespace_are_inline() {
 
 #[test]
 fn claude_settings_existing_hooks_are_preserved_and_extended() {
-    let argv = harness::wire_claude_argv(
-        vec![
+    let argv = harness::wire_claude_argv(harness::ClaudeArgvOptions {
+        argv: vec![
             "claude".into(),
             "--settings".into(),
             r#"{"disableAllHooks":true,"hooks":{"UserPromptSubmit":[{"hooks":[{"type":"command","command":"x"}]}],"Stop":[1]}}"#.into(),
         ],
-        Path::new("/usr/bin/a2amx"),
-        Path::new("."),
-        Path::new("/nonexistent/a2amx-config"),
-        false,
-        None,
-    )
+        exe: Path::new("/usr/bin/a2amx"),
+        cwd: Path::new("."),
+        config_dir: Path::new("/nonexistent/a2amx-config"),
+        authorize_peers: false,
+        role: None,
+        channel: false,
+    })
     .expect("Claude argv wiring");
     let settings_index = argv
         .iter()
@@ -355,14 +367,15 @@ fn claude_settings_file_forms_resolve_against_session_cwd() {
         file.to_string_lossy().into_owned(),
         "settings.json".to_owned(),
     ] {
-        let argv = harness::wire_claude_argv(
-            vec!["claude".into(), "--settings".into(), value],
-            Path::new("/usr/bin/a2amx"),
-            directory.path(),
-            Path::new("/nonexistent/a2amx-config"),
-            false,
-            None,
-        )
+        let argv = harness::wire_claude_argv(harness::ClaudeArgvOptions {
+            argv: vec!["claude".into(), "--settings".into(), value],
+            exe: Path::new("/usr/bin/a2amx"),
+            cwd: directory.path(),
+            config_dir: Path::new("/nonexistent/a2amx-config"),
+            authorize_peers: false,
+            role: None,
+            channel: false,
+        })
         .expect("Claude argv wiring");
         let settings_index = argv
             .iter()
@@ -384,19 +397,20 @@ fn claude_settings_file_forms_resolve_against_session_cwd() {
 
 #[test]
 fn claude_settings_last_occurrence_wins() {
-    let argv = harness::wire_claude_argv(
-        vec![
+    let argv = harness::wire_claude_argv(harness::ClaudeArgvOptions {
+        argv: vec![
             "claude".into(),
             "--settings".into(),
             r#"{"model":"first"}"#.into(),
             "--settings={\"model\":\"last\"}".into(),
         ],
-        Path::new("/usr/bin/a2amx"),
-        Path::new("."),
-        Path::new("/nonexistent/a2amx-config"),
-        false,
-        None,
-    )
+        exe: Path::new("/usr/bin/a2amx"),
+        cwd: Path::new("."),
+        config_dir: Path::new("/nonexistent/a2amx-config"),
+        authorize_peers: false,
+        role: None,
+        channel: false,
+    })
     .expect("Claude argv wiring");
     assert_eq!(
         argv.iter()
@@ -421,14 +435,15 @@ fn claude_settings_errors_fail_with_settings_context() {
     let array_file = directory.path().join("array.json");
     std::fs::write(&array_file, "[1]").expect("array settings file");
     let error = |argv: Vec<String>| {
-        let error = harness::wire_claude_argv(
+        let error = harness::wire_claude_argv(harness::ClaudeArgvOptions {
             argv,
-            Path::new("/usr/bin/a2amx"),
-            directory.path(),
-            Path::new("/nonexistent/a2amx-config"),
-            false,
-            None,
-        )
+            exe: Path::new("/usr/bin/a2amx"),
+            cwd: directory.path(),
+            config_dir: Path::new("/nonexistent/a2amx-config"),
+            authorize_peers: false,
+            role: None,
+            channel: false,
+        })
         .expect_err("settings input should fail");
         assert!(
             error.to_string().contains("--settings"),
@@ -476,14 +491,15 @@ fn claude_settings_characterize_exact_errors_precedence_and_separators() {
     std::fs::write(&array_file, "[1]").expect("array settings file");
 
     let wire_err = |argv: Vec<String>| {
-        harness::wire_claude_argv(
+        harness::wire_claude_argv(harness::ClaudeArgvOptions {
             argv,
-            Path::new("/usr/bin/a2amx"),
-            directory.path(),
-            Path::new("/nonexistent/a2amx-config"),
-            false,
-            None,
-        )
+            exe: Path::new("/usr/bin/a2amx"),
+            cwd: directory.path(),
+            config_dir: Path::new("/nonexistent/a2amx-config"),
+            authorize_peers: false,
+            role: None,
+            channel: false,
+        })
         .expect_err("settings input should fail")
         .to_string()
     };
@@ -546,14 +562,15 @@ fn claude_settings_characterize_exact_errors_precedence_and_separators() {
         "cannot read --settings file x}"
     );
 
-    let after_separator = harness::wire_claude_argv(
-        vec!["claude".into(), "--".into(), "--settings".into()],
-        Path::new("/usr/bin/a2amx"),
-        directory.path(),
-        Path::new("/nonexistent/a2amx-config"),
-        false,
-        None,
-    )
+    let after_separator = harness::wire_claude_argv(harness::ClaudeArgvOptions {
+        argv: vec!["claude".into(), "--".into(), "--settings".into()],
+        exe: Path::new("/usr/bin/a2amx"),
+        cwd: directory.path(),
+        config_dir: Path::new("/nonexistent/a2amx-config"),
+        authorize_peers: false,
+        role: None,
+        channel: false,
+    })
     .expect("settings after -- should be untouched");
     assert_eq!(
         &after_separator[after_separator.len() - 2..],
@@ -563,20 +580,21 @@ fn claude_settings_characterize_exact_errors_precedence_and_separators() {
 
 #[test]
 fn claude_channel_settings_merge_matches_plain_launch() {
-    let argv = harness::wire_claude_channel_argv(
-        vec![
+    let argv = harness::wire_claude_argv(harness::ClaudeArgvOptions {
+        argv: vec![
             "claude".into(),
             "--settings".into(),
             r#"{"model":"opus"}"#.into(),
             "--".into(),
             "prompt".into(),
         ],
-        Path::new("/usr/bin/a2amx"),
-        Path::new("."),
-        Path::new("/nonexistent/a2amx-config"),
-        false,
-        None,
-    )
+        exe: Path::new("/usr/bin/a2amx"),
+        cwd: Path::new("."),
+        config_dir: Path::new("/nonexistent/a2amx-config"),
+        authorize_peers: false,
+        role: None,
+        channel: true,
+    })
     .expect("Claude channel argv wiring");
     assert_eq!(
         argv.iter()
@@ -621,18 +639,19 @@ fn claude_status_line_precedence_and_command_metadata_are_preserved() {
     )
     .expect("global settings");
 
-    let argv = harness::wire_claude_argv(
-        vec![
+    let argv = harness::wire_claude_argv(harness::ClaudeArgvOptions {
+        argv: vec![
             "claude".into(),
             "--settings".into(),
             r#"{"statusLine":{"type":"command","command":"inline","padding":7,"refreshInterval":9}}"#.into(),
         ],
-        Path::new("/usr/bin/a2amx"),
-        cwd.path(),
-        config.path(),
-        false,
-        None,
-    )
+        exe: Path::new("/usr/bin/a2amx"),
+        cwd: cwd.path(),
+        config_dir: config.path(),
+        authorize_peers: false,
+        role: None,
+        channel: false,
+    })
     .expect("Claude argv wiring");
     let index = argv
         .iter()
@@ -648,14 +667,15 @@ fn claude_status_line_precedence_and_command_metadata_are_preserved() {
             .contains("inline")
     );
 
-    let argv = harness::wire_claude_argv(
-        vec!["claude".into()],
-        Path::new("/usr/bin/a2amx"),
-        cwd.path(),
-        config.path(),
-        false,
-        None,
-    )
+    let argv = harness::wire_claude_argv(harness::ClaudeArgvOptions {
+        argv: vec!["claude".into()],
+        exe: Path::new("/usr/bin/a2amx"),
+        cwd: cwd.path(),
+        config_dir: config.path(),
+        authorize_peers: false,
+        role: None,
+        channel: false,
+    })
     .expect("Claude argv wiring");
     let index = argv
         .iter()
@@ -671,14 +691,15 @@ fn claude_status_line_precedence_and_command_metadata_are_preserved() {
             .contains("local")
     );
     std::fs::remove_file(cwd.path().join(".claude/settings.local.json")).unwrap();
-    let argv = harness::wire_claude_argv(
-        vec!["claude".into()],
-        Path::new("/usr/bin/a2amx"),
-        cwd.path(),
-        config.path(),
-        false,
-        None,
-    )
+    let argv = harness::wire_claude_argv(harness::ClaudeArgvOptions {
+        argv: vec!["claude".into()],
+        exe: Path::new("/usr/bin/a2amx"),
+        cwd: cwd.path(),
+        config_dir: config.path(),
+        authorize_peers: false,
+        role: None,
+        channel: false,
+    })
     .unwrap();
     let index = argv
         .iter()
@@ -693,14 +714,15 @@ fn claude_status_line_precedence_and_command_metadata_are_preserved() {
     );
 
     std::fs::remove_file(cwd.path().join(".claude/settings.json")).unwrap();
-    let argv = harness::wire_claude_argv(
-        vec!["claude".into()],
-        Path::new("/usr/bin/a2amx"),
-        cwd.path(),
-        config.path(),
-        false,
-        None,
-    )
+    let argv = harness::wire_claude_argv(harness::ClaudeArgvOptions {
+        argv: vec!["claude".into()],
+        exe: Path::new("/usr/bin/a2amx"),
+        cwd: cwd.path(),
+        config_dir: config.path(),
+        authorize_peers: false,
+        role: None,
+        channel: false,
+    })
     .unwrap();
     let index = argv
         .iter()
@@ -728,14 +750,15 @@ fn claude_status_line_invalid_files_and_shapes_are_fail_open() {
     .expect("project settings");
     std::fs::write(config.path().join("settings.json"), "[]").expect("invalid global shape");
 
-    let argv = harness::wire_claude_argv(
-        vec!["claude".into()],
-        Path::new("/usr/bin/a2amx"),
-        cwd.path(),
-        config.path(),
-        false,
-        None,
-    )
+    let argv = harness::wire_claude_argv(harness::ClaudeArgvOptions {
+        argv: vec!["claude".into()],
+        exe: Path::new("/usr/bin/a2amx"),
+        cwd: cwd.path(),
+        config_dir: config.path(),
+        authorize_peers: false,
+        role: None,
+        channel: false,
+    })
     .expect("Claude argv wiring");
     let index = argv
         .iter()
@@ -747,18 +770,19 @@ fn claude_status_line_invalid_files_and_shapes_are_fail_open() {
         serde_json::json!({"type":"other","command":"untouched"})
     );
 
-    let argv = harness::wire_claude_argv(
-        vec![
+    let argv = harness::wire_claude_argv(harness::ClaudeArgvOptions {
+        argv: vec![
             "claude".into(),
             "--settings".into(),
             r#"{"statusLine":{"type":"command","command":"bad\u0000command"}}"#.into(),
         ],
-        Path::new("/usr/bin/a2amx"),
-        cwd.path(),
-        config.path(),
-        false,
-        None,
-    )
+        exe: Path::new("/usr/bin/a2amx"),
+        cwd: cwd.path(),
+        config_dir: config.path(),
+        authorize_peers: false,
+        role: None,
+        channel: false,
+    })
     .expect("Claude argv wiring");
     let index = argv
         .iter()

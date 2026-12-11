@@ -8,6 +8,7 @@ use std::path::Path;
 use anyhow::{Context, anyhow};
 
 use crate::emulator::{Attrs, Cell, Screen};
+use crate::omp::Installed;
 
 #[derive(
     Debug,
@@ -498,55 +499,17 @@ pub fn paste_view(harness: Harness, text: &str) -> String {
     }
 }
 
-struct ClaudeArgvOptions<'a> {
-    argv: Vec<String>,
-    exe: &'a Path,
-    cwd: &'a Path,
-    config_dir: &'a Path,
-    authorize_peers: bool,
-    role: Option<&'a str>,
-    channel: bool,
+pub struct ClaudeArgvOptions<'a> {
+    pub argv: Vec<String>,
+    pub exe: &'a Path,
+    pub cwd: &'a Path,
+    pub config_dir: &'a Path,
+    pub authorize_peers: bool,
+    pub role: Option<&'a str>,
+    pub channel: bool,
 }
 
-pub fn wire_claude_argv(
-    argv: Vec<String>,
-    exe: &Path,
-    cwd: &Path,
-    config_dir: &Path,
-    authorize_peers: bool,
-    role: Option<&str>,
-) -> anyhow::Result<Vec<String>> {
-    claude_argv(ClaudeArgvOptions {
-        argv,
-        exe,
-        cwd,
-        config_dir,
-        authorize_peers,
-        role,
-        channel: false,
-    })
-}
-
-pub fn wire_claude_channel_argv(
-    argv: Vec<String>,
-    exe: &Path,
-    cwd: &Path,
-    config_dir: &Path,
-    authorize_peers: bool,
-    role: Option<&str>,
-) -> anyhow::Result<Vec<String>> {
-    claude_argv(ClaudeArgvOptions {
-        argv,
-        exe,
-        cwd,
-        config_dir,
-        authorize_peers,
-        role,
-        channel: true,
-    })
-}
-
-fn claude_argv(options: ClaudeArgvOptions<'_>) -> anyhow::Result<Vec<String>> {
+pub fn wire_claude_argv(options: ClaudeArgvOptions<'_>) -> anyhow::Result<Vec<String>> {
     let ClaudeArgvOptions {
         argv,
         exe,
@@ -953,16 +916,15 @@ fn merge_settings(
 
 pub fn wire_omp_argv(
     argv: Vec<String>,
-    extension: &Path,
-    overlay: &Path,
+    installed: &Installed,
     authorize_peers: bool,
     role: Option<&str>,
 ) -> Vec<String> {
     let mut extras = Vec::with_capacity(if authorize_peers { 6 } else { 4 });
     extras.push("-e".to_owned());
-    extras.push(extension.to_string_lossy().into_owned());
+    extras.push(installed.extension.to_string_lossy().into_owned());
     extras.push("--config".to_owned());
-    extras.push(overlay.to_string_lossy().into_owned());
+    extras.push(installed.overlay.to_string_lossy().into_owned());
     if let Some(prompt) = system_prompt(authorize_peers, role) {
         extras.push("--append-system-prompt".to_owned());
         extras.push(prompt);

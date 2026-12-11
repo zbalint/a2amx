@@ -10,7 +10,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use a2amx::client::Client;
 use a2amx::daemon::Daemon;
-use a2amx::harness::{Deliver, Harness, wire_claude_argv};
+use a2amx::harness::{ClaudeArgvOptions, Deliver, Harness, wire_claude_argv};
 use a2amx::wire::{QuotaInfo, Request, Response};
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -333,14 +333,15 @@ fn composed_statusline_preserves_input_and_user_shell_behavior() {
     let settings =
         json!({"statusLine":{"type":"command","command":"cat","padding":2,"refreshInterval":4}})
             .to_string();
-    let argv = wire_claude_argv(
-        vec!["claude".into(), "--settings".into(), settings],
+    let argv = wire_claude_argv(ClaudeArgvOptions {
+        argv: vec!["claude".into(), "--settings".into(), settings],
         exe,
-        cwd.path(),
-        config_dir.path(),
-        false,
-        None,
-    )
+        cwd: cwd.path(),
+        config_dir: config_dir.path(),
+        authorize_peers: false,
+        role: None,
+        channel: false,
+    })
     .unwrap();
     let settings_index = argv.iter().position(|arg| arg == "--settings").unwrap();
     let settings: Value = serde_json::from_str(&argv[settings_index + 1]).unwrap();
@@ -367,14 +368,15 @@ fn composed_statusline_preserves_input_and_user_shell_behavior() {
         ("printf '%s\\n' 'quoted'", 0, b"quoted\n".to_vec()),
     ] {
         let settings = json!({"statusLine":{"type":"command","command":user_command}}).to_string();
-        let argv = wire_claude_argv(
-            vec!["claude".into(), "--settings".into(), settings],
+        let argv = wire_claude_argv(ClaudeArgvOptions {
+            argv: vec!["claude".into(), "--settings".into(), settings],
             exe,
-            cwd.path(),
-            config_dir.path(),
-            false,
-            None,
-        )
+            cwd: cwd.path(),
+            config_dir: config_dir.path(),
+            authorize_peers: false,
+            role: None,
+            channel: false,
+        })
         .unwrap();
         let settings_index = argv.iter().position(|arg| arg == "--settings").unwrap();
         let settings: Value = serde_json::from_str(&argv[settings_index + 1]).unwrap();
@@ -389,18 +391,19 @@ fn composed_statusline_preserves_input_and_user_shell_behavior() {
 fn claude_statusline_chain_contract_is_byte_exact() {
     let cwd = TempDir::new().unwrap();
     let config_dir = TempDir::new().unwrap();
-    let argv = wire_claude_argv(
-        vec![
+    let argv = wire_claude_argv(ClaudeArgvOptions {
+        argv: vec![
             "claude".into(),
             "--settings".into(),
             json!({"statusLine":{"type":"command","command":"cat"}}).to_string(),
         ],
-        Path::new("/x/a2amx"),
-        cwd.path(),
-        config_dir.path(),
-        false,
-        None,
-    )
+        exe: Path::new("/x/a2amx"),
+        cwd: cwd.path(),
+        config_dir: config_dir.path(),
+        authorize_peers: false,
+        role: None,
+        channel: false,
+    })
     .unwrap();
     let settings_index = argv.iter().position(|arg| arg == "--settings").unwrap();
     let settings: Value = serde_json::from_str(&argv[settings_index + 1]).unwrap();
@@ -429,14 +432,15 @@ fn composed_statusline_reports_before_user_output_after_handshake() {
     });
     let settings =
         json!({"statusLine":{"type":"command","command":"sleep 1; echo done"}}).to_string();
-    let argv = wire_claude_argv(
-        vec!["claude".into(), "--settings".into(), settings],
-        Path::new(env!("CARGO_BIN_EXE_a2amx")),
-        cwd.path(),
-        config_dir.path(),
-        false,
-        None,
-    )
+    let argv = wire_claude_argv(ClaudeArgvOptions {
+        argv: vec!["claude".into(), "--settings".into(), settings],
+        exe: Path::new(env!("CARGO_BIN_EXE_a2amx")),
+        cwd: cwd.path(),
+        config_dir: config_dir.path(),
+        authorize_peers: false,
+        role: None,
+        channel: false,
+    })
     .unwrap();
     let settings_index = argv.iter().position(|arg| arg == "--settings").unwrap();
     let settings: Value = serde_json::from_str(&argv[settings_index + 1]).unwrap();
@@ -486,14 +490,15 @@ fn composed_statusline_reports_before_slow_user_command_even_when_daemon_hangs()
     });
     let settings =
         json!({"statusLine":{"type":"command","command":"sleep 1; echo done"}}).to_string();
-    let argv = wire_claude_argv(
-        vec!["claude".into(), "--settings".into(), settings],
-        Path::new(env!("CARGO_BIN_EXE_a2amx")),
-        cwd.path(),
-        config_dir.path(),
-        false,
-        None,
-    )
+    let argv = wire_claude_argv(ClaudeArgvOptions {
+        argv: vec!["claude".into(), "--settings".into(), settings],
+        exe: Path::new(env!("CARGO_BIN_EXE_a2amx")),
+        cwd: cwd.path(),
+        config_dir: config_dir.path(),
+        authorize_peers: false,
+        role: None,
+        channel: false,
+    })
     .unwrap();
     let settings_index = argv.iter().position(|arg| arg == "--settings").unwrap();
     let settings: Value = serde_json::from_str(&argv[settings_index + 1]).unwrap();

@@ -154,3 +154,21 @@ expands each literal to six lines. Section 4 ("call forms only, no helper") did 
 `&installed` at the five sites. The test's `argv` closure, expected vectors and assertions do not change, and no other
 test or file changes. Item 3 (diff stat names only the six files) is unchanged. The count compare must then show no added key; if the test is still
 flagged, report it instead of splitting the test.
+
+## Review record
+
+Models: architect Claude Sonnet 5.5; consultant Claude (model not recorded); developer Antigravity CLI Gemini 4 Hydrogen (Medium); tester openai-codex/gpt-5.6-luna (first pass, lost to a computer restart, not run) then openai-codex/gpt-6.1-terra. BLOCKED/amend cycles: 1 (Amendment 1), plus Amendment 2 for a measured added finding.
+
+| Where found | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| draft review | consultant | the import rule did not fit `harness_wiring.rs` (it takes its names from `use super::*`); the `wire_err` closure at `:478` is a call site; `omp_wiring.rs` needs `PathBuf` (process) | spec reworded to path-qualified names, call sites and import listed |
+| draft review | consultant | section 5 said the wiring only fails in `claude_argv`; `merge_settings` also errors (`harness.rs:920,:935,:945`) | sentence corrected |
+| draft review | consultant | mutants M1 to M6 needed an isolation note (`current_exe` in `wire_claude`); M3's killer is the team dry run, not a daemon launch test; `channel` is read three times, not two | notes and anchors fixed |
+| tester pass | tester | its runtime rules forbid a whole-suite run per mutant (m_12613) | Amendment 1: named killers first, full suite only for a survivor |
+| tester pass | tester | first fresh baseline ran in the main checkout (runner lacked a `cd`); discarded, tracked files verified untouched | disclosed, rerun in scratch |
+| tester pass | architect | computer restart interrupted the first pass | treated as not run; scratch deleted; tester reset and re-assigned |
+| architect review | architect | fresh CodeScene compare: 803 to 801 with one added key, `tests/omp_wiring.rs` Large Method (86 lines): the spec's "call forms only" did not foresee rustfmt expanding five `Installed` literals | Amendment 2: one `let installed` in that test; compare then 803 to 800, no added key (engineering) |
+| architect review | architect | Amendment 2 said five call sites; the test has four (miss of the architect, found by the developer) | recorded |
+| tester pass | tester | own mutant O1 (`launch.rs` passes `cwd` as `config_dir`) SURVIVED the full suite: no launch-path test pins the global status-line lookup (gap, launch path; the old positional call passed the same value) | owner approval needed; push held at the owner's request (Majel m_12626); closed by a test-only follow-up spec |
+
+Mutants M1 to M6 and O2 (swapped `Installed` fields in the launch call) were killed by named tests. Fresh checks: `cargo fmt --check`, `git diff --check`, clippy `-D warnings` clean; full `cargo test` 2,055 passed before Amendment 2, `omp_wiring` rerun after it (9 passed). CodeScene 803 to 800: the three `src/harness.rs` Excess Number of Function Arguments rows gone, no added key. Tags: the Claude merge is `engineering`; the OMP half is `engineering, borderline` (consultant); Amendment 2 is `engineering`. The consultant noted `ClaudeArgvOptions` reads oddly for a public type whose fields are all required (`ClaudeWiring` would say more); the spec forbids renames.

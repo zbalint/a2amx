@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use a2amx::client::Client;
 use a2amx::daemon::Daemon;
-use a2amx::harness::{CHANNEL_ENV, Deliver, Harness, wire_claude_argv, wire_claude_channel_argv};
+use a2amx::harness::{CHANNEL_ENV, ClaudeArgvOptions, Deliver, Harness, wire_claude_argv};
 use a2amx::wire::{MessageInfo, NewSession, Request, Response};
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -559,14 +559,15 @@ fn channel_launch_adds_development_flags_and_preserves_plain_launch() {
     let cwd_dir = TempDir::new().expect("temporary Claude cwd");
     let config_dir = TempDir::new().expect("temporary Claude config dir");
     for (authorize, count) in [(true, 10), (false, 8)] {
-        let argv = wire_claude_channel_argv(
-            vec!["claude".into(), "--".into(), "prompt".into()],
-            Path::new("/usr/bin/a2amx"),
-            cwd_dir.path(),
-            config_dir.path(),
-            authorize,
-            None,
-        )
+        let argv = wire_claude_argv(ClaudeArgvOptions {
+            argv: vec!["claude".into(), "--".into(), "prompt".into()],
+            exe: Path::new("/usr/bin/a2amx"),
+            cwd: cwd_dir.path(),
+            config_dir: config_dir.path(),
+            authorize_peers: authorize,
+            role: None,
+            channel: true,
+        })
         .expect("Claude channel argv wiring");
         assert_eq!(argv.len() - 3, count);
         assert_eq!(argv[0], "claude");
@@ -596,14 +597,15 @@ fn channel_launch_adds_development_flags_and_preserves_plain_launch() {
         );
         assert_eq!(&argv[argv.len() - 2..], ["--", "prompt"]);
     }
-    let plain = wire_claude_argv(
-        vec!["claude".into()],
-        Path::new("/usr/bin/a2amx"),
-        cwd_dir.path(),
-        config_dir.path(),
-        false,
-        None,
-    )
+    let plain = wire_claude_argv(ClaudeArgvOptions {
+        argv: vec!["claude".into()],
+        exe: Path::new("/usr/bin/a2amx"),
+        cwd: cwd_dir.path(),
+        config_dir: config_dir.path(),
+        authorize_peers: false,
+        role: None,
+        channel: false,
+    })
     .expect("Claude argv wiring");
     assert_eq!(plain.len(), 7);
     assert_eq!(plain[1], "--mcp-config");
