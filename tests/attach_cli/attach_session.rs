@@ -335,6 +335,65 @@ async fn claude_new_wires_mcp_and_optional_peer_authorization() -> anyhow::Resul
     Ok(())
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn claude_new_chains_the_status_line_from_the_claude_config_dir() -> anyhow::Result<()> {
+    let (dir, _daemon) = common::start_daemon().await;
+    let cfg_dir = dir.path().join("cfg");
+    let work_dir = dir.path().join("work");
+    let home_dir = dir.path().join("home");
+    std::fs::create_dir_all(&cfg_dir)?;
+    std::fs::create_dir_all(&work_dir)?;
+    std::fs::create_dir_all(&home_dir)?;
+    std::fs::write(
+        cfg_dir.join("settings.json"),
+        r#"{"statusLine":{"type":"command","command":"echo cfg-dir-status-line"}}"#,
+    )?;
+
+    let capture = tempfile::NamedTempFile::new_in(dir.path())?;
+    let capture_path = capture.path().to_string_lossy().into_owned();
+    let output = Command::new(env!("CARGO_BIN_EXE_a2amx"))
+        .args(cli_args(
+            dir.path(),
+            &[
+                "new",
+                "--detach",
+                "--harness",
+                "claude",
+                "--no-channel",
+                "--",
+                "sh",
+                "-c",
+                "printf '%s\\n' \"$@\" >\"$OUT\"; sleep 30",
+                "sh",
+            ],
+        ))
+        .current_dir(&work_dir)
+        .env("CLAUDE_CONFIG_DIR", &cfg_dir)
+        .env("HOME", &home_dir)
+        .env("OUT", &capture_path)
+        .stdin(Stdio::null())
+        .output()?;
+    assert_eq!(output.status.code(), Some(0));
+
+    let args = wait_for_file(capture.path(), 8).await;
+    let args: Vec<&str> = args.lines().collect();
+    assert_eq!(args.len(), 8);
+    assert_eq!(args[6], "--settings");
+    let settings: serde_json::Value = serde_json::from_str(args[7])?;
+    let command = settings["statusLine"]["command"]
+        .as_str()
+        .context("missing statusLine.command")?;
+    assert!(
+        command.contains("statusline --report"),
+        "statusLine.command: {command}"
+    );
+    assert!(
+        command.contains("cfg-dir-status-line"),
+        "statusLine.command: {command}"
+    );
+    Ok(())
+}
+
 #[tokio::test]
 async fn output_during_backpressured_snapshot_reaches_live_attachment_without_redraw()
 -> anyhow::Result<()> {

@@ -62,3 +62,16 @@ directory to the harness cleanup like its neighbours. No filesystem write outsid
    - M4b in `build_status_line` return `status_line.clone()` unchained instead of the `chained_command` object: KILLED by the
      `statusline --report` half of the assertion (also by `tests/statusline.rs:412` at function level).
    Also report whether the test passes when run alone and twice in a row.
+
+## Review record
+
+Models: architect Claude Sonnet 5.5; consultant Claude (model not recorded); developer Antigravity CLI Gemini 4 Hydrogen (Medium); tester openai-codex/gpt-5.6-luna. BLOCKED/amend cycles: 0 (one amendment after the consultant review, before implementation).
+
+| Where found | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| process | architect | the spec was committed as locked before its consultant pre-lock review | review run at once, spec amended (ef522f0); recorded as an architect slip |
+| draft review | consultant | M4 "delete the chaining" was ambiguous and one reading (`build_status_line` returns the user command unchained) would have survived because the command still contains the marker | split into M4a and M4b; the assertion also requires `statusline --report` |
+| draft review | consultant | "the argument after `--settings`" was loose; the cwd isolation reason and the `HOME` directory creation were unstated | line indices 6 and 7 as in the neighbour test, reasons added |
+| architect review | architect | fresh CodeScene compare: one added key, file-level Low Cohesion on `tests/attach_cli/attach_session.rs` (the new test tips the file over); against the 3j51 baseline the series total is 803 to 801 | not contorted (moving the test to another file only to clear it would not read better); recorded as candidate 18 in `docs/cs-false-positive-candidates.md`, owner pending (tag: the test itself is `engineering`; the finding is accepted debt pending the owner) |
+
+Mutants M1 (the 3j51 O1), M2, M3, M4a, M4b: all KILLED by the new test; the tester's own mutant removing `current_dir(work)` was killed too, and the test passes with a status line in the checkout's `.claude/settings.local.json` and twice in a row. No survivors; the 3j51 O1 gap is closed. Developer's red check with O1 failed at `attach_session.rs:386`. Fresh checks: `cargo fmt --check`, `git diff --check`, clippy `-D warnings` clean; full `cargo test` 2,056 passed, 0 failed.
