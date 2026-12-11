@@ -2,22 +2,29 @@
 
 ## 0. Status
 
-LOCKED after the consultant's pre-lock review (m_12653). Context id `a2amx-native-report-3j53-2026-12-11`. Base: `6dfa6bb`,
+LOCKED after the consultant's pre-lock review (m_12653); relocked with Amendment 1 after the consultant's second review (m_12672). Context id `a2amx-native-report-3j53-2026-12-11`. Base: `6dfa6bb`,
 tree `16c6c6ff46add2cb7f1a2cdeb535a4f1eb90afea`, baseline `target/scratch/base-3j53` (`cs` 1.0.58, rules none, 801 findings: src 41,
-tests 740, other 20). Scope (edit): `src/session/native.rs`, `src/session.rs` (one re-export line), `src/daemon/bridge.rs`. Does not
-touch any test, `docs/` other than this spec's review record, `AGENTS.md`, `Cargo.toml`.
+tests 740, other 20). Scope (edit): `src/session/native.rs`, `src/session.rs` (one re-export line), `src/daemon/bridge.rs`, and (Amendment 1) one new test in
+`src/session/tests.rs` and one backlog row in `docs/backlog.md`. Does not touch any other test, `docs/` other than this spec's review
+record and that row, `AGENTS.md`, `Cargo.toml`.
 Public seam: the OMP bridge state frame and the reset gate (`busy` text with `ext_queue`/`ext_pending`), through
 `tests/bridge`, `tests/broker/reset_diagnostics.rs`, `tests/daemon_cli/reset.rs`. No new seam. Not a public-interface change.
 
 ## 1. Why
 
 `src/session/native.rs:47` `Session::native_state(self, idle, draft, pending, provider)` has five arguments (Excess Number of Function
-Arguments). Its only caller, `bridge_frame` (`src/daemon/bridge.rs:98`), unpacks one `BridgeUp::State` frame and calls it and then
-`native_diagnostics(queue, host_pending)` (`:99`) with the rest of the same frame: one report passed in two calls, six fields in
-all. A parameter object for the four arguments alone would be a wrapper added to clear a finding; the report is one thing, so it
-becomes one value and the two methods become one.
+Arguments). Its only caller, `bridge_frame` (`src/daemon/bridge.rs:98`), passes three adjacent positional values of two kinds
+(`idle`, `draft`, and `pending && !waiting_for_turn`, all `bool`), so a swapped pair compiles. The four values are the agent state
+that gates native delivery: they mirror `NativeSlot`'s `idle`, `draft`, `in_flight` and `provider`, `native_reason` reads them to
+decide delivery, and writing them is what wakes the delivery loop. The frame's `queue` and `host_pending` are display-only
+diagnostics set by `native_diagnostics` under its own lock with no wake-up. So the gating state becomes one value with named
+fields (`NativeReport`) and the two methods stay two, with their two lock acquisitions, the notify between them and their call
+order unchanged (the overseer rejected merging them: it would change which snapshots a concurrent reader can observe). Tag:
+`cs-driven` with an engineering benefit (the swap hazard above); the design read confirms the tag. The honest design would hold
+this value as a `NativeSlot` field; that renames fields and touches `native_reason`, `is_busy` and `native_timing`, so it is
+backlog, not this spec.
 
-## 2. Change
+## 2. Change (SUPERSEDED by Amendment 1; kept for the record: the merged `native_report` design was rejected)
 
 In `src/session/native.rs` add
 
@@ -71,3 +78,59 @@ Renaming `NativeSlot` fields, `is_busy`, the bridge protocol (`BridgeUp`), tests
    - M5 `notify_one` removed: EXPECTED SURVIVOR, no seam (delivery falls back to its one-second pass); ledger row like `deliver_head` and `mark_down`.
    - M6 `queue.zip(host_pending)` replaced by `host_pending.map(|p| (0, p))`: `reset_diagnostics.rs:105,:146,:147`.
    Take `Instant::now()` after the lock exactly as `native_state` does. In `bridge.rs` the wire field `pending` becomes the report's `in_flight`.
+
+## Amendment 1: keep the two lock acquisitions (owner overseer, m_12666)
+
+The owner's overseer (Majel, ordinary direction) did not accept the merged single-lock design: merging `native_state` and
+`native_diagnostics` changes which diagnostic snapshots a concurrent reader can observe (the new state with the old
+`ext_queue`/`ext_pending` text becomes impossible), so it is a behavior change in a refactor that must preserve behavior. The overseer chose
+option A. This amendment supersedes sections 1 (rewritten above), 2 and the M-list of section 5 item 4; acceptance 1 and 2 stand and
+acceptance 3 is replaced below; the claims table stands. The torn-read idea (one atomic snapshot of the state and the
+diagnostics, and holding the value in `NativeSlot`) goes to one new row in `docs/backlog.md`.
+
+Change (replaces section 2): in `src/session/native.rs` add
+
+    /// The agent state that gates native delivery, as OMP reports it: `in_flight` is already adjusted for a reminder held while
+    /// idle. The frame's display-only diagnostics go separately through `native_diagnostics`.
+    pub(crate) struct NativeReport {
+        pub(crate) idle: bool,
+        pub(crate) draft: bool,
+        pub(crate) in_flight: bool,
+        pub(crate) provider: Option<String>,
+    }
+
+and make `Session::native_state` take `(&self, report: NativeReport)`; its body is unchanged except that it reads the four
+values from `report` (`idle_since`, `reported_at`, `provider`, `idle`, `draft`, `in_flight` assignments exactly as today, one
+lock, `Instant::now()` after the lock, `drop(state)`, then `notify_one`). `native_diagnostics(&self, queue, host_pending)` stays
+exactly as it is (its own lock, no notify, two parameters). Re-export `NativeReport` next to `NativeGuard` in `src/session.rs:31`.
+In `src/daemon/bridge.rs` the `BridgeUp::State` arm calls, in this order and with nothing between them,
+`session.native_state(NativeReport { idle, draft, in_flight: pending && !waiting_for_turn, provider })` and then
+`session.native_diagnostics(queue, host_pending)`. The two lock acquisitions, the `notify_one` between them (inside
+`native_state`) and the call order are preserved; this change affects no observable behavior. A frame cannot fail in this arm, so a rejected frame leaves nothing.
+
+Acceptance replacement: item 3's first half becomes `git diff --stat` names only `src/session/native.rs`, `src/session.rs`,
+`src/daemon/bridge.rs`, `src/session/tests.rs` and `docs/backlog.md` (the review record's spec file is added by the architect's commit,
+not the developer). Its grep becomes `grep -rn "native_state(" src tests` matches only the definition and the one
+call in `bridge.rs` (no positional call remains; `native_diagnostics` is still defined and called). Item 2 is unchanged: the
+`src/session/native.rs` Excess Number of Function Arguments row must be gone with no added key.
+
+New test (closes M5, deterministic, no clock): in `src/session/tests.rs`, next to the existing in-crate `Session` tests, add
+`native_state_wakes_the_delivery_loop`: spawn a session with `spawn_test_session`; drain any stored permit with
+`tokio::time::timeout(Duration::from_millis(10), session.message_notify().notified()).await` (ignore its result); call
+`session.native_state(NativeReport { .. })`; assert `session.message_notify().notified().now_or_never().is_some()` (`futures-util`
+is a dependency). It uses a `pub(crate)` method, as its neighbours do (`begin_delivery`); this is the one seam the overseer is
+asked to accept. Claim for the table: `tokio::sync::Notify::notify_one` stores one permit when nobody waits (documented; the
+developer's passing test is the probe).
+
+Mutants for the new diff (replace the old list; none touches `exe`/`current_exe`, all isolated). Killers (consultant, read, not run):
+M1 `idle_since` set only when `None`: EXPECTED SURVIVOR, class gap on diagnostic text only (`tests/broker/reset_diagnostics.rs:204`
+`idle_for <= 1` after a 1100 ms sleep at `:172` cannot tell it); not a delivery or security path; reported to the owner overseer
+with the cheap closer (assert `idle_for=0` right after the transition, or sleep at least 2 s), no waiver and no ledger row without
+the overseer's word; M2 the `native_diagnostics` call removed from `bridge.rs`: `reset_diagnostics.rs:103-110,:118-130`;
+M3 `draft` and `in_flight` swapped when building the report in `bridge.rs`: `reset_diagnostics.rs:83,:322`; M3b swapped when
+assigning in `native_state`: the same; M4 `provider` not stored: `tests/quota/omp_usage_daemon.rs:165,:232`; M4b `provider` stored
+only when `Some`: `omp_usage_daemon.rs:219`; M5 `notify_one` removed from `native_state`: the new test (must be KILLED; a survivor
+goes to the owner, never the ledger); M7 the `native_diagnostics` call moved before the `native_state` call in `bridge.rs`:
+EXPECTED SURVIVOR, class unobservable (equivalent sequentially; only an intermediate snapshot between two synchronous lock
+acquisitions differs); recorded as a design-intent decision, the overseer having rejected the change of snapshots.
+M1 and M5 are reported separately in the tester's report and the review record.
