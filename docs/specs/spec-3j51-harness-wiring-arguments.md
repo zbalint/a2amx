@@ -118,7 +118,7 @@ split by harness is a separate spec), the test findings in the four test files, 
    (judge: the architect).
 5. Every test body outside the call expression is unchanged: `git diff` of each test file shows only call-site lines and
    imports (judge: the architect, reading the diff).
-6. Mutation pass (tester, scratch snapshot, the bounded-run rules of AGENTS.md, full `cargo test`; M1 to M6 are all
+6. Mutation pass (tester, scratch snapshot, the bounded-run rules of AGENTS.md, narrow-then-full run per Amendment 1; M1 to M6 are all
    isolated: they change struct fields and argument order, none touches the exe value or a spawn, though `wire_claude`
    calls `current_exe()` for the exe value, which the mutants leave alone): M1 the
    launch call passes `channel: !wiring.channel`; M2 it passes `authorize_peers: !wiring.authorize_peers`; M3 it drops
@@ -130,3 +130,14 @@ split by harness is a separate spec), the test findings in the four test files, 
    `tests/attach_cli/attach_session.rs:255-300`; M3 `tests/team/dry_run.rs:548-563`; M4 `tests/omp_wiring.rs:188` and the
    daemon OMP launch tests; M5 `tests/claude_channel.rs:556-590` and `tests/messaging/harness_wiring.rs:131,151`; M6 the
    `harness_wiring.rs` test near `:615-700` that reads the global status line from `config_dir`.
+
+## Amendment 1: how each mutant is run
+
+A tester whose runtime rules forbid running the whole suite when narrower tests answer the question blocked on item 6
+(`m_12613`). A failing named test is a conclusive kill, so the full suite is needed only to confirm a survivor.
+Section 8 item 6 therefore reads: run each mutant first against the tests named as its expected killer (build the
+mutated snapshot, run those test targets or test names with `cargo test --test <target> <name>`); a mutant that makes a
+named test fail is KILLED. A mutant that passes every named killer, or whose named killer cannot be run, is then run
+against the full `cargo test` before it may be reported SURVIVED; only that full run, not the narrow one, decides a
+survivor. The bounded-run rules, the isolation marks, the scratch location and the cleanup are unchanged. No expected
+killer, mutant, scope file or acceptance item other than item 6's run form changes.
