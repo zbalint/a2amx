@@ -51,7 +51,7 @@ impl Session {
                 messaging::code::DRAFT_PRESENT,
                 format!("native draft=true{timing}"),
             ))
-        } else if !state.native.idle || state.native.in_flight || state.native.waiting.is_some() {
+        } else if state.native.is_busy() {
             let diagnostics = state
                 .native
                 .diagnostics

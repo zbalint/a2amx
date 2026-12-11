@@ -78,3 +78,33 @@ any test; the `RateWindow` struct follow-up; every other finding.
    `is_busy` always true. Expected killers: M1 and M4 `reset_diagnostics.rs` (idle=false, in_flight=false rejects busy);
    M2 the same file (idle=true in_flight=true rows); M3 `reset_in_flight.rs:78`; M8 any successful OMP reset test. A
    survivor on this reset gate goes to the owner for approval before it stays open.
+
+## Review record
+
+Models: architect Claude Sonnet 5.5 (the restarted session that reviewed and committed; the lock was written by the earlier
+architect session, model not recorded there); consultant Claude (model not recorded in the events); developer
+openai-codex/gpt-5.6-luna (OMP); tester openai-codex/gpt-5.6-luna (OMP). BLOCKED/amend cycles: 0. Consultant reviews
+before lock: one.
+
+| Found at | By | Problem | Resolution | Tag |
+| --- | --- | --- | --- | --- |
+| Draft review | consultant | the draft expected mutant M3 (drop `waiting.is_some()`) might survive; `tests/broker/reset_in_flight.rs:78` pins it | claim withdrawn, M3 given that killer | engineering |
+| Draft review | consultant | the draft also changed `src/daemon/session_request.rs:40`; spec 3ia inlined that helper on purpose | change dropped, row recorded as candidate 17 | engineering |
+| Draft review | consultant | missing doc comment on the new method; one source line anchor off by one | comment and anchor fixed before lock | engineering |
+| Implementation | developer | `cargo fmt --check` failed on a stray blank line after the new `impl` block | blank line removed, checks rerun | process |
+| Implementation | developer | first event said the full `cargo test` was not run; a later event corrected it (it was run once) | correction logged; the architect reran the full suite | process |
+| Tester pass | tester | a bookkeeping `tail` check of its baseline output failed because the wrapper echo sat outside `tee`; not a test failure | disclosed in an amendment, plan amended, evidence unchanged | process |
+
+Change tag: the extraction is `engineering` (a named predicate on the type that owns the three fields, matching the
+`native busy` diagnostic; the consultant confirmed the similar check in `native.rs` tests something different).
+
+Mutants: the tester killed M1, M2, M3, M4, M8 and its own O1 (native busy branch moved before the draft branch) with the
+full suite; no survivor, no ledger row. Each ran under memguard with `ulimit -u` and `-v` bounds and an exact `a2amx`
+process ceiling of baseline plus 40 (it never tripped). The tester noted an unregistered `bwrap` pid it did not own; it
+was already gone when the architect looked.
+
+Fresh checks by the architect on the staged tree: `cargo fmt --check`, `git diff --check`, `cargo clippy --all-targets --
+-D warnings`, full `cargo test` (2,055 passed, 0 failed, exit 0). CodeScene checkpoint (`scan --index` against the
+baseline, `cs` 1.0.58, rules none): base tree 32594d00cc0f23c38a87489e7b09dae244eef87e (commit 012a394) 804 findings
+(src 45, tests 739, other 20); candidate tree 03940262365624744691b4bcb13064614e068b8b 803 (src 44, tests 739, other 20).
+The only change is `src/session/reset.rs` Complex Conditional 1 -> 0; no added key.

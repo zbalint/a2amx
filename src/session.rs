@@ -158,6 +158,13 @@ pub(crate) struct NativeSlot {
     waiting: Option<(String, oneshot::Sender<Result<(), String>>)>,
 }
 
+impl NativeSlot {
+    /// The agent is mid-turn, or a delivery is unacknowledged or acknowledged but not yet received.
+    fn is_busy(&self) -> bool {
+        !self.idle || self.in_flight || self.waiting.is_some()
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Hold {
     HumanDraft,
