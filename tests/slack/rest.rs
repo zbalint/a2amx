@@ -59,13 +59,8 @@ async fn api_base_trailing_slash_is_trimmed() {
         200,
         json!({"ok": true, "team_id": "T12345678", "user_id": "U12345678"}),
     )]);
-    let mut config = SlackConfig::new(
-        "test-token".into(),
-        "xapp-test-token".into(),
-        "T12345678".into(),
-    );
+    let mut config = slack_config(&fake);
     config.api_base = format!("{}/", fake.base);
-    config.request_timeout = Duration::from_secs(1);
     let slack = Slack::new(config);
     slack.auth_test().await.unwrap();
     assert_eq!(fake.requests.lock().unwrap()[0].path, "/auth.test");
@@ -125,16 +120,12 @@ async fn http_500_is_a_status_error() {
 
 #[tokio::test]
 async fn ensure_channel_returns_an_existing_member_channel_without_creating() {
-    let fake = http_fake(vec![HttpReply::json(
-        200,
-        json!({
-            "ok": true,
-            "channels": [
-                {"id": "C11111111", "name": "agent", "is_archived": false, "is_member": true},
-                {"id": "C22222222", "name": "agent", "is_archived": false, "is_member": true}
-            ],
-            "response_metadata": {"next_cursor": ""}
-        }),
+    let fake = http_fake(vec![channels_reply(
+        vec![
+            channel_entry("C11111111", "agent", false, true),
+            channel_entry("C22222222", "agent", false, true),
+        ],
+        Some(""),
     )]);
     let slack = slack_for_http(&fake);
     assert_eq!(slack.ensure_channel("agent").await.unwrap(), "C11111111");
@@ -151,25 +142,13 @@ async fn ensure_channel_returns_an_existing_member_channel_without_creating() {
 #[tokio::test]
 async fn ensure_channel_follows_the_cursor_across_pages() {
     let fake = http_fake(vec![
-        HttpReply::json(
-            200,
-            json!({
-                "ok": true,
-                "channels": [
-                    {"id": "C11111111", "name": "other", "is_archived": false, "is_member": true}
-                ],
-                "response_metadata": {"next_cursor": "page2"}
-            }),
+        channels_reply(
+            vec![channel_entry("C11111111", "other", false, true)],
+            Some("page2"),
         ),
-        HttpReply::json(
-            200,
-            json!({
-                "ok": true,
-                "channels": [
-                    {"id": "C22222222", "name": "agent", "is_archived": false, "is_member": true}
-                ],
-                "response_metadata": {"next_cursor": ""}
-            }),
+        channels_reply(
+            vec![channel_entry("C22222222", "agent", false, true)],
+            Some(""),
         ),
     ]);
     let slack = slack_for_http(&fake);
@@ -186,15 +165,7 @@ async fn ensure_channel_follows_the_cursor_across_pages() {
 #[tokio::test]
 async fn ensure_channel_creates_when_the_list_has_no_match() {
     let fake = http_fake(vec![
-        HttpReply::json(
-            200,
-            json!({
-                "ok": true,
-                "channels": [
-                    {"id": "C11111111", "name": "other", "is_archived": false, "is_member": true}
-                ]
-            }),
-        ),
+        channels_reply(vec![channel_entry("C11111111", "other", false, true)], None),
         HttpReply::json(
             200,
             json!({"ok": true, "channel": {"id": "C22222222", "is_member": true}}),
@@ -214,7 +185,7 @@ async fn ensure_channel_creates_when_the_list_has_no_match() {
 #[tokio::test]
 async fn ensure_channel_rejects_a_create_response_with_an_invalid_id() {
     let fake = http_fake(vec![
-        HttpReply::json(200, json!({"ok": true, "channels": []})),
+        channels_reply(vec![], None),
         HttpReply::json(200, json!({"ok": true, "channel": {"id": "bad"}})),
     ]);
     let slack = slack_for_http(&fake);
@@ -227,7 +198,7 @@ async fn ensure_channel_rejects_a_create_response_with_an_invalid_id() {
 #[tokio::test]
 async fn ensure_channel_creates_when_the_list_is_empty() {
     let fake = http_fake(vec![
-        HttpReply::json(200, json!({"ok": true, "channels": []})),
+        channels_reply(vec![], None),
         HttpReply::json(200, json!({"ok": true, "channel": {"id": "C33333333"}})),
     ]);
     let slack = slack_for_http(&fake);
@@ -236,14 +207,9 @@ async fn ensure_channel_creates_when_the_list_is_empty() {
 
 #[tokio::test]
 async fn ensure_channel_reports_an_archived_match() {
-    let fake = http_fake(vec![HttpReply::json(
-        200,
-        json!({
-            "ok": true,
-            "channels": [
-                {"id": "C11111111", "name": "agent", "is_archived": true, "is_member": false}
-            ]
-        }),
+    let fake = http_fake(vec![channels_reply(
+        vec![channel_entry("C11111111", "agent", true, false)],
+        None,
     )]);
     let slack = slack_for_http(&fake);
     assert_eq!(
@@ -255,14 +221,9 @@ async fn ensure_channel_reports_an_archived_match() {
 
 #[tokio::test]
 async fn ensure_channel_reports_a_non_member_match() {
-    let fake = http_fake(vec![HttpReply::json(
-        200,
-        json!({
-            "ok": true,
-            "channels": [
-                {"id": "C11111111", "name": "agent", "is_archived": false, "is_member": false}
-            ]
-        }),
+    let fake = http_fake(vec![channels_reply(
+        vec![channel_entry("C11111111", "agent", false, false)],
+        None,
     )]);
     let slack = slack_for_http(&fake);
     assert_eq!(
@@ -275,17 +236,9 @@ async fn ensure_channel_reports_a_non_member_match() {
 #[tokio::test]
 async fn ensure_channel_relists_after_name_taken_and_returns_the_match() {
     let fake = http_fake(vec![
-        HttpReply::json(200, json!({"ok": true, "channels": []})),
+        channels_reply(vec![], None),
         HttpReply::json(200, json!({"ok": false, "error": "name_taken"})),
-        HttpReply::json(
-            200,
-            json!({
-                "ok": true,
-                "channels": [
-                    {"id": "C44444444", "name": "agent", "is_archived": false, "is_member": true}
-                ]
-            }),
-        ),
+        channels_reply(vec![channel_entry("C44444444", "agent", false, true)], None),
     ]);
     let slack = slack_for_http(&fake);
     assert_eq!(slack.ensure_channel("agent").await.unwrap(), "C44444444");
@@ -295,9 +248,9 @@ async fn ensure_channel_relists_after_name_taken_and_returns_the_match() {
 #[tokio::test]
 async fn ensure_channel_name_taken_twice_is_an_api_error() {
     let fake = http_fake(vec![
-        HttpReply::json(200, json!({"ok": true, "channels": []})),
+        channels_reply(vec![], None),
         HttpReply::json(200, json!({"ok": false, "error": "name_taken"})),
-        HttpReply::json(200, json!({"ok": true, "channels": []})),
+        channels_reply(vec![], None),
         HttpReply::json(200, json!({"ok": false, "error": "name_taken"})),
     ]);
     let slack = slack_for_http(&fake);
@@ -311,16 +264,7 @@ async fn ensure_channel_name_taken_twice_is_an_api_error() {
 #[tokio::test]
 async fn ensure_channel_stops_after_the_page_bound() {
     let replies = (0..51)
-        .map(|page| {
-            HttpReply::json(
-                200,
-                json!({
-                    "ok": true,
-                    "channels": [],
-                    "response_metadata": {"next_cursor": format!("c{page}")}
-                }),
-            )
-        })
+        .map(|page| channels_reply(vec![], Some(&format!("c{page}"))))
         .collect();
     let fake = http_fake(replies);
     let slack = slack_for_http(&fake);
@@ -349,14 +293,9 @@ async fn ensure_channel_rejects_bad_names() {
 async fn ensure_channel_accepts_an_80_character_name_with_hyphens_and_underscores() {
     let name = format!("a-b_c{}", "x".repeat(75));
     assert_eq!(name.len(), 80);
-    let fake = http_fake(vec![HttpReply::json(
-        200,
-        json!({
-            "ok": true,
-            "channels": [
-                {"id": "C11111111", "name": name, "is_archived": false, "is_member": true}
-            ]
-        }),
+    let fake = http_fake(vec![channels_reply(
+        vec![channel_entry("C11111111", &name, false, true)],
+        None,
     )]);
     let slack = slack_for_http(&fake);
     assert_eq!(slack.ensure_channel(&name).await.unwrap(), "C11111111");
@@ -443,20 +382,10 @@ async fn send_counts_characters_not_bytes() {
 #[tokio::test]
 async fn rate_limit_429_waits_the_retry_after_header_and_succeeds() {
     let fake = http_fake(vec![
-        HttpReply {
-            status: 429,
-            body: String::new(),
-            headers: vec![("Retry-After".into(), "1".into())],
-            silent: false,
-        },
+        rate_limited(Some("1")),
         HttpReply::json(200, json!({"ok": true})),
     ]);
-    let mut config = SlackConfig::new(
-        "test-token".into(),
-        "xapp-test-token".into(),
-        "T12345678".into(),
-    );
-    config.api_base = fake.base.clone();
+    let mut config = slack_config(&fake);
     config.max_retry_wait = Duration::from_secs(2);
     let slack = Slack::new(config);
     let started = Instant::now();
@@ -468,20 +397,10 @@ async fn rate_limit_429_waits_the_retry_after_header_and_succeeds() {
 #[tokio::test]
 async fn rate_limit_wait_is_capped_by_max_retry_wait() {
     let fake = http_fake(vec![
-        HttpReply {
-            status: 429,
-            body: String::new(),
-            headers: vec![("Retry-After".into(), "10".into())],
-            silent: false,
-        },
+        rate_limited(Some("10")),
         HttpReply::json(200, json!({"ok": true})),
     ]);
-    let mut config = SlackConfig::new(
-        "test-token".into(),
-        "xapp-test-token".into(),
-        "T12345678".into(),
-    );
-    config.api_base = fake.base.clone();
+    let mut config = slack_config(&fake);
     config.max_retry_wait = Duration::from_millis(20);
     let slack = Slack::new(config);
     let started = Instant::now();
@@ -500,12 +419,7 @@ async fn rate_limit_429_ignores_a_retry_after_in_the_body() {
         },
         HttpReply::json(200, json!({"ok": true})),
     ]);
-    let mut config = SlackConfig::new(
-        "test-token".into(),
-        "xapp-test-token".into(),
-        "T12345678".into(),
-    );
-    config.api_base = fake.base.clone();
+    let mut config = slack_config(&fake);
     config.max_retry_wait = Duration::from_secs(3);
     let slack = Slack::new(config);
     let started = Instant::now();
@@ -517,20 +431,10 @@ async fn rate_limit_429_ignores_a_retry_after_in_the_body() {
 #[tokio::test]
 async fn rate_limit_429_waits_the_header_value_and_not_the_cap() {
     let fake = http_fake(vec![
-        HttpReply {
-            status: 429,
-            body: String::new(),
-            headers: vec![("Retry-After".into(), "1".into())],
-            silent: false,
-        },
+        rate_limited(Some("1")),
         HttpReply::json(200, json!({"ok": true})),
     ]);
-    let mut config = SlackConfig::new(
-        "test-token".into(),
-        "xapp-test-token".into(),
-        "T12345678".into(),
-    );
-    config.api_base = fake.base.clone();
+    let mut config = slack_config(&fake);
     config.max_retry_wait = Duration::from_secs(5);
     let slack = Slack::new(config);
     let started = Instant::now();
@@ -543,15 +447,10 @@ async fn rate_limit_429_waits_the_header_value_and_not_the_cap() {
 #[tokio::test]
 async fn rate_limit_429_without_a_hint_waits_at_most_the_cap() {
     let fake = http_fake(vec![
-        HttpReply::text(429, ""),
+        rate_limited(None),
         HttpReply::json(200, json!({"ok": true})),
     ]);
-    let mut config = SlackConfig::new(
-        "test-token".into(),
-        "xapp-test-token".into(),
-        "T12345678".into(),
-    );
-    config.api_base = fake.base.clone();
+    let mut config = slack_config(&fake);
     config.max_retry_wait = Duration::from_millis(20);
     let slack = Slack::new(config);
     let started = Instant::now();
@@ -562,17 +461,12 @@ async fn rate_limit_429_without_a_hint_waits_at_most_the_cap() {
 #[tokio::test]
 async fn rate_limit_gives_up_after_three_retries() {
     let fake = http_fake(vec![
-        HttpReply::text(429, ""),
-        HttpReply::text(429, ""),
-        HttpReply::text(429, ""),
-        HttpReply::text(429, ""),
+        rate_limited(None),
+        rate_limited(None),
+        rate_limited(None),
+        rate_limited(None),
     ]);
-    let mut config = SlackConfig::new(
-        "test-token".into(),
-        "xapp-test-token".into(),
-        "T12345678".into(),
-    );
-    config.api_base = fake.base.clone();
+    let mut config = slack_config(&fake);
     config.max_retry_wait = Duration::from_millis(10);
     let slack = Slack::new(config);
     assert_eq!(
@@ -585,20 +479,10 @@ async fn rate_limit_gives_up_after_three_retries() {
 #[tokio::test]
 async fn rate_limit_infinite_retry_after_falls_back_to_one_second() {
     let fake = http_fake(vec![
-        HttpReply {
-            status: 429,
-            body: String::new(),
-            headers: vec![("Retry-After".into(), "inf".into())],
-            silent: false,
-        },
+        rate_limited(Some("inf")),
         HttpReply::json(200, json!({"ok": true})),
     ]);
-    let mut config = SlackConfig::new(
-        "test-token".into(),
-        "xapp-test-token".into(),
-        "T12345678".into(),
-    );
-    config.api_base = fake.base.clone();
+    let mut config = slack_config(&fake);
     config.max_retry_wait = Duration::from_secs(3);
     let slack = Slack::new(config);
     let started = Instant::now();
@@ -648,12 +532,7 @@ async fn timeout_and_oversize_response_are_transport_errors() {
         headers: Vec::new(),
         silent: true,
     }]);
-    let mut config = SlackConfig::new(
-        "test-token".into(),
-        "xapp-test-token".into(),
-        "T12345678".into(),
-    );
-    config.api_base = silent.base.clone();
+    let mut config = slack_config(&silent);
     config.request_timeout = Duration::from_millis(100);
     let slack = Slack::new(config);
     assert_eq!(

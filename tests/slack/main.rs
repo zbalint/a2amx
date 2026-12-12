@@ -10,7 +10,7 @@ use a2amx::slack::{
     ChannelProblem, Identity, Slack, SlackConfig, SlackError, valid_channel_id, valid_id,
 };
 use common::fake_discord::{HttpFake, HttpReply, http_fake};
-use serde_json::json;
+use serde_json::{Value, json};
 
 mod bots;
 mod provider;
@@ -18,7 +18,35 @@ mod rest;
 mod watch;
 mod watch_envelopes;
 
-fn slack_for_http(fake: &HttpFake) -> Slack {
+fn channel_entry(id: &str, name: &str, archived: bool, member: bool) -> Value {
+    json!({
+        "id": id,
+        "name": name,
+        "is_archived": archived,
+        "is_member": member,
+    })
+}
+
+fn channels_reply(entries: Vec<Value>, next_cursor: Option<&str>) -> HttpReply {
+    let mut body = json!({"ok": true, "channels": entries});
+    if let Some(cursor) = next_cursor {
+        body["response_metadata"] = json!({"next_cursor": cursor});
+    }
+    HttpReply::json(200, body)
+}
+
+fn rate_limited(retry_after: Option<&str>) -> HttpReply {
+    HttpReply {
+        status: 429,
+        body: String::new(),
+        headers: retry_after
+            .map(|value| vec![("Retry-After".into(), value.into())])
+            .unwrap_or_default(),
+        silent: false,
+    }
+}
+
+fn slack_config(fake: &HttpFake) -> SlackConfig {
     let mut config = SlackConfig::new(
         "test-token".into(),
         "xapp-test-token".into(),
@@ -26,7 +54,11 @@ fn slack_for_http(fake: &HttpFake) -> Slack {
     );
     config.api_base = fake.base.clone();
     config.request_timeout = Duration::from_secs(1);
-    Slack::new(config)
+    config
+}
+
+fn slack_for_http(fake: &HttpFake) -> Slack {
+    Slack::new(slack_config(fake))
 }
 
 fn decode_form_component(raw: &str) -> String {

@@ -4,7 +4,7 @@ use a2amx::chat::ChatProvider;
 use serde_json::json;
 use tokio::time::timeout;
 
-use super::{field, form_fields, slack_for_http};
+use super::{channel_entry, channels_reply, field, form_fields, slack_for_http};
 use crate::common::fake_discord::{HttpReply, http_fake, next_json, send_json, ws_fake};
 
 #[test]
@@ -95,10 +95,7 @@ async fn ensure_category_rejects_empty_and_underscore_names() {
 #[tokio::test]
 async fn ensure_text_channel_creates_category_underscore_name() {
     let fake = http_fake(vec![
-        HttpReply::json(
-            200,
-            json!({"ok": true, "channels": [], "response_metadata": {"next_cursor": ""}}),
-        ),
+        channels_reply(vec![], Some("")),
         HttpReply::json(200, json!({"ok": true, "channel": {"id": "C12345678"}})),
     ]);
     let slack = slack_for_http(&fake);
@@ -115,15 +112,9 @@ async fn ensure_text_channel_creates_category_underscore_name() {
 
 #[tokio::test]
 async fn ensure_text_channel_maps_the_control_channel_to_a2amx_control() {
-    let fake = http_fake(vec![HttpReply::json(
-        200,
-        json!({
-            "ok": true,
-            "channels": [
-                {"id": "C00000001", "name": "a2amx_control", "is_archived": false, "is_member": true}
-            ],
-            "response_metadata": {"next_cursor": ""}
-        }),
+    let fake = http_fake(vec![channels_reply(
+        vec![channel_entry("C00000001", "a2amx_control", false, true)],
+        Some(""),
     )]);
     let slack = slack_for_http(&fake);
     let id = ChatProvider::ensure_text_channel(&slack, "a2amx", "control")
@@ -159,10 +150,7 @@ async fn ensure_text_channel_rejects_invalid_and_overlong_names_without_a_reques
 
     let thirty_nine = "b".repeat(39);
     let fake_ok = http_fake(vec![
-        HttpReply::json(
-            200,
-            json!({"ok": true, "channels": [], "response_metadata": {"next_cursor": ""}}),
-        ),
+        channels_reply(vec![], Some("")),
         HttpReply::json(200, json!({"ok": true, "channel": {"id": "C80000000"}})),
     ]);
     let slack_ok = slack_for_http(&fake_ok);
@@ -174,15 +162,9 @@ async fn ensure_text_channel_rejects_invalid_and_overlong_names_without_a_reques
 
 #[tokio::test]
 async fn ensure_text_channel_error_names_the_channel_and_the_invite_hint_for_a_non_member_match() {
-    let fake = http_fake(vec![HttpReply::json(
-        200,
-        json!({
-            "ok": true,
-            "channels": [
-                {"id": "C00000002", "name": "team_agent", "is_archived": false, "is_member": false}
-            ],
-            "response_metadata": {"next_cursor": ""}
-        }),
+    let fake = http_fake(vec![channels_reply(
+        vec![channel_entry("C00000002", "team_agent", false, false)],
+        Some(""),
     )]);
     let slack = slack_for_http(&fake);
     let error = ChatProvider::ensure_text_channel(&slack, "team", "agent")
@@ -197,15 +179,9 @@ async fn ensure_text_channel_error_names_the_channel_and_the_invite_hint_for_a_n
 
 #[tokio::test]
 async fn ensure_text_channel_error_for_an_archived_match() {
-    let fake = http_fake(vec![HttpReply::json(
-        200,
-        json!({
-            "ok": true,
-            "channels": [
-                {"id": "C00000003", "name": "team_agent", "is_archived": true, "is_member": false}
-            ],
-            "response_metadata": {"next_cursor": ""}
-        }),
+    let fake = http_fake(vec![channels_reply(
+        vec![channel_entry("C00000003", "team_agent", true, false)],
+        Some(""),
     )]);
     let slack = slack_for_http(&fake);
     let error = ChatProvider::ensure_text_channel(&slack, "team", "agent")
@@ -221,15 +197,9 @@ async fn ensure_text_channel_error_for_an_archived_match() {
 #[tokio::test]
 async fn different_team_and_name_pairs_never_share_a_channel() {
     let fake = http_fake(vec![
-        HttpReply::json(
-            200,
-            json!({"ok": true, "channels": [], "response_metadata": {"next_cursor": ""}}),
-        ),
+        channels_reply(vec![], Some("")),
         HttpReply::json(200, json!({"ok": true, "channel": {"id": "C11111111"}})),
-        HttpReply::json(
-            200,
-            json!({"ok": true, "channels": [], "response_metadata": {"next_cursor": ""}}),
-        ),
+        channels_reply(vec![], Some("")),
         HttpReply::json(200, json!({"ok": true, "channel": {"id": "C22222222"}})),
     ]);
     let slack = slack_for_http(&fake);

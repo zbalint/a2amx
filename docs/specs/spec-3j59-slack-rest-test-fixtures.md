@@ -102,3 +102,17 @@ by the tester: before the change and after it, run the same bounded set of mutan
 
 `src/`, `tests/slack/watch.rs`, `tests/slack/bots.rs`, `tests/slack/watch_envelopes.rs`, the fake server in `tests/common`, any
 rename or reordering of tests, any change to a timing value other than the one stated in section 2, and the header and form-field assertion blocks.
+
+## Review record
+
+Models: architect Claude Sonnet 5.5; consultant Claude (model not reported by the harness); developer Gemini 4 Hydrogen (Medium) for planning, working and advisor; tester gpt-5.6-luna for planning and working, advisor model not exposed by its harness. BLOCKED/amend cycles: 0. Change tag: `engineering` (the channel-list and 429 replies and the `SlackConfig` block are written once each; no assert moved into a builder). CodeScene 787 to 784: only `tests/slack/rest.rs` Code Duplication 10 to 7, nothing added. That is below the spec's honest estimate of 4 to 8 findings in the two files (actual: 3). The remaining 9 duplication findings are near-twins of separately named behaviors (archived versus non-member, the five rate-limit tests, `provider.rs:164`/`181`) and are accepted; the 6 Large Assertion Blocks and 1 Low Cohesion in `rest.rs` are left, as the spec's out-of-scope clause says.
+
+| Where found | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| draft review | consultant | the draft said the tests reuse `slack_for_http`'s config without noticing it changes the rate-limit tests' request timeout from 30 s to 1 s, which contradicted the draft's own out-of-scope clause | the one timing change is stated in section 2; the timeout is per call and the retry sleep sits between calls (`src/chat_http.rs:41,63-65`); tester reran the rate-limit tests 3 times, 7/7 each |
+| draft review | consultant | the mutation plan named `src/slack.rs` for the 429 retry and wait logic; it lives in `src/chat_http.rs` (Slack supplies only the `\|_\| None` body hint) | plan names both files |
+| draft review | consultant | the draft over-promised that most of the 12 duplication findings go | reworded to an honest hand estimate of 4 to 8; the real drop was 3 |
+| tester pass | tester | builder mutant B3 (`rate_limited` drops the `Retry-After` header) survives: every caller passes `Some("1")`, equal to the one-second fallback | unobservable at the fixture: the product behavior (header value, cap, `inf` fallback, body hint) is pinned by C3 to C6 and S1, all killed before and after. No ledger row; a caller with another value would expose it |
+| tester pass | tester | one aggregate `cargo test` of the tester timed out at 1200 s under load (`outbound_rate_refusal_does_not_push_a_timestamp` took 61 s alone) | not a regression: the same test passes alone, and my own full run passed |
+
+Tester's 14 comparable mutants (retry count both ways, wait cap, `inf` fallback, header versus cap, 429 branch, body hint, archived and non-member rules, name-taken relist, page bound, cursor, name length) had identical kill sets before and after; 2 builder mutants killed after. Architect's own checks on the final tree: CodeScene `--index` scan repeated (787 to 784), `cargo test` 2080 passed, 0 failed, 3 ignored, clippy, fmt and `git diff --check` clean.
