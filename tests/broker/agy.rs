@@ -69,6 +69,91 @@ async fn wait_screen_contains(home: &Path, target: &str, marker: &str) {
     .await;
 }
 
+struct AgyFixture {
+    admin: Client,
+    daemon: a2amx::daemon::Daemon,
+    target: String,
+    // Declared last so fields drop in order and the temp dir outlives daemon and client on panic.
+    dir: tempfile::TempDir,
+}
+
+impl AgyFixture {
+    async fn start(harness: Harness, above: &str, composer: &str) -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let daemon = common::start_daemon_in(dir.path(), Some("host-a"), Limits::default()).await;
+        let mut admin = Client::connect(dir.path()).await.unwrap();
+        let target = agy_reset_target(
+            &mut admin,
+            harness,
+            above,
+            composer,
+            Some(Deliver::Auto),
+            None,
+        )
+        .await;
+        wait_claude_ready(dir.path(), &target).await;
+        Self {
+            admin,
+            daemon,
+            target,
+            dir,
+        }
+    }
+
+    async fn sender(&mut self) -> Client {
+        let (_, _, sender) = session(
+            &mut self.admin,
+            self.dir.path(),
+            Some("sender"),
+            Harness::Generic,
+            Deliver::Hold,
+        )
+        .await;
+        sender
+    }
+
+    async fn hold_human_draft(&self) -> a2amx::client::Attachment {
+        let mut attachment = Client::connect(self.dir.path())
+            .await
+            .unwrap()
+            .attach(
+                &self.target,
+                false,
+                Size { cols: 40, rows: 10 },
+                AttachMode::Plain,
+            )
+            .await
+            .unwrap();
+        attachment
+            .send(ClientFrame::Input(b"x".to_vec()))
+            .await
+            .unwrap();
+        wait_claude_hold(self.dir.path(), &self.target).await;
+        attachment
+    }
+
+    async fn assert_reset_busy(&mut self) {
+        reset_rejection_admin(self.dir.path(), &self.target, "busy", "turn in flight").await;
+        let Response::Explain { info } = self
+            .admin
+            .request(Request::Explain {
+                session: self.target.clone(),
+            })
+            .await
+            .unwrap()
+        else {
+            panic!("expected explain response");
+        };
+        assert!(!info.reset.allowed);
+        assert_eq!(info.reset.code.as_deref(), Some("busy"));
+        assert_eq!(info.reset.reason.as_deref(), Some("turn in flight"));
+    }
+
+    async fn finish(self) {
+        self.daemon.shutdown().await.unwrap();
+    }
+}
+
 #[tokio::test]
 async fn agy_default_delivery_is_auto() {
     let dir = tempfile::tempdir().unwrap();
@@ -108,46 +193,21 @@ async fn agy_default_delivery_is_auto() {
 
 #[tokio::test]
 async fn reset_nonempty_agy_composer_without_hold_is_rejected() {
-    let dir = tempfile::tempdir().unwrap();
-    let daemon = common::start_daemon_in(dir.path(), Some("host-a"), Limits::default()).await;
-    let mut admin = Client::connect(dir.path()).await.unwrap();
-    let target = agy_reset_target(
-        &mut admin,
-        Harness::Agy,
-        "",
-        "draft",
-        Some(Deliver::Auto),
-        None,
+    let f = AgyFixture::start(Harness::Agy, "", "draft").await;
+    reset_rejection_admin(
+        f.dir.path(),
+        &f.target,
+        "draft_present",
+        "composer not empty",
     )
     .await;
-    wait_claude_ready(dir.path(), &target).await;
-    reset_rejection_admin(dir.path(), &target, "draft_present", "composer not empty").await;
-    daemon.shutdown().await.unwrap();
+    f.finish().await;
 }
 
 #[tokio::test]
 async fn agy_delivery_nonempty_composer_without_hold_stays_pending() {
-    let dir = tempfile::tempdir().unwrap();
-    let daemon = common::start_daemon_in(dir.path(), Some("host-a"), Limits::default()).await;
-    let mut admin = Client::connect(dir.path()).await.unwrap();
-    let (_, _, mut sender) = session(
-        &mut admin,
-        dir.path(),
-        Some("sender"),
-        Harness::Generic,
-        Deliver::Hold,
-    )
-    .await;
-    let target = agy_reset_target(
-        &mut admin,
-        Harness::Agy,
-        "",
-        "draft",
-        Some(Deliver::Auto),
-        None,
-    )
-    .await;
-    wait_claude_ready(dir.path(), &target).await;
+    let mut f = AgyFixture::start(Harness::Agy, "", "draft").await;
+    let mut sender = f.sender().await;
     let id = match send(&mut sender, "agy-target@host-a", "subject", "body").await {
         Response::Accepted { id, .. } => id,
         response => panic!("unexpected send response: {response:?}"),
@@ -158,72 +218,24 @@ async fn agy_delivery_nonempty_composer_without_hold_stays_pending() {
         response => panic!("unexpected status response: {response:?}"),
     };
     assert_eq!(message.state, "pending");
-    daemon.shutdown().await.unwrap();
+    f.finish().await;
 }
 
 #[tokio::test]
 async fn reset_stale_agy_draft_hold_clears_after_margin() {
-    let dir = tempfile::tempdir().unwrap();
-    let daemon = common::start_daemon_in(dir.path(), Some("host-a"), Limits::default()).await;
-    let mut admin = Client::connect(dir.path()).await.unwrap();
-    let target =
-        agy_reset_target(&mut admin, Harness::Agy, "", "", Some(Deliver::Auto), None).await;
-    wait_claude_ready(dir.path(), &target).await;
-
-    let mut attachment = Client::connect(dir.path())
-        .await
-        .unwrap()
-        .attach(
-            &target,
-            false,
-            Size { cols: 40, rows: 10 },
-            AttachMode::Plain,
-        )
-        .await
-        .unwrap();
-    attachment
-        .send(ClientFrame::Input(b"x".to_vec()))
-        .await
-        .unwrap();
-    wait_claude_hold(dir.path(), &target).await;
-    reset_rejection_admin(dir.path(), &target, "draft_present", "hold human_draft").await;
+    let f = AgyFixture::start(Harness::Agy, "", "").await;
+    let _attachment = f.hold_human_draft().await;
+    reset_rejection_admin(f.dir.path(), &f.target, "draft_present", "hold human_draft").await;
     tokio::time::sleep(Duration::from_millis(2200)).await;
-    assert_eq!(reset_success_admin(dir.path(), &target).await, 1);
-    daemon.shutdown().await.unwrap();
+    assert_eq!(reset_success_admin(f.dir.path(), &f.target).await, 1);
+    f.finish().await;
 }
 
 #[tokio::test]
 async fn stale_agy_hold_releases_before_delivery_without_manual_release() {
-    let dir = tempfile::tempdir().unwrap();
-    let daemon = common::start_daemon_in(dir.path(), Some("host-a"), Limits::default()).await;
-    let mut admin = Client::connect(dir.path()).await.unwrap();
-    let (_, _, mut sender) = session(
-        &mut admin,
-        dir.path(),
-        Some("sender"),
-        Harness::Generic,
-        Deliver::Hold,
-    )
-    .await;
-    let target =
-        agy_reset_target(&mut admin, Harness::Agy, "", "", Some(Deliver::Auto), None).await;
-    wait_claude_ready(dir.path(), &target).await;
-    let mut attachment = Client::connect(dir.path())
-        .await
-        .unwrap()
-        .attach(
-            &target,
-            false,
-            Size { cols: 40, rows: 10 },
-            AttachMode::Plain,
-        )
-        .await
-        .unwrap();
-    attachment
-        .send(ClientFrame::Input(b"x".to_vec()))
-        .await
-        .unwrap();
-    wait_claude_hold(dir.path(), &target).await;
+    let mut f = AgyFixture::start(Harness::Agy, "", "").await;
+    let mut sender = f.sender().await;
+    let _attachment = f.hold_human_draft().await;
     tokio::time::sleep(Duration::from_millis(2200)).await;
     let id = match send(&mut sender, "agy-target@host-a", "subject", "body").await {
         Response::Accepted { id, .. } => id,
@@ -231,48 +243,14 @@ async fn stale_agy_hold_releases_before_delivery_without_manual_release() {
     };
     let message = wait_status(&mut sender, &id, |message| message.state == "submitted").await;
     assert_eq!(message.state, "submitted");
-    daemon.shutdown().await.unwrap();
+    f.finish().await;
 }
 
 #[tokio::test]
 async fn stale_agy_hold_keeps_nonempty_composer_held_for_delivery() {
-    let dir = tempfile::tempdir().unwrap();
-    let daemon = common::start_daemon_in(dir.path(), Some("host-a"), Limits::default()).await;
-    let mut admin = Client::connect(dir.path()).await.unwrap();
-    let (_, _, mut sender) = session(
-        &mut admin,
-        dir.path(),
-        Some("sender"),
-        Harness::Generic,
-        Deliver::Hold,
-    )
-    .await;
-    let target = agy_reset_target(
-        &mut admin,
-        Harness::Agy,
-        "",
-        "draft",
-        Some(Deliver::Auto),
-        None,
-    )
-    .await;
-    wait_claude_ready(dir.path(), &target).await;
-    let mut attachment = Client::connect(dir.path())
-        .await
-        .unwrap()
-        .attach(
-            &target,
-            false,
-            Size { cols: 40, rows: 10 },
-            AttachMode::Plain,
-        )
-        .await
-        .unwrap();
-    attachment
-        .send(ClientFrame::Input(b"x".to_vec()))
-        .await
-        .unwrap();
-    wait_claude_hold(dir.path(), &target).await;
+    let mut f = AgyFixture::start(Harness::Agy, "", "draft").await;
+    let mut sender = f.sender().await;
+    let _attachment = f.hold_human_draft().await;
     tokio::time::sleep(Duration::from_millis(2200)).await;
     let id = match send(&mut sender, "agy-target@host-a", "subject", "body").await {
         Response::Accepted {
@@ -290,44 +268,16 @@ async fn stale_agy_hold_keeps_nonempty_composer_held_for_delivery() {
     })
     .await;
     assert_eq!(message.hold_reason.as_deref(), Some("human_draft"));
-    daemon.shutdown().await.unwrap();
+    f.finish().await;
 }
 
 #[tokio::test]
 async fn reset_nonempty_agy_composer_stays_held_after_margin() {
-    let dir = tempfile::tempdir().unwrap();
-    let daemon = common::start_daemon_in(dir.path(), Some("host-a"), Limits::default()).await;
-    let mut admin = Client::connect(dir.path()).await.unwrap();
-    let target = agy_reset_target(
-        &mut admin,
-        Harness::Agy,
-        "",
-        "draft",
-        Some(Deliver::Auto),
-        None,
-    )
-    .await;
-    wait_claude_ready(dir.path(), &target).await;
-
-    let mut attachment = Client::connect(dir.path())
-        .await
-        .unwrap()
-        .attach(
-            &target,
-            false,
-            Size { cols: 40, rows: 10 },
-            AttachMode::Plain,
-        )
-        .await
-        .unwrap();
-    attachment
-        .send(ClientFrame::Input(b"x".to_vec()))
-        .await
-        .unwrap();
-    wait_claude_hold(dir.path(), &target).await;
+    let f = AgyFixture::start(Harness::Agy, "", "draft").await;
+    let _attachment = f.hold_human_draft().await;
     tokio::time::sleep(Duration::from_millis(2200)).await;
-    reset_rejection_admin(dir.path(), &target, "draft_present", "hold human_draft").await;
-    daemon.shutdown().await.unwrap();
+    reset_rejection_admin(f.dir.path(), &f.target, "draft_present", "hold human_draft").await;
+    f.finish().await;
 }
 
 #[tokio::test]
@@ -402,27 +352,8 @@ async fn agy_delivery_recheck_without_composer_is_unsubmitted() {
 
 #[tokio::test]
 async fn agy_delivery_while_turn_in_flight_is_submitted() {
-    let dir = tempfile::tempdir().unwrap();
-    let daemon = common::start_daemon_in(dir.path(), Some("host-a"), Limits::default()).await;
-    let mut admin = Client::connect(dir.path()).await.unwrap();
-    let (_, _, mut sender) = session(
-        &mut admin,
-        dir.path(),
-        Some("sender"),
-        Harness::Generic,
-        Deliver::Hold,
-    )
-    .await;
-    let target = agy_reset_target(
-        &mut admin,
-        Harness::Agy,
-        "⣷  Working...",
-        "",
-        Some(Deliver::Auto),
-        None,
-    )
-    .await;
-    wait_claude_ready(dir.path(), &target).await;
+    let mut f = AgyFixture::start(Harness::Agy, "⣷  Working...", "").await;
+    let mut sender = f.sender().await;
     accepted(
         send(&mut sender, "agy-target@host-a", "subject", "body").await,
         "m_1",
@@ -430,103 +361,41 @@ async fn agy_delivery_while_turn_in_flight_is_submitted() {
     );
     let message = wait_status(&mut sender, "m_1", |message| message.state == "submitted").await;
     assert_eq!(message.state, "submitted");
-    daemon.shutdown().await.unwrap();
+    f.finish().await;
 }
 
 #[tokio::test]
 async fn reset_agy_turn_in_flight_spinner_is_rejected_busy() {
-    let dir = tempfile::tempdir().unwrap();
-    let daemon = common::start_daemon_in(dir.path(), Some("host-a"), Limits::default()).await;
-    let mut admin = Client::connect(dir.path()).await.unwrap();
-    let target = agy_reset_target(
-        &mut admin,
-        Harness::Agy,
-        "⣷  Working...",
-        "",
-        Some(Deliver::Auto),
-        None,
-    )
-    .await;
-    wait_claude_ready(dir.path(), &target).await;
-    reset_rejection_admin(dir.path(), &target, "busy", "turn in flight").await;
-    let Response::Explain { info } = admin
-        .request(Request::Explain { session: target })
-        .await
-        .unwrap()
-    else {
-        panic!("expected explain response");
-    };
-    assert!(!info.reset.allowed);
-    assert_eq!(info.reset.code.as_deref(), Some("busy"));
-    assert_eq!(info.reset.reason.as_deref(), Some("turn in flight"));
-    daemon.shutdown().await.unwrap();
+    let mut f = AgyFixture::start(Harness::Agy, "⣷  Working...", "").await;
+    f.assert_reset_busy().await;
+    f.finish().await;
 }
 
 #[tokio::test]
 async fn reset_agy_turn_in_flight_queued_row_is_rejected_busy() {
-    let dir = tempfile::tempdir().unwrap();
-    let daemon = common::start_daemon_in(dir.path(), Some("host-a"), Limits::default()).await;
-    let mut admin = Client::connect(dir.path()).await.unwrap();
-    let target = agy_reset_target(
-        &mut admin,
-        Harness::Agy,
-        "▸ queued (alt+m to send immediately)",
-        "",
-        Some(Deliver::Auto),
-        None,
-    )
-    .await;
-    wait_claude_ready(dir.path(), &target).await;
-    reset_rejection_admin(dir.path(), &target, "busy", "turn in flight").await;
-    let Response::Explain { info } = admin
-        .request(Request::Explain { session: target })
-        .await
-        .unwrap()
-    else {
-        panic!("expected explain response");
-    };
-    assert!(!info.reset.allowed);
-    assert_eq!(info.reset.code.as_deref(), Some("busy"));
-    assert_eq!(info.reset.reason.as_deref(), Some("turn in flight"));
-    daemon.shutdown().await.unwrap();
+    let mut f = AgyFixture::start(Harness::Agy, "▸ queued (alt+m to send immediately)", "").await;
+    f.assert_reset_busy().await;
+    f.finish().await;
 }
 
 #[tokio::test]
 async fn reset_agy_turn_in_flight_with_draft_is_rejected_draft_present() {
-    let dir = tempfile::tempdir().unwrap();
-    let daemon = common::start_daemon_in(dir.path(), Some("host-a"), Limits::default()).await;
-    let mut admin = Client::connect(dir.path()).await.unwrap();
-    let target = agy_reset_target(
-        &mut admin,
-        Harness::Agy,
-        "⣷  Working...",
-        "draft",
-        Some(Deliver::Auto),
-        None,
+    let f = AgyFixture::start(Harness::Agy, "⣷  Working...", "draft").await;
+    reset_rejection_admin(
+        f.dir.path(),
+        &f.target,
+        "draft_present",
+        "composer not empty",
     )
     .await;
-    wait_claude_ready(dir.path(), &target).await;
-    reset_rejection_admin(dir.path(), &target, "draft_present", "composer not empty").await;
-    daemon.shutdown().await.unwrap();
+    f.finish().await;
 }
 
 #[tokio::test]
 async fn reset_non_agy_with_spinner_above_composer_succeeds() {
-    let dir = tempfile::tempdir().unwrap();
-    let daemon = common::start_daemon_in(dir.path(), Some("host-a"), Limits::default()).await;
-    let mut admin = Client::connect(dir.path()).await.unwrap();
-    let target = agy_reset_target(
-        &mut admin,
-        Harness::Generic,
-        "⣷  Working...",
-        "",
-        Some(Deliver::Auto),
-        None,
-    )
-    .await;
-    wait_claude_ready(dir.path(), &target).await;
-    assert_eq!(reset_success_admin(dir.path(), &target).await, 1);
-    daemon.shutdown().await.unwrap();
+    let f = AgyFixture::start(Harness::Generic, "⣷  Working...", "").await;
+    assert_eq!(reset_success_admin(f.dir.path(), &f.target).await, 1);
+    f.finish().await;
 }
 
 async fn spawn_screen_session(

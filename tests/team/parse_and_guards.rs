@@ -1,5 +1,21 @@
 use super::*;
 
+fn guard_error(path: &str, home: Option<&str>, state: &str) -> String {
+    let Err(error) =
+        team::check_global_allowed(Path::new(path), home.map(Path::new), Path::new(state))
+    else {
+        panic!("expected global guard error for {path}");
+    };
+    error.to_string()
+}
+
+fn parse_error(text: &str, dir: &str) -> String {
+    let Err(error) = team::parse(text, Path::new(dir), false) else {
+        panic!("expected parse error for {dir}");
+    };
+    error.to_string()
+}
+
 #[test]
 fn global_team_name_is_normalized_valid_and_bounded() {
     assert_eq!(
@@ -78,18 +94,15 @@ fn remote_modes_parse_and_require_confinement() {
     assert!(error.contains("send"));
     assert!(error.contains("both"));
 
-    let error = team::parse(
+    let error = parse_error(
         r#"
     [[session]]
     name = "worker"
     command = ["cat"]
     remote = "both"
     "#,
-        std::path::Path::new("/work/demo"),
-        false,
-    )
-    .unwrap_err()
-    .to_string();
+        "/work/demo",
+    );
     assert!(error.contains("remote messaging needs a confined session"));
 }
 
@@ -253,33 +266,19 @@ fn parse_explicit_team_works_at_filesystem_root() {
 }
 #[test]
 fn global_guard_characterizes_root_reason() {
-    let error = team::check_global_allowed(Path::new("/"), None, Path::new("/state"))
-        .unwrap_err()
-        .to_string();
+    let error = guard_error("/", None, "/state");
     assert!(error.contains(": the filesystem root;"), "{error}");
 }
 
 #[test]
 fn global_guard_home_precedes_container_reason() {
-    let error = team::check_global_allowed(
-        Path::new("/home"),
-        Some(Path::new("/home/u")),
-        Path::new("/home/u/.a2amx"),
-    )
-    .unwrap_err()
-    .to_string();
+    let error = guard_error("/home", Some("/home/u"), "/home/u/.a2amx");
     assert!(error.contains(": your home directory;"), "{error}");
 }
 
 #[test]
 fn global_guard_hidden_home_precedes_state_reason() {
-    let error = team::check_global_allowed(
-        Path::new("/home/u/.a2amx"),
-        Some(Path::new("/home/u")),
-        Path::new("/home/u/.a2amx"),
-    )
-    .unwrap_err()
-    .to_string();
+    let error = guard_error("/home/u/.a2amx", Some("/home/u"), "/home/u/.a2amx");
     assert!(
         error.contains(": a hidden directory under your home directory;"),
         "{error}"
@@ -288,22 +287,14 @@ fn global_guard_hidden_home_precedes_state_reason() {
 
 #[test]
 fn global_guard_characterizes_user_data_reason() {
-    let error = team::check_global_allowed(
-        Path::new("/home/u/Documents"),
-        Some(Path::new("/home/u")),
-        Path::new("/state"),
-    )
-    .unwrap_err()
-    .to_string();
+    let error = guard_error("/home/u/Documents", Some("/home/u"), "/state");
     assert!(error.contains(": a user-data folder;"), "{error}");
 }
 
 #[test]
 fn global_guard_characterizes_system_reason() {
     for path in ["/state/project", "/etc/x", "/MNT/WSL", "/MNT/C/Windows"] {
-        let error = team::check_global_allowed(Path::new(path), None, Path::new("/state"))
-            .unwrap_err()
-            .to_string();
+        let error = guard_error(path, None, "/state");
         assert!(
             error.contains(": the a2amx directory or a system directory;"),
             "{error}"
@@ -314,9 +305,7 @@ fn global_guard_characterizes_system_reason() {
 #[test]
 fn global_guard_characterizes_container_reason() {
     for path in ["/tmp", "/mnt/c"] {
-        let error = team::check_global_allowed(Path::new(path), None, Path::new("/state"))
-            .unwrap_err()
-            .to_string();
+        let error = guard_error(path, None, "/state");
         assert!(
             error.contains(": a top-level container directory;"),
             "{error}"
@@ -326,13 +315,7 @@ fn global_guard_characterizes_container_reason() {
 
 #[test]
 fn global_guard_characterizes_other_home_reason() {
-    let error = team::check_global_allowed(
-        Path::new("/home/other"),
-        Some(Path::new("/home/u")),
-        Path::new("/state"),
-    )
-    .unwrap_err()
-    .to_string();
+    let error = guard_error("/home/other", Some("/home/u"), "/state");
     assert!(
         error.contains(": another user's home directory;"),
         "{error}"
@@ -341,33 +324,19 @@ fn global_guard_characterizes_other_home_reason() {
 
 #[test]
 fn global_guard_characterizes_windows_home_reason() {
-    let error = team::check_global_allowed(Path::new("/Mnt/c/Users/u"), None, Path::new("/state"))
-        .unwrap_err()
-        .to_string();
+    let error = guard_error("/Mnt/c/Users/u", None, "/state");
     assert!(error.contains(": a Windows home directory;"), "{error}");
 }
 
 #[test]
 fn parse_reports_invalid_team_name_with_team_prefix() {
-    let error = team::parse(
-        "team = 'bad name!'",
-        std::path::Path::new("/work/demo"),
-        false,
-    )
-    .unwrap_err()
-    .to_string();
+    let error = parse_error("team = 'bad name!'", "/work/demo");
     assert!(error.starts_with("team \"bad name!\": "), "{error}");
 }
 
 #[test]
 fn parse_reports_invalid_allow_entry_with_entry_prefix() {
-    let error = team::parse(
-        "team = 'demo'\nallow_teams = ['bad name!']",
-        std::path::Path::new("/work/demo"),
-        false,
-    )
-    .unwrap_err()
-    .to_string();
+    let error = parse_error("team = 'demo'\nallow_teams = ['bad name!']", "/work/demo");
     assert!(
         error.starts_with("allow_teams entry \"bad name!\": "),
         "{error}"
@@ -402,32 +371,23 @@ fn parse_private_defaults_when_team_is_omitted() {
 #[test]
 fn parse_characterizes_allow_requires_team() {
     assert_eq!(
-        team::parse("allow = []", Path::new("/work/proj"), false)
-            .unwrap_err()
-            .to_string(),
+        parse_error("allow = []", "/work/proj"),
         "allow was renamed to allow_teams"
     );
 }
 #[test]
 fn parse_rejects_session_two_legacy_allow_with_index() {
-    let error = team::parse(
+    let error = parse_error(
         "[[session]]\nname = 'a'\ncommand = ['cat']\n[[session]]\nname = 'b'\ncommand = ['cat']\nallow = ['x/y']",
-        Path::new("/work/proj"),
-        false,
-    )
-    .expect_err("legacy session allow");
-    assert_eq!(
-        error.to_string(),
-        "session 2: allow was renamed to allow_agents"
+        "/work/proj",
     );
+    assert_eq!(error, "session 2: allow was renamed to allow_agents");
 }
 
 #[test]
 fn parse_characterizes_empty_team() {
     assert_eq!(
-        team::parse("team = ''", Path::new("/work/proj"), false)
-            .unwrap_err()
-            .to_string(),
+        parse_error("team = ''", "/work/proj"),
         "team must not be empty"
     );
 }
@@ -435,9 +395,7 @@ fn parse_characterizes_empty_team() {
 #[test]
 fn parse_characterizes_team_trailing_dash() {
     assert_eq!(
-        team::parse("team = 'demo-'", Path::new("/work/proj"), false)
-            .unwrap_err()
-            .to_string(),
+        parse_error("team = 'demo-'", "/work/proj"),
         "team \"demo-\" must not end in '-'; the dash is added for you"
     );
 }
@@ -445,13 +403,10 @@ fn parse_characterizes_team_trailing_dash() {
 #[test]
 fn parse_public_team_precedes_allow_validation() {
     assert_eq!(
-        team::parse(
+        parse_error(
             "team = 'demo'\nprivate = false\nallow_teams = ['demo', 'demo']",
-            Path::new("/work/proj"),
-            false,
-        )
-        .unwrap_err()
-        .to_string(),
+            "/work/proj",
+        ),
         "allow_teams needs a private team"
     );
 }
@@ -459,13 +414,7 @@ fn parse_public_team_precedes_allow_validation() {
 #[test]
 fn parse_characterizes_self_allow() {
     assert_eq!(
-        team::parse(
-            "team = 'demo'\nallow_teams = ['demo']",
-            Path::new("/work/proj"),
-            false
-        )
-        .unwrap_err()
-        .to_string(),
+        parse_error("team = 'demo'\nallow_teams = ['demo']", "/work/proj"),
         "allow_teams entry must not be the team itself"
     );
 }
@@ -473,26 +422,17 @@ fn parse_characterizes_self_allow() {
 #[test]
 fn parse_characterizes_repeated_allow() {
     assert_eq!(
-        team::parse(
+        parse_error(
             "team = 'demo'\nallow_teams = ['other', 'other']",
-            Path::new("/work/proj"),
-            false
-        )
-        .unwrap_err()
-        .to_string(),
+            "/work/proj"
+        ),
         "allow_teams entry \"other\" is repeated"
     );
 }
 
 #[test]
 fn parse_characterizes_role_name_error() {
-    let error = team::parse(
-        "[[session]]\nrole = 'Bad'\ncommand = ['cat']",
-        std::path::Path::new("/work/demo"),
-        false,
-    )
-    .unwrap_err()
-    .to_string();
+    let error = parse_error("[[session]]\nrole = 'Bad'\ncommand = ['cat']", "/work/demo");
     assert!(
         error.contains("session 1: name taken from role \"Bad\":"),
         "{error}"
@@ -503,13 +443,7 @@ fn parse_characterizes_role_name_error() {
 #[test]
 fn parse_characterizes_missing_name_and_role() {
     assert_eq!(
-        team::parse(
-            "[[session]]\ncommand = ['cat']",
-            Path::new("/work/proj"),
-            false
-        )
-        .unwrap_err()
-        .to_string(),
+        parse_error("[[session]]\ncommand = ['cat']", "/work/proj"),
         "session 1: name or role is required"
     );
 }
@@ -517,9 +451,10 @@ fn parse_characterizes_missing_name_and_role() {
 #[test]
 fn parse_characterizes_session_allow_without_team() {
     assert_eq!(
-        team::parse("team = 'proj'\nprivate = false\n[[session]]\nname = 'architect'\ncommand = ['cat']\nallow_agents = ['other/peer']", Path::new("/work/proj"), false)
-            .unwrap_err()
-            .to_string(),
+        parse_error(
+            "team = 'proj'\nprivate = false\n[[session]]\nname = 'architect'\ncommand = ['cat']\nallow_agents = ['other/peer']",
+            "/work/proj",
+        ),
         "session proj-architect: allow_agents needs a private team"
     );
 }

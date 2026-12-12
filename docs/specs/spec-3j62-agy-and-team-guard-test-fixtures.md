@@ -109,3 +109,32 @@ renaming or reordering tests, a fixture shared across broker files.
    without the `x`, `assert_reset_busy` always passes, `guard_error` returning a fixed string or with `home` forced to `None`,
    `parse_error` with `global` forced to `true`.
 6. The a2amx binary of a working session is not rebuilt from this tree.
+
+## Review record
+
+Models: architect Claude Sonnet 5.5; consultant Claude (model not reported by the harness); developer Gemini 4 Hydrogen (Medium) for planning, working and advisor; tester gpt-5.6-luna for planning and working, advisor model not exposed by its harness. BLOCKED/amend cycles: 0.
+
+| Where found | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| draft review | consultant | `parse_error` hardcoded `global = false`, but one site passes `global = true` and two assert on `{error:#}` (the full anyhow chain) | the three sites stay inline, named in section 2 |
+| draft review | consultant | the draft said the order test calls `guard_error` inside its loops; those loops assert `is_err()` and `is_ok()` and have no error text, and its three error asserts use `&Path` locals | the order test stays inline |
+| draft review | consultant | count errors: ten tests use the fixture start (eleven), three attach-and-type tests (four), 28 findings (25) | corrected before the lock |
+| draft review | consultant | the fixture declared the temp dir first, so on a panic the directory is removed before the daemon and client drop | `dir` is declared last, with a comment, and the fixture has no `Drop` impl |
+| draft review | consultant | the sender session is created after the target instead of before, and the Explain block was a two-caller helper without its busy rejection | the order change is named and accepted; the rejection is folded into `assert_reset_busy` |
+| implementation | architect | the spec said twelve `parse_error` sites including the expect_err site; there are thirteen (twelve plus line 412) | the developer converted thirteen; recorded here, no behavior change |
+| tester pass | tester | the first mutation session hung on a provider connection reset (ECONNRESET in the omp harness) and produced no result for about three hours while shown as working | the owner interrupted it; the architect sent one STOP, reset the tester and re-assigned the pass with its retained scratch; no mutant verdict from the first session was used |
+| tester pass | tester | the tester's own T14 mutant had a regex that did not match the source and was a no-change run, reported as a survivor | classified not run, not a survivor; `parse_characterizes_missing_name_and_role` pins the line |
+
+Tags: every change in the diff is `engineering` (one fixture for the repeated daemon start, target and shutdown; one helper for the attach-and-type draft hold; one for the busy-reset check; two error helpers that return the string and leave each assertion in its test). No `cs-driven` change.
+
+CodeScene: whole tree 765 to 745 (-20), none added. `tests/broker/agy.rs`: Code Duplication 12 to 4, String Heavy Function Arguments 1 to 0, Excess Number of Function Arguments (`agy_reset_target`, 6 arguments) stays, accepted: three callers need every argument and a parameter object would only move the count. `tests/team/parse_and_guards.rs`: Code Duplication 11 to 0. The four remaining agy.rs duplications are the stale-hold tests that share hold, sleep, send and wait.
+
+Tester mutants (BEFORE and AFTER, same mutants, same kill sets): 14 production mutants in the reset gate, `session.rs` and `harness.rs`, 16 in the team files. No mutant was killed before and survived after. Survivors, identical in both trees (committed-code gaps, not regressions):
+
+- A1, `src/session/reset.rs:83`, the stale-draft comparison `input.elapsed() >= STALE_DRAFT_MARGIN` changed to a 3 s literal survives: gap, ledger row.
+- A10, `src/session/reset.rs:157`, `draft_is_stale` replaced by `false` in `reset_gate_decision` survives: gap, ledger row.
+- A12, `src/session.rs:461`, the Agy predicate in `composer_accepts_delivery` replaced by `false` survives, although six agy delivery tests pin it by name; the survival is not yet explained (a delivery fallback may deliver anyway), and the hardening spec starts by reading why. This is on the message-delivery path, so the gap needs the owner's approval to stay open; ledger row and a tests-only hardening spec follow.
+- A5 (`src/session/reset.rs:119`, `state.hold = None` to `Some(HumanDraft)`) and A6 (`:131`, the `clear_stale_draft` call removed) survive: `reset_gate_decision` recomputes the stale state, so the covered reset callers cannot tell. The architect first called them equivalent; the tester corrected that, since retained state could still show in a later observation. Recorded as one gap row, not equivalent.
+- T16, `src/team/resolve.rs:43`, the `allow_agents entry` error prefix: no test in the filtered file asserts it; gap, ledger row.
+
+Helper mutants (AFTER only): killed: no `x` typed, wrong busy code, fixed guard string, home forced to `None`, global forced `true`. Survived: attachment dropped (H2), `assert_reset_busy` emptied (H3), wrong sender harness (H8), `finish` removed (H9). The architect classifies them: H3 is the empty-helper mutant, and the production mutants of the busy gate it serves (A7 to A9 and the `turn in flight` sites) are killed in both trees, which shows the helper asserts; H2 is unobservable at the fixture (dropping the attachment does not change what these tests wait for); H8 is unobservable (no test depends on the sender's harness); H9 is equivalent (the daemon's `Drop` signals shutdown, which is what a panicking test gets today). The tester called H2, H3, H8 and H9 gaps; the architect's classification is recorded here and not hidden. A panicking fixture test leaves no new `a2amx` process (count 1 before and 1 after).
