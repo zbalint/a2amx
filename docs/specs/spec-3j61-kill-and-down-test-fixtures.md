@@ -97,3 +97,23 @@ is missing every exit test fails before and after alike, which the tester notes.
 
 `src/`, `main.rs`, every other `tests/daemon_cli/*.rs`, `tests/common`, renaming or reordering tests, any timing value, the
 agy-install assertion named in `docs/verification-debt.md` (M9b stays a ledger gap), a fixture shared across the daemon_cli files.
+
+## Review record
+
+Models: architect Claude Sonnet 5.5; consultant Claude (model not reported by the harness); developer Gemini 4 Hydrogen (Medium) for planning, working and advisor; tester gpt-5.6-luna for planning and working, advisor model not exposed by its harness. BLOCKED/amend cycles: 0.
+
+| Where found | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| draft review | consultant | the draft asserted the daemon start before building the fixture value, so a failing assertion would leak the daemon it had just started (no `Drop` yet) | target shape builds `Self` first, then asserts; the tester's inverted-start mutant confirmed no daemon is left |
+| draft review | consultant | the draft said `ExitFixture::start` "loses its one conditional"; it has three (`if harness == "agy"` and two `if let Some(path)`) | claim corrected; only the agy `PATH` branch moves into `install_fake_agy`'s call site |
+| draft review | consultant | wrong anchors: a "eight-line" preamble (seven), `Cleanup` at `main.rs:66-72` (78-85), and the negated-test count | anchors corrected before the lock |
+| draft review | consultant | the log-assert helper was drafted with two reads of `daemon.log` and no `#[track_caller]` | one read, `#[track_caller]`, needle in the message |
+| tester pass | tester | helper mutant `assert_logged` always passes survives (15/15), contradicting the spec's claim that the not-ready test checks only the log | the claim was false: every positive log check sits beside an independent `bytes()`, timing or list check (the not-ready test also asserts `bytes()` is empty). Classified equivalent for the helper: the positive log lines are redundant with other assertions in the same test. The inverted `assert_not_logged` is killed by four tests. Architect's and consultant's miss, recorded here |
+| tester pass | tester | helper mutant `StartedDaemon::detach` without its success assert survives | no seam: every detach in the file succeeds and no test starts a failing `new`; test helper only, no ledger row |
+| tester pass | tester | production mutants E12 (`EXIT_KEY_GAP` to 0), E30 (first HUP to KILL) and E31 (3 s to 30 s) survive in both the before and after trees | not a regression; no seam, ledger rows added to `docs/verification-debt.md` |
+
+Tags: every change in the diff is `engineering` (a fixture for the repeated daemon start and detach, a named script constant, two named log assertions, the same assertions kept). No `cs-driven` change.
+
+CodeScene: whole tree 784 to 765 (-19), none added. `tests/daemon_cli/kill_and_down.rs` goes from 19 findings to 0 (Code Duplication 13 to 0, Large Assertion Blocks 5 to 0, Large Method 1 to 0). The hand estimate in section 5 (3 to 6 duplications, assertion blocks stay) under-counted: the file held one real fixture-sized repetition (a seven-line preamble in four tests, eleven four-line log blocks, a 107-line `ExitFixture::start`).
+
+Tester's 21 production mutants (exit.rs sites, the `--now` wiring in six files, the kill confirmation) had identical kill sets before and after; the timing mutants E11, E12 and E31 gave the same result in three reruns.

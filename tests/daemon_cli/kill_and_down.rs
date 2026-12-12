@@ -1,41 +1,59 @@
 use super::*;
 
+struct StartedDaemon {
+    _dir: tempfile::TempDir,
+    home: std::path::PathBuf,
+}
+
+impl StartedDaemon {
+    fn start() -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path().join("state");
+        let started = Self { _dir: dir, home };
+        let output = run(&started.home, &["daemon", "start"]);
+        assert!(output.status.success(), "stderr: {}", stderr(&output));
+        started
+    }
+
+    fn detach(&self, command: &str) -> String {
+        let created = run(&self.home, &["new", "--detach", "--", "sh", "-c", command]);
+        assert!(created.status.success(), "stderr: {}", stderr(&created));
+        stdout(&created).trim().to_owned()
+    }
+}
+
+impl Drop for StartedDaemon {
+    fn drop(&mut self) {
+        let _ = run(&self.home, &["daemon", "stop", "--yes"]);
+    }
+}
+
 #[test]
 fn kill_running_session_requires_confirmation_without_a_terminal() {
-    let dir = tempfile::tempdir().unwrap();
-    let home = dir.path().join("state");
-    let _cleanup = Cleanup(&home);
-    assert!(run(&home, &["daemon", "start"]).status.success());
-    let created = run(&home, &["new", "--detach", "--", "sh", "-c", "sleep 30"]);
-    assert!(created.status.success(), "stderr: {}", stderr(&created));
-    let id = stdout(&created).trim().to_owned();
+    let daemon = StartedDaemon::start();
+    let id = daemon.detach("sleep 30");
 
-    let refused = run(&home, &["kill", &id]);
+    let refused = run(&daemon.home, &["kill", &id]);
 
     assert!(!refused.status.success());
     assert_eq!(
         stderr(&refused),
         format!("a2amx: refusing to kill: session {id} is running; pass --yes to end it\n")
     );
-    let listing = stdout(&run(&home, &["list"]));
+    let listing = stdout(&run(&daemon.home, &["list"]));
     assert!(listing.contains(&id));
     assert!(listing.contains("running"));
-    let forced = run(&home, &["kill", &id, "--yes"]);
+    let forced = run(&daemon.home, &["kill", &id, "--yes"]);
     assert!(forced.status.success(), "stderr: {}", stderr(&forced));
     assert_eq!(stdout(&forced), "");
 }
 
 #[test]
 fn kill_now_without_yes_still_refuses_without_a_terminal() {
-    let dir = tempfile::tempdir().unwrap();
-    let home = dir.path().join("state");
-    let _cleanup = Cleanup(&home);
-    assert!(run(&home, &["daemon", "start"]).status.success());
-    let created = run(&home, &["new", "--detach", "--", "sh", "-c", "sleep 30"]);
-    assert!(created.status.success(), "stderr: {}", stderr(&created));
-    let id = stdout(&created).trim().to_owned();
+    let daemon = StartedDaemon::start();
+    let id = daemon.detach("sleep 30");
 
-    let refused = run(&home, &["kill", &id, "--now"]);
+    let refused = run(&daemon.home, &["kill", &id, "--now"]);
 
     assert!(!refused.status.success());
     assert_eq!(stdout(&refused), "");
@@ -43,28 +61,23 @@ fn kill_now_without_yes_still_refuses_without_a_terminal() {
         stderr(&refused),
         format!("a2amx: refusing to kill: session {id} is running; pass --yes to end it\n")
     );
-    let listing = stdout(&run(&home, &["list"]));
+    let listing = stdout(&run(&daemon.home, &["list"]));
     assert!(listing.contains(&id));
     assert!(listing.contains("running"));
 }
 
 #[test]
 fn kill_declined_at_the_prompt_leaves_the_session_running() {
-    let dir = tempfile::tempdir().unwrap();
-    let home = dir.path().join("state");
-    let _cleanup = Cleanup(&home);
-    assert!(run(&home, &["daemon", "start"]).status.success());
-    let created = run(&home, &["new", "--detach", "--", "sh", "-c", "sleep 30"]);
-    assert!(created.status.success(), "stderr: {}", stderr(&created));
-    let id = stdout(&created).trim().to_owned();
+    let daemon = StartedDaemon::start();
+    let id = daemon.detach("sleep 30");
 
     let args = vec![
         "--home".to_owned(),
-        home.to_string_lossy().into_owned(),
+        daemon.home.to_string_lossy().into_owned(),
         "kill".to_owned(),
         id.clone(),
     ];
-    let mut terminal = PtyHarness::spawn(&args, &home).unwrap();
+    let mut terminal = PtyHarness::spawn(&args, &daemon.home).unwrap();
     terminal
         .wait_for_text(
             &format!("Killing {id} ends a running session. Continue? [y/N]"),
@@ -77,7 +90,7 @@ fn kill_declined_at_the_prompt_leaves_the_session_running() {
         .unwrap();
     assert_eq!(terminal.wait_exit(Duration::from_secs(10)).unwrap(), 0);
 
-    let listing = run(&home, &["list"]);
+    let listing = run(&daemon.home, &["list"]);
     assert!(listing.status.success(), "stderr: {}", stderr(&listing));
     let listing = stdout(&listing);
     assert!(listing.contains(&id));
@@ -86,39 +99,17 @@ fn kill_declined_at_the_prompt_leaves_the_session_running() {
 
 #[test]
 fn kill_exited_session_skips_confirmation() {
-    let dir = tempfile::tempdir().unwrap();
-    let home = dir.path().join("state");
-    let _cleanup = Cleanup(&home);
-    assert!(run(&home, &["daemon", "start"]).status.success());
-    let created = run(&home, &["new", "--detach", "--", "sh", "-c", "exit 7"]);
-    assert!(created.status.success(), "stderr: {}", stderr(&created));
-    let id = stdout(&created).trim().to_owned();
-    let listed = screen_contains_until(&home, &["list"], "exited");
+    let daemon = StartedDaemon::start();
+    let id = daemon.detach("exit 7");
+    let listed = screen_contains_until(&daemon.home, &["list"], "exited");
     assert!(listed.status.success(), "stderr: {}", stderr(&listed));
 
-    let killed = run(&home, &["kill", &id]);
+    let killed = run(&daemon.home, &["kill", &id]);
 
     assert!(killed.status.success(), "stderr: {}", stderr(&killed));
 }
 
-struct ExitFixture {
-    _dir: tempfile::TempDir,
-    home: std::path::PathBuf,
-    record: std::path::PathBuf,
-}
-
-impl ExitFixture {
-    fn start(mode: &str, harness: &str) -> Self {
-        let dir = tempfile::tempdir().unwrap();
-        let fixture = Self {
-            home: dir.path().join("state"),
-            record: dir.path().join("bytes"),
-            _dir: dir,
-        };
-        let script = fixture._dir.path().join("exit.py");
-        std::fs::write(
-            &script,
-            r#"import os, sys, time, tty
+const EXIT_SCRIPT: &str = r#"import os, sys, time, tty
 tty.setraw(0)
 record = open(sys.argv[1], "wb", buffering=0)
 mode = sys.argv[2]
@@ -143,39 +134,25 @@ while True:
             if first is not None and now - first <= 0.6:
                 sys.exit(0)
             first = now
-"#,
-        )
-        .unwrap();
-        let path = if harness == "agy" {
-            let bin = fixture.home.join("bin");
-            std::fs::create_dir_all(&bin).unwrap();
-            let installed = bin.join("a2amx");
-            std::fs::write(&installed, "#!/bin/sh\nexit 0\n").unwrap();
-            std::fs::set_permissions(&installed, std::fs::Permissions::from_mode(0o700)).unwrap();
-            let agy_dir = fixture._dir.path().join("agy-bin");
-            std::fs::create_dir(&agy_dir).unwrap();
-            let agy = agy_dir.join("agy");
-            let state = fixture._dir.path().join("agy-installed");
-            std::fs::write(
-                &agy,
-                format!(
-                    "#!/bin/sh\ncase \"$1 $2\" in\n'plugin validate') exit 0;;\n'plugin list') if test -f '{}'; then printf '[{{\"name\":\"a2amx\",\"version\":\"{}\",\"path\":\"%s\"}}]' \"$(cat '{}')\"; else printf '[]'; fi;;\n'plugin install') printf '%s' \"$3\" > '{}';;\nesac\n",
-                    state.display(),
-                    env!("CARGO_PKG_VERSION"),
-                    state.display(),
-                    state.display()
-                ),
-            )
-            .unwrap();
-            std::fs::set_permissions(&agy, std::fs::Permissions::from_mode(0o700)).unwrap();
-            Some(format!(
-                "{}:{}",
-                agy_dir.display(),
-                std::env::var("PATH").unwrap_or_default()
-            ))
-        } else {
-            None
+"#;
+
+struct ExitFixture {
+    _dir: tempfile::TempDir,
+    home: std::path::PathBuf,
+    record: std::path::PathBuf,
+}
+
+impl ExitFixture {
+    fn start(mode: &str, harness: &str) -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let fixture = Self {
+            home: dir.path().join("state"),
+            record: dir.path().join("bytes"),
+            _dir: dir,
         };
+        let script = fixture._dir.path().join("exit.py");
+        std::fs::write(&script, EXIT_SCRIPT).unwrap();
+        let path = (harness == "agy").then(|| fixture.install_fake_agy());
         let mut started = a2amx(&fixture.home, &["daemon", "start"]);
         started.env("RUST_LOG", "info").env("NO_COLOR", "1");
         if let Some(path) = &path {
@@ -216,12 +193,57 @@ while True:
         fixture
     }
 
+    fn install_fake_agy(&self) -> String {
+        // Installed-copy stub required by the agy harness check.
+        let bin = self.home.join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        let installed = bin.join("a2amx");
+        std::fs::write(&installed, "#!/bin/sh\nexit 0\n").unwrap();
+        std::fs::set_permissions(&installed, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let agy_dir = self._dir.path().join("agy-bin");
+        std::fs::create_dir(&agy_dir).unwrap();
+        let agy = agy_dir.join("agy");
+        let state = self._dir.path().join("agy-installed");
+        std::fs::write(
+            &agy,
+            format!(
+                "#!/bin/sh\ncase \"$1 $2\" in\n'plugin validate') exit 0;;\n'plugin list') if test -f '{}'; then printf '[{{\"name\":\"a2amx\",\"version\":\"{}\",\"path\":\"%s\"}}]' \"$(cat '{}')\"; else printf '[]'; fi;;\n'plugin install') printf '%s' \"$3\" > '{}';;\nesac\n",
+                state.display(),
+                env!("CARGO_PKG_VERSION"),
+                state.display(),
+                state.display()
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&agy, std::fs::Permissions::from_mode(0o700)).unwrap();
+        format!(
+            "{}:{}",
+            agy_dir.display(),
+            std::env::var("PATH").unwrap_or_default()
+        )
+    }
+
     fn bytes(&self) -> Vec<u8> {
         std::fs::read(&self.record).unwrap()
     }
 
     fn log(&self) -> String {
         std::fs::read_to_string(self.home.join("log/daemon.log")).unwrap()
+    }
+
+    #[track_caller]
+    fn assert_logged(&self, needle: &str) {
+        let log = self.log();
+        assert!(log.contains(needle), "daemon.log lacks {needle}:\n{log}");
+    }
+
+    #[track_caller]
+    fn assert_not_logged(&self, needle: &str) {
+        let log = self.log();
+        assert!(
+            !log.contains(needle),
+            "daemon.log contains {needle}:\n{log}"
+        );
     }
 }
 
@@ -237,11 +259,7 @@ fn kill_gracefully_exits_on_ctrl_d() {
     let killed = run(&fixture.home, &["kill", "worker", "--yes"]);
     assert!(killed.status.success(), "{}", stderr(&killed));
     assert_eq!(fixture.bytes(), b"\x04");
-    assert!(
-        fixture.log().contains("outcome=\"exited\""),
-        "{}",
-        fixture.log()
-    );
+    fixture.assert_logged("outcome=\"exited\"");
     assert!(!stdout(&run(&fixture.home, &["list"])).contains("worker"));
 }
 
@@ -251,11 +269,7 @@ fn kill_now_skips_ctrl_d() {
     let killed = run(&fixture.home, &["kill", "worker", "--yes", "--now"]);
     assert!(killed.status.success(), "{}", stderr(&killed));
     assert!(fixture.bytes().is_empty());
-    assert!(
-        !fixture.log().contains("outcome=\"exited\""),
-        "{}",
-        fixture.log()
-    );
+    fixture.assert_not_logged("outcome=\"exited\"");
 }
 
 #[test]
@@ -270,11 +284,7 @@ fn kill_sends_claude_two_key_exit_sequence() {
         started.elapsed()
     );
     assert_eq!(fixture.bytes(), b"\x04\x04");
-    assert!(
-        fixture.log().contains("outcome=\"exited\""),
-        "{}",
-        fixture.log()
-    );
+    fixture.assert_logged("outcome=\"exited\"");
 }
 
 #[test]
@@ -289,11 +299,7 @@ fn kill_sends_agy_two_key_exit_sequence() {
         started.elapsed()
     );
     assert_eq!(fixture.bytes(), b"\x04\x04");
-    assert!(
-        fixture.log().contains("outcome=\"exited\""),
-        "{}",
-        fixture.log()
-    );
+    fixture.assert_logged("outcome=\"exited\"");
 }
 
 #[test]
@@ -304,11 +310,7 @@ fn kill_falls_back_after_graceful_timeout() {
     assert!(killed.status.success(), "{}", stderr(&killed));
     assert!(started.elapsed() >= Duration::from_secs(10));
     assert!(fixture.bytes().starts_with(b"\x04\x04"));
-    assert!(
-        fixture.log().contains("outcome=\"timeout\""),
-        "{}",
-        fixture.log()
-    );
+    fixture.assert_logged("outcome=\"timeout\"");
 }
 
 #[test]
@@ -317,13 +319,7 @@ fn kill_skips_ctrl_d_when_claude_is_not_ready() {
     let killed = run(&fixture.home, &["kill", "worker", "--yes"]);
     assert!(killed.status.success(), "{}", stderr(&killed));
     assert!(fixture.bytes().is_empty());
-    assert!(
-        fixture
-            .log()
-            .contains("outcome=\"skipped\" code=\"not_ready\""),
-        "{}",
-        fixture.log()
-    );
+    fixture.assert_logged("outcome=\"skipped\" code=\"not_ready\"");
 }
 
 #[test]
@@ -332,11 +328,7 @@ fn kill_generic_session_uses_hup_without_ctrl_d() {
     let killed = run(&fixture.home, &["kill", "worker", "--yes"]);
     assert!(killed.status.success(), "{}", stderr(&killed));
     assert!(fixture.bytes().is_empty());
-    assert!(
-        !fixture.log().contains("graceful exit"),
-        "{}",
-        fixture.log()
-    );
+    fixture.assert_not_logged("graceful exit");
 }
 
 #[test]
@@ -345,11 +337,7 @@ fn daemon_stop_gracefully_exits_idle_session() {
     let stopped = run(&fixture.home, &["daemon", "stop", "--yes"]);
     assert!(stopped.status.success(), "{}", stderr(&stopped));
     assert_eq!(fixture.bytes(), b"\x04");
-    assert!(
-        fixture.log().contains("outcome=\"exited\""),
-        "{}",
-        fixture.log()
-    );
+    fixture.assert_logged("outcome=\"exited\"");
 }
 
 #[test]
@@ -358,11 +346,7 @@ fn daemon_stop_now_skips_ctrl_d() {
     let stopped = run(&fixture.home, &["daemon", "stop", "--now", "--yes"]);
     assert!(stopped.status.success(), "{}", stderr(&stopped));
     assert!(fixture.bytes().is_empty());
-    assert!(
-        !fixture.log().contains("outcome=\"exited\""),
-        "{}",
-        fixture.log()
-    );
+    fixture.assert_not_logged("outcome=\"exited\"");
 }
 
 #[test]
@@ -371,11 +355,7 @@ fn team_down_gracefully_exits_idle_session() {
     let down = run(&fixture.home, &["team", "down", "worker"]);
     assert!(down.status.success(), "{}", stderr(&down));
     assert_eq!(fixture.bytes(), b"\x04");
-    assert!(
-        fixture.log().contains("outcome=\"exited\""),
-        "{}",
-        fixture.log()
-    );
+    fixture.assert_logged("outcome=\"exited\"");
 }
 
 #[test]
@@ -384,9 +364,5 @@ fn team_down_now_skips_ctrl_d() {
     let down = run(&fixture.home, &["team", "down", "--now", "worker"]);
     assert!(down.status.success(), "{}", stderr(&down));
     assert!(fixture.bytes().is_empty());
-    assert!(
-        !fixture.log().contains("outcome=\"exited\""),
-        "{}",
-        fixture.log()
-    );
+    fixture.assert_not_logged("outcome=\"exited\"");
 }
