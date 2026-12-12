@@ -105,3 +105,18 @@ snapshot, bounded as `AGENTS.md` says; none touches `exe`, `current_exe` or `for
 `src/`, `main.rs`, `rest.rs`, `provider.rs`, `tests/common`, a split of `watch.rs`, renaming or reordering tests, a change to any
 timing value, a builder for envelope JSON, the Large Methods at `watch.rs:644` and `:1131` beyond what the shared script removes, the
 `message_envelope` argument counts.
+
+## Review record
+
+Models: architect Claude Sonnet 5.5; consultant Claude (model not reported by the harness); developer Gemini 4 Hydrogen (Medium) for planning, working and advisor; tester gpt-5.6-luna for planning and working, advisor model not exposed by its harness. BLOCKED/amend cycles: 0. Change tag: `engineering` (bots.rs loses its 55-line copy of the watch config and two reply builders; ten tests lose a 25-line ack server script; `watch.rs` 1515 to 1338 lines, 460 lines deleted and 239 added). CodeScene 784 to 784: `watch.rs` Code Duplication 9 to 8 and Large Method 2 to 1, but `bots.rs` Code Duplication 5 to 6 and a new file-level `watch.rs` String Heavy Function Arguments. Both rises follow from the removed boilerplate (the duplication detector regroups the remaining near-twin bodies; the string-argument ratio is a file-level share that grows when the repeated non-string lines go). They are not a design problem and no helper was added to clear them; acceptance item 4 ("no finding in the three files rises") was therefore not met and is recorded here as accepted. The estimate of 4 to 8 findings gone was again too high (actual net 0).
+
+| Where found | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| draft review | consultant | the list of ten ack-script tests named 310 correctly only by accident and left out 719, and said three tests differ while the 7-envelope test at 192 is exactly the script | list rewritten: ten tests move (74, 111, 134, 192, 262, 310, 339, 1269, 1321, 1364); 644 and 719 stay |
+| draft review | consultant | item 4 (a rig over the HTTP fake, client and watch lines) was left to the developer's judgment and is a wrapper by construction | item dropped, reason in section 1 |
+| draft review | consultant | `watch_envelopes.rs` holds the same patterns but its ack tests do not fit the script | spec says it stays as it is, with the reason |
+| draft review | consultant | `AckingServer` lifetime (a temporary drops the fake), `acks()` as a snapshot, `ack_ids()` unused | section 2 states each |
+| draft review | consultant | claims anchors off (bots.rs 12-26, 28-37), a grep keyed on `ws.url` missed 6 sites in `bots.rs`, `SlackConfig` import would go unused, mutation plan omitted `src/chat_ws.rs` | claims and mutation plan corrected |
+| architect review | architect | acceptance 4 assumed no finding rises; the scan shows two metric rises | recorded above as accepted, with reasons |
+
+Tester: 16 mutants (ack dropped and doubled, hello-first, subtype, thread_ts, allowlist, mention, unescape, backoff state, ping timer, `FRAME_LIMIT`, `backoff_duration`, URL filter, own-user, `channel_type` im, missing `channel_type`) all killed before and after; backoff rerun 3 of 3 in each snapshot. No survivor. The tester's own aggregate `cargo test` timed out at 900 s under load (not a failure). Architect's checks on the final tree: CodeScene `--index` scan repeated (784 to 784, the same two rises), `cargo test` 2080 passed, 0 failed, 3 ignored, clippy, fmt and `git diff --check` clean. The architect ran no mutants of their own this spec; the tester's table covers the moved script.
