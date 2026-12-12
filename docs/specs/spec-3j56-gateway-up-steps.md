@@ -128,3 +128,20 @@ Option<String>, die_with_parent: bool)` is the permitted "one private constructo
 other code calls it. The developer's diff conforms. Nothing else in the spec changes; section 6's mutation list applies to the diff as it
 stands (mutants on `launch_plan`'s `die_with_parent` argument at each of the two call sites replace "flipped inside each method"). Cause of the
 contradiction: the architect's draft wording, not the developer's diff; recorded in the review record.
+
+## Review record
+
+Models: architect Claude Sonnet 5.5; consultant Claude (model not recorded); the developer and tester state theirs in their reports (m_12750, m_12765). BLOCKED/amend cycles: 1 (Amendment 1).
+
+| Where found | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| draft review | consultant (m_12744) | the first draft's `plan(rust_log, die_with_parent)` plus `background_rust_log()` allowed flag combinations no mode uses | the spec has `attached_plan` and `detached_plan` |
+| draft review | consultant | the lock must be one value held across the pair step and the background start; the "pairing is saved" sentence must wrap only `start_background` errors | stated in section 2 and section 3 |
+| draft review | consultant | pins must read each mode's flags from the bwrap process's `/proc/<pid>/cmdline` (the pid file holds the bwrap pid in every mode; `environ` needs ptrace access), and gateway tests inherit the ambient `RUST_LOG` | pins use `cmdline` and call `env_remove("RUST_LOG")` |
+| draft review | consultant | both test files would pass the 1,000-line goal | a test-helper extraction put in scope; files end at 977 and 908 lines |
+| implementation | tester (m_12755, withdrawn as m_12756) | section 2 contradicted itself: "no `rust_log` parameter" against "one private constructor" | architect miss; Amendment 1 (`7030c6e`) allows the private `Prepared::launch_plan(rust_log, die_with_parent)` with exactly two callers |
+| tester pass | tester | gap: appending "the pairing is saved" to `run_pair_step` errors survived | architect added an `assert!(!stderr_text.contains("the pairing is saved"))` to `pair_handover_decline_releases_lock_without_starting_gateway`; it passes unmutated and fails with the mutant |
+| tester pass | tester | own mutant: reacquiring the lock between the pair step and the background start survives | no seam, row added to `docs/verification-debt.md` |
+| tester pass | tester | own mutant: removing the pid file is equivalent | equivalent, no action |
+
+Tester pass: 15 of 19 mutants killed; the match-arm swap hung and was killed by the outer timeout (counts as killed); one gap closed by the architect, one no seam, one equivalent; five unmutated runs showed no flake. Architect: `A2AMX_REQUIRE_BWRAP=1 cargo test` 2,070 passed, 0 failed, 3 ignored; own mutants (appended "pairing is saved" sentence, `"warn"` changed to `"error"`) killed; `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings` and `git diff --check` clean; whole-tree CodeScene 798 to 791 (`src/gateway_launch.rs` Complex Method and Large Method gone, `tests/gateway_background.rs` Bumpy Road 4 to 1 and Complex Method 2 to 0, no added key). Tag: `engineering` (a senior would split `up` into preparation and three named launch modes without the finding). Changelog: none, internal refactor.

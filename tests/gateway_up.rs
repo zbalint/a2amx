@@ -881,3 +881,28 @@ fn up_for_slack_fails_before_bwrap_naming_a_missing_app_token_file() {
     let output = run_gateway_up(home.path(), false, "");
     assert_error_contains(output, "slack-app.token");
 }
+
+#[test]
+fn gateway_up_refuses_preflight_and_link_failures_without_creating_lock() {
+    let home = tempfile::tempdir().unwrap();
+    prepare_state(home.path());
+    let path = tempfile::tempdir().unwrap();
+    symlink("/bin/false", path.path().join("bwrap")).unwrap();
+    let path = path.path().to_string_lossy().into_owned();
+    let output = run_gateway_up(home.path(), false, &path);
+    assert_error_contains(
+        output,
+        "bubblewrap is required to run the gateway; it never runs unconfined",
+    );
+    assert!(!home.path().join("run/gateway.lock").exists());
+
+    let home = tempfile::tempdir().unwrap();
+    prepare_state(home.path());
+    fs::remove_file(a2amx::layout::Layout::new(home.path().to_path_buf()).link_addr()).unwrap();
+    let output = run_gateway_up(home.path(), false, "");
+    assert_error_contains(
+        output,
+        "the a2amx daemon is not running in this a2amx directory; start it first",
+    );
+    assert!(!home.path().join("run/gateway.lock").exists());
+}

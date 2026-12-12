@@ -95,7 +95,40 @@ pub fn sandbox_argv(layout: &LaunchPlan, inner: &[String]) -> Vec<String> {
     argv
 }
 
-pub fn up(home: &Path, pair: bool, foreground: bool) -> Result<()> {
+struct Prepared {
+    root: PathBuf,
+    bwrap: PathBuf,
+    exe: PathBuf,
+    resolv_target: Option<PathBuf>,
+    provider: crate::config::Provider,
+}
+
+impl Prepared {
+    fn launch_plan(&self, rust_log: Option<String>, die_with_parent: bool) -> LaunchPlan {
+        LaunchPlan {
+            bwrap: self.bwrap.clone(),
+            layout: crate::layout::Layout::new(self.root.clone()),
+            exe: self.exe.clone(),
+            rust_log,
+            resolv_target: self.resolv_target.clone(),
+            die_with_parent,
+            provider: self.provider,
+        }
+    }
+
+    fn attached_plan(&self) -> LaunchPlan {
+        self.launch_plan(env::var("RUST_LOG").ok(), true)
+    }
+
+    fn detached_plan(&self) -> LaunchPlan {
+        self.launch_plan(
+            Some(env::var("RUST_LOG").unwrap_or_else(|_| "warn".into())),
+            false,
+        )
+    }
+}
+
+fn prepare(home: &Path, pair: bool) -> Result<Prepared> {
     crate::layout::Layout::new(home.to_owned()).ensure()?;
     crate::config::ensure_gateway_file(&crate::layout::Layout::new(home.to_owned()))?;
     let loaded = crate::relay_files::load(home)?;
@@ -109,68 +142,56 @@ pub fn up(home: &Path, pair: bool, foreground: bool) -> Result<()> {
     crate::confine::preflight(&bwrap).map_err(|_| anyhow!(BWRAP_REQUIRED))?;
     let resolv_target = resolve_resolv_target(Path::new("/etc/resolv.conf"))?;
     let exe = fs::canonicalize(env::current_exe()?).context("cannot resolve a2amx executable")?;
-    let state_text = path_string(&root);
+    Ok(Prepared {
+        root,
+        bwrap,
+        exe,
+        resolv_target,
+        provider: loaded.provider,
+    })
+}
+
+fn pair_then_background(
+    lock: crate::gateway_proc::GatewayLock,
+    prepared: &Prepared,
+    inner: &[String],
+) -> Result<()> {
+    let mut pair_inner = inner.to_vec();
+    pair_inner.push("--pair-only".into());
+    let pair_argv = sandbox_argv(&prepared.attached_plan(), &pair_inner);
+    run_pair_step(&pair_argv, &prepared.root)?;
+    let _ = fs::remove_file(crate::layout::Layout::new(prepared.root.clone()).gateway_pid());
+    let argv = sandbox_argv(&prepared.detached_plan(), inner);
+    start_background(lock, &prepared.root, &argv).map_err(|error| {
+        anyhow!(
+            "{error}; the pairing is saved; run a2amx gateway up (without --pair) to start the gateway"
+        )
+    })
+}
+
+pub fn up(home: &Path, pair: bool, foreground: bool) -> Result<()> {
+    let prepared = prepare(home, pair)?;
     let mut inner = vec![
-        path_string(&exe),
+        path_string(&prepared.exe),
         "--home".into(),
-        state_text.clone(),
+        path_string(&prepared.root),
         "gateway".into(),
         "run".into(),
     ];
-    let lock = acquire_or_explain(&root)?;
-    if pair && !foreground {
-        inner.push("--pair-only".into());
-        let layout = LaunchPlan {
-            bwrap: bwrap.clone(),
-            layout: crate::layout::Layout::new(root.clone()),
-            exe: exe.clone(),
-            rust_log: env::var("RUST_LOG").ok(),
-            resolv_target: resolv_target.clone(),
-            die_with_parent: true,
-            provider: loaded.provider,
-        };
-        let pair_argv = sandbox_argv(&layout, &inner);
-        run_pair_step(&pair_argv, &root)?;
-        let _ = fs::remove_file(layout.layout.gateway_pid());
-        inner.pop();
-        let background = LaunchPlan {
-            bwrap,
-            layout: crate::layout::Layout::new(root.clone()),
-            exe,
-            rust_log: Some(env::var("RUST_LOG").unwrap_or_else(|_| "warn".into())),
-            resolv_target,
-            die_with_parent: false,
-            provider: loaded.provider,
-        };
-        let argv = sandbox_argv(&background, &inner);
-        return start_background(lock, &root, &argv).map_err(|error| {
-            anyhow!(
-                "{error}; the pairing is saved; run a2amx gateway up (without --pair) to start the gateway"
-            )
-        });
-    }
-    if pair {
-        inner.push("--pair".into());
-    }
-    let background = !foreground;
-    let layout = LaunchPlan {
-        bwrap,
-        layout: crate::layout::Layout::new(root.clone()),
-        exe,
-        rust_log: if background {
-            Some(env::var("RUST_LOG").unwrap_or_else(|_| "warn".into()))
-        } else {
-            env::var("RUST_LOG").ok()
-        },
-        resolv_target,
-        die_with_parent: !background,
-        provider: loaded.provider,
-    };
-    let argv = sandbox_argv(&layout, &inner);
-    if foreground || pair {
-        exec_gateway(lock, &root, &argv)
-    } else {
-        start_background(lock, &root, &argv)
+    let lock = acquire_or_explain(&prepared.root)?;
+    match (pair, foreground) {
+        (true, false) => pair_then_background(lock, &prepared, &inner),
+        (pair, true) => {
+            if pair {
+                inner.push("--pair".into());
+            }
+            let argv = sandbox_argv(&prepared.attached_plan(), &inner);
+            exec_gateway(lock, &prepared.root, &argv)
+        }
+        (false, false) => {
+            let argv = sandbox_argv(&prepared.detached_plan(), &inner);
+            start_background(lock, &prepared.root, &argv)
+        }
     }
 }
 
