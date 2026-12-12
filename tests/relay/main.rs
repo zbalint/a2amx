@@ -139,6 +139,7 @@ async fn settled_rx(rx: tokio::sync::oneshot::Receiver<anyhow::Result<()>>) -> a
 mod bot_reply;
 mod config_loading;
 mod gateway_token_and_client;
+mod inbound_failures;
 mod outbound_and_reconnect;
 mod pairing;
 mod pairing_guards;

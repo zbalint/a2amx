@@ -1,6 +1,6 @@
 use std::sync::{
     Arc, Mutex,
-    atomic::{AtomicUsize, Ordering},
+    atomic::{AtomicU64, AtomicUsize, Ordering},
 };
 
 use a2amx::chat::{ChatProvider, ChatWatch};
@@ -33,6 +33,8 @@ pub(super) struct StubProvider {
     accept_user_id: bool,
     fail_send_on: Option<usize>,
     send_count: Arc<AtomicUsize>,
+    member_count: Arc<AtomicU64>,
+    member_count_checks: Arc<AtomicUsize>,
     calls: Arc<Mutex<Vec<Call>>>,
     rx: Arc<Mutex<Option<mpsc::Receiver<anyhow::Result<Event>>>>>,
 }
@@ -53,6 +55,8 @@ impl StubProvider {
                 accept_user_id,
                 fail_send_on: None,
                 send_count: Arc::new(AtomicUsize::new(0)),
+                member_count: Arc::new(AtomicU64::new(2)),
+                member_count_checks: Arc::new(AtomicUsize::new(0)),
                 calls: Arc::new(Mutex::new(Vec::new())),
                 rx: Arc::new(Mutex::new(Some(rx))),
             },
@@ -67,6 +71,14 @@ impl StubProvider {
 
     pub(super) fn calls(&self) -> Vec<Call> {
         self.calls.lock().unwrap().clone()
+    }
+
+    pub(super) fn set_member_count(&self, count: u64) {
+        self.member_count.store(count, Ordering::SeqCst);
+    }
+
+    pub(super) fn member_count_checks(&self) -> usize {
+        self.member_count_checks.load(Ordering::SeqCst)
     }
 }
 
@@ -91,7 +103,8 @@ impl ChatProvider for StubProvider {
     }
 
     async fn member_count(&self) -> anyhow::Result<u64> {
-        Ok(2)
+        self.member_count_checks.fetch_add(1, Ordering::SeqCst);
+        Ok(self.member_count.load(Ordering::SeqCst))
     }
 
     async fn ensure_category(&self, name: &str) -> anyhow::Result<String> {

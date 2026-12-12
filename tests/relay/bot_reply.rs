@@ -6,16 +6,16 @@ use tokio::sync::{mpsc, oneshot};
 use super::provider_seam::{Call, StubProvider};
 use super::*;
 
-struct BotReplyFixture {
-    _home: tempfile::TempDir,
+pub(super) struct BotReplyFixture {
+    pub(super) _home: tempfile::TempDir,
     _fixture: tempfile::TempDir,
-    daemon: a2amx::daemon::Daemon,
-    agent: a2amx::client::Client,
-    stub: StubProvider,
-    _tx: mpsc::Sender<anyhow::Result<Event>>,
-    channel: String,
-    stop_tx: oneshot::Sender<()>,
-    task: tokio::task::JoinHandle<anyhow::Result<()>>,
+    pub(super) daemon: a2amx::daemon::Daemon,
+    pub(super) agent: a2amx::client::Client,
+    pub(super) stub: StubProvider,
+    pub(super) tx: mpsc::Sender<anyhow::Result<Event>>,
+    pub(super) channel: String,
+    pub(super) stop_tx: oneshot::Sender<()>,
+    pub(super) task: tokio::task::JoinHandle<anyhow::Result<()>>,
 }
 
 impl BotReplyFixture {
@@ -29,7 +29,7 @@ impl BotReplyFixture {
         .await
     }
 
-    async fn start_with_config(
+    pub(super) async fn start_with_config(
         team: &str,
         agent_name: &str,
         fail_send_on: Option<usize>,
@@ -106,14 +106,14 @@ impl BotReplyFixture {
             daemon,
             agent,
             stub,
-            _tx: tx,
+            tx,
             channel,
             stop_tx,
             task,
         })
     }
 
-    async fn stop(self) {
+    pub(super) async fn stop(self) {
         let _ = self.stop_tx.send(());
         settled(self.task).await.unwrap();
         self.daemon.shutdown().await.unwrap();

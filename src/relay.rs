@@ -241,52 +241,58 @@ impl<P: ChatProvider> Relay<P> {
             return;
         }
         if event.bot.is_some() {
-            if self.broken {
-                if let Some(tagged) =
-                    self.gateway
-                        .bot_notice(&event, UNREACHABLE_LINE, Instant::now())
-                {
-                    self.post_tagged(&event.channel, &tagged).await;
-                }
-                return;
-            }
+            self.bot_event(event).await;
+        } else {
+            self.human_event(event).await;
+        }
+    }
+
+    async fn bot_event(&mut self, event: Event) {
+        if !self.broken {
             match self
                 .gateway
                 .inbound_bot(&mut self.daemon, event.clone())
                 .await
             {
-                Ok(Some(tagged)) => self.post_tagged(&event.channel, &tagged).await,
-                Ok(None) => {}
-                Err(error) => {
-                    self.mark_broken();
-                    if let Some(tagged) =
-                        self.gateway
-                            .bot_notice(&event, UNREACHABLE_LINE, Instant::now())
-                    {
+                Ok(reply) => {
+                    if let Some(tagged) = reply {
                         self.post_tagged(&event.channel, &tagged).await;
                     }
+                    return;
+                }
+                Err(error) => {
+                    self.mark_broken();
                     tracing::warn!(%error, "daemon bot inbound request failed");
                 }
             }
-            return;
         }
-        if self.broken {
-            if event.author == self.paired_author {
-                self.post_line(&event.channel, UNREACHABLE_LINE).await;
-            }
-            return;
+        // Daemon is already down or the inbound request just failed.
+        if let Some(tagged) = self
+            .gateway
+            .bot_notice(&event, UNREACHABLE_LINE, Instant::now())
+        {
+            self.post_tagged(&event.channel, &tagged).await;
         }
-        match self.gateway.inbound(&mut self.daemon, event.clone()).await {
-            Ok(Some(line)) => self.post_line(&event.channel, &line).await,
-            Ok(None) => {}
-            Err(error) => {
-                self.mark_broken();
-                // Defense-in-depth; Gateway::inbound applies the same author check first today.
-                if event.author == self.paired_author {
-                    self.post_line(&event.channel, UNREACHABLE_LINE).await;
+    }
+
+    async fn human_event(&mut self, event: Event) {
+        if !self.broken {
+            match self.gateway.inbound(&mut self.daemon, event.clone()).await {
+                Ok(reply) => {
+                    if let Some(line) = reply {
+                        self.post_line(&event.channel, &line).await;
+                    }
+                    return;
                 }
-                tracing::warn!(%error, "daemon inbound request failed");
+                Err(error) => {
+                    self.mark_broken();
+                    tracing::warn!(%error, "daemon inbound request failed");
+                }
             }
+        }
+        // Only guard on the broken path; `Gateway::inbound` filters strangers before any daemon call.
+        if event.author == self.paired_author {
+            self.post_line(&event.channel, UNREACHABLE_LINE).await;
         }
     }
 

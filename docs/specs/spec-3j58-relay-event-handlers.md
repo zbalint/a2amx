@@ -134,3 +134,24 @@ message-delivery path, open for the owner to approve, when a small test-side sea
    a stub call count that stops growing; the developer names the one used), send a bot event on the bound agent channel (a Slack
    stub event with `bot` set, as the existing bot pins do) and assert nothing is posted. Pin 1 passes on the unchanged code.
 3. Acceptance item 2's file list adds the two files above. Everything else in the spec stands.
+
+## Review record
+
+Models: architect Claude Sonnet 5.5; consultant Claude (model not reported by the harness); developer Gemini 4 Hydrogen (Medium) for planning and working, no advisor; tester gpt-5.6-luna for planning and working, advisor model not exposed by its harness. BLOCKED/amend cycles: 1 (Amendment 1, raised as a QUESTION). Change tag: `engineering` (one handler per kind, the unreachable reply written once per kind); CodeScene 789 to 787, both `src/relay.rs:239` findings gone, no added key.
+
+| Where found | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| draft review | consultant | the pins assumed a long `sync`/`idle` keeps the ticks away; a tokio interval's first tick fires at once, so a tick could mark the relay broken before the event | pins 2 and 3 settle 300 ms before the daemon is shut down; tester ran each Err-path mutant 5 times, 5/5 killed |
+| draft review | consultant | pin 3 (stranger) could not reach the Err path: `Gateway::inbound` returns `Ok(None)` before any daemon call | pin dropped, reason stated in section 5 |
+| draft review | consultant | the claims table missed `startup_failures.rs:39`, the only test that kills "broken not honored" in `human_event` | added to the claims and the mutation plan |
+| draft review | consultant | pin 1 and pins 2 and 3 named no fixture; the stub cannot pause, `SeamFixture` hardcodes its toml | fixtures named in section 5 (later amended, below) |
+| draft review | consultant | pin 4's limiter oracle would pass for the wrong reason with a repeated message id | distinct, higher id required |
+| draft review | consultant | the target shape's `Ok(None) => return` beside `Ok(Some) => post; return` hid which arm falls through | one `Ok` arm, a visibly falling-through `Err` arm; the "defense-in-depth" comment reworded |
+| implementation | developer | `FakeDiscord` cannot emit a bot event and `BotReplyFixture` is private to its module; the spec's fallback would have left the paused-bot path open | Amendment 1: visibility-only edits in `bot_reply.rs`, a settable stub member count in `provider_seam.rs`; pin 1 kept. A miss of the architect's draft: both facts were readable and not read |
+| architect review | architect | the first diff added a CodeScene Large Method (pin 3, 90 lines) in the new test file | event builders and wait helpers added; tests back to 735 |
+| architect review | architect | `_tx` renamed to `tx` after it became used by the pins | done |
+| tester pass | tester | survivor `bot_broken_guard`: calling `inbound_bot` while broken is not observable, the stub cannot fail `ensure_category` | no seam; row in `docs/verification-debt.md`; the human side is killed by `startup_failures.rs:39` |
+| tester pass | tester | survivors `bot_mark_broken` and `human_mark_broken` | unobservable (the next tick or event gives the same replies; only reconnect timing differs), as the spec's claims table predicted |
+| tester pass | tester | one unrelated first-run failure `attach_session::client_file_prefix_reaches_attached_session`, passing on rerun | recorded as a flake |
+
+Architect's own mutants (both killed, `src/relay.rs` restored by checksum): the `return` removed from the human `Ok` arm (killed by `sync_and_members::unlisted_agent_channel_is_unbound`) and from the bot `Ok` arm (killed by `provider_seam::over_limit_bot_burst_posts_one_tagged_refusal_line`). Checks on the final tree: `cargo test` 2080 passed, 0 failed, 3 ignored; clippy, fmt and `git diff --check` clean. Accepted ordering change: on a failed request the warn line is logged before the reply is posted. Tester notes of untested edges (control-channel bot event while broken, unbound bot channel while broken, a stranger not calling the daemon) are not in this spec.
