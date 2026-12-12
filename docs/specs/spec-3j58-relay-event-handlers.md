@@ -117,3 +117,20 @@ existing broken-state pins stay unchanged.
 
 `serve`, `sync_tick`, `idle_tick`, `reconnect_if_due`, `pump`, `Gateway` and its limiter, the note texts and `UNREACHABLE_LINE`, the
 existing relay tests and their findings, `src/relay_files.rs`.
+
+## Amendment 1 (developer QUESTION m_12808, verified by the architect)
+
+Read: `FakeDiscord` only emits Discord `MESSAGE_CREATE` payloads and `src/discord/watch.rs:622` sets `bot: None`, so it cannot produce a
+bot event; `BotReplyFixture`, `start_with_config` and its fields are private to `mod bot_reply` (`tests/relay/bot_reply.rs:9-60`), so a
+sibling module cannot use them. Section 5's fallback (drop pin 1 as a no-seam row) would leave the paused-bot-event path, a
+message-delivery path, open for the owner to approve, when a small test-side seam closes it. Decision:
+
+1. Scope adds `tests/relay/bot_reply.rs` (visibility only: `pub(super)` on `BotReplyFixture`, `start_with_config` and the fields or
+   accessors the new pins need; no behavior change) and `tests/relay/provider_seam.rs` (one change: `StubProvider::member_count`
+   reads a shared settable count, default 2 so every existing test is unchanged, with a `pub(super)` setter; the `Arc` is cloned
+   with the provider like `calls`). The section 5 ban on editing `provider_seam.rs` is lifted for exactly this.
+2. Pin 1 becomes: `BotReplyFixture::start_with_config` with a short `member_check`, set the stub count over the relay's limit
+   (`src/relay.rs:404-412`), wait until the relay has paused (the observable is that an inbound paired-human event gets no reply, or
+   a stub call count that stops growing; the developer names the one used), send a bot event on the bound agent channel (a Slack
+   stub event with `bot` set, as the existing bot pins do) and assert nothing is posted. Pin 1 passes on the unchanged code.
+3. Acceptance item 2's file list adds the two files above. Everything else in the spec stands.
