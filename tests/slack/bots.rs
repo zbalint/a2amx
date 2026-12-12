@@ -1,16 +1,39 @@
+use std::time::Duration;
+
 use a2amx::config::AllowedBot;
 use a2amx::gateway::Event;
-use a2amx::slack::Slack;
+use a2amx::slack::{Slack, SlackConfig};
 use serde_json::{Value, json};
+use tokio::time::timeout;
 
-use super::watch::{auth_ok, next_event, open_ok, watch_config};
 use crate::common::fake_discord::{HttpReply, http_fake, next_json, send_json, ws_fake};
 use crate::{field, form_fields, slack_for_http};
 
 fn slack_with_bots(api_base: &str, allowed_bots: Vec<AllowedBot>) -> Slack {
-    let mut config = watch_config(api_base);
+    let mut config = SlackConfig::new(
+        "xoxb-test-token".into(),
+        "xapp-test-token".into(),
+        "T12345678".into(),
+    );
+    config.api_base = api_base.to_owned();
+    config.reconnect_base = Duration::from_millis(10);
+    config.reconnect_max = Duration::from_millis(40);
+    config.stable_after = Duration::from_secs(30);
+    config.ping_every = Duration::from_secs(30);
+    config.request_timeout = Duration::from_secs(1);
     config.allowed_bots = allowed_bots;
     Slack::new(config)
+}
+
+fn auth_ok() -> HttpReply {
+    HttpReply::json(
+        200,
+        json!({"ok": true, "team_id": "T12345678", "user_id": "UBOT12345"}),
+    )
+}
+
+fn open_ok(ws_url: &str) -> HttpReply {
+    HttpReply::json(200, json!({"ok": true, "url": ws_url}))
 }
 
 fn message_envelope(
@@ -80,7 +103,10 @@ async fn mention_rule_drops_messages_tagging_only_others() {
         "<@UBOT12345|a2amx> x",
     ];
     for text in expected {
-        let event = next_event(&mut watch).await;
+        let event = timeout(Duration::from_secs(2), watch.recv())
+            .await
+            .unwrap()
+            .unwrap();
         assert_eq!(event.text, text);
         assert_eq!(event.bot, None);
     }
@@ -127,7 +153,10 @@ async fn unlisted_bot_is_dropped_and_empty_allowlist_drops_all_bots() {
         }],
     );
     let mut watch = slack.watch();
-    let event = next_event(&mut watch).await;
+    let event = timeout(Duration::from_secs(2), watch.recv())
+        .await
+        .unwrap()
+        .unwrap();
     assert_eq!(event.text, "sentinel");
     assert_eq!(event.bot, None);
 }
@@ -174,7 +203,10 @@ async fn allowlisted_bot_sets_bot_name_and_human_event_stays_human() {
     );
     let mut watch = slack.watch();
 
-    let bot_event = next_event(&mut watch).await;
+    let bot_event = timeout(Duration::from_secs(2), watch.recv())
+        .await
+        .unwrap()
+        .unwrap();
     assert_eq!(
         bot_event,
         Event {
@@ -186,7 +218,10 @@ async fn allowlisted_bot_sets_bot_name_and_human_event_stays_human() {
         }
     );
 
-    let human_event = next_event(&mut watch).await;
+    let human_event = timeout(Duration::from_secs(2), watch.recv())
+        .await
+        .unwrap()
+        .unwrap();
     assert_eq!(human_event.bot, None);
 }
 
@@ -231,7 +266,10 @@ async fn own_user_id_is_dropped_even_when_listed_in_allowed_bots() {
         }],
     );
     let mut watch = slack.watch();
-    let event = next_event(&mut watch).await;
+    let event = timeout(Duration::from_secs(2), watch.recv())
+        .await
+        .unwrap()
+        .unwrap();
     assert_eq!(event.text, "sentinel");
 }
 
@@ -323,7 +361,10 @@ async fn human_escaped_mention_is_delivered_with_unescaped_text() {
     let fake_http = http_fake(vec![auth_ok(), open_ok(&fake_ws.url)]);
     let slack = slack_with_bots(&fake_http.base, Vec::new());
     let mut watch = slack.watch();
-    let event = next_event(&mut watch).await;
+    let event = timeout(Duration::from_secs(2), watch.recv())
+        .await
+        .unwrap()
+        .unwrap();
     assert_eq!(event.text, "<@UASSIST99> hello");
     assert_eq!(event.bot, None);
 }
@@ -369,7 +410,10 @@ async fn bot_raw_mention_of_other_user_is_dropped() {
         }],
     );
     let mut watch = slack.watch();
-    let event = next_event(&mut watch).await;
+    let event = timeout(Duration::from_secs(2), watch.recv())
+        .await
+        .unwrap()
+        .unwrap();
     assert_eq!(event.text, "for everyone");
     assert_eq!(event.bot.as_deref(), Some("assistant"));
 }
