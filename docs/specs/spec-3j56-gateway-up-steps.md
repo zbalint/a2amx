@@ -117,3 +117,14 @@ Baseline at lock (base `f283809`): `cargo test --test gateway_up --test gateway_
 
 `sandbox_argv`, `run_pair_step`, `start_background`, `exec_gateway`, `acquire_or_explain`, `check_link_files`, `resolve_resolv_target`,
 `gateway_proc`, `relay_files`, `confine`, every behavior and error text (the rewrite sentence moves byte for byte).
+
+## Amendment 1 (architect, 2026-12-12, after the tester's BLOCKED m_12755)
+
+Section 2 says "There is no `rust_log` parameter and no separate default helper" and also "Both build through one private constructor or
+struct-update syntax". The two sentences conflict if read about the same function: a private constructor that serves two plan kinds has
+to take the fields that differ. The first sentence means the two named methods, `attached_plan` and `detached_plan`, take no argument, and
+the `"warn"` default stays inline in `detached_plan` (no helper). The private constructor `Prepared::launch_plan(&self, rust_log:
+Option<String>, die_with_parent: bool)` is the permitted "one private constructor": its two callers are exactly those two methods, and no
+other code calls it. The developer's diff conforms. Nothing else in the spec changes; section 6's mutation list applies to the diff as it
+stands (mutants on `launch_plan`'s `die_with_parent` argument at each of the two call sites replace "flipped inside each method"). Cause of the
+contradiction: the architect's draft wording, not the developer's diff; recorded in the review record.
