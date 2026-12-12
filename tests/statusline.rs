@@ -2,6 +2,7 @@
 
 mod common;
 
+use std::fs::File;
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::path::Path;
@@ -413,10 +414,11 @@ fn claude_statusline_chain_contract_is_byte_exact() {
     );
 }
 
-#[test]
-fn composed_statusline_reports_before_user_output_after_handshake() {
-    let cwd = TempDir::new().unwrap();
-    let config_dir = TempDir::new().unwrap();
+fn spawn_quota_report_server() -> (
+    SocketAddr,
+    std::sync::mpsc::Receiver<Instant>,
+    std::thread::JoinHandle<()>,
+) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let address = listener.local_addr().unwrap();
     let (report_tx, report_rx) = std::sync::mpsc::channel();
@@ -430,6 +432,33 @@ fn composed_statusline_reports_before_user_output_after_handshake() {
         report_tx.send(Instant::now()).unwrap();
         send_frame(&mut stream, &serde_json::to_vec(&Response::Ok).unwrap());
     });
+    (address, report_rx, server)
+}
+
+fn read_first_stdout_byte(
+    mut child: std::process::Child,
+    input: &[u8],
+) -> (std::process::ExitStatus, Instant, Vec<u8>) {
+    child.stdin.take().unwrap().write_all(input).unwrap();
+    let mut stdout = child.stdout.take().unwrap();
+    let stdout_thread = std::thread::spawn(move || {
+        let mut first = [0; 1];
+        stdout.read_exact(&mut first).unwrap();
+        let first_byte = Instant::now();
+        let mut output = first.to_vec();
+        stdout.read_to_end(&mut output).unwrap();
+        (first_byte, output)
+    });
+    let status = child.wait().unwrap();
+    let (first_output, output) = stdout_thread.join().unwrap();
+    (status, first_output, output)
+}
+
+#[test]
+fn composed_statusline_reports_before_user_output_after_handshake() {
+    let cwd = TempDir::new().unwrap();
+    let config_dir = TempDir::new().unwrap();
+    let (address, report_rx, server) = spawn_quota_report_server();
     let settings =
         json!({"statusLine":{"type":"command","command":"sleep 1; echo done"}}).to_string();
     let argv = wire_claude_argv(ClaudeArgvOptions {
@@ -445,7 +474,7 @@ fn composed_statusline_reports_before_user_output_after_handshake() {
     let settings_index = argv.iter().position(|arg| arg == "--settings").unwrap();
     let settings: Value = serde_json::from_str(&argv[settings_index + 1]).unwrap();
     let command = settings["statusLine"]["command"].as_str().unwrap();
-    let mut child = Command::new("sh")
+    let child = Command::new("sh")
         .args(["-c", command])
         .env("A2AMX_ADDR", address.to_string())
         .env("A2AMX_TOKEN", "c".repeat(64))
@@ -454,23 +483,7 @@ fn composed_statusline_reports_before_user_output_after_handshake() {
         .stderr(Stdio::null())
         .spawn()
         .unwrap();
-    child
-        .stdin
-        .take()
-        .unwrap()
-        .write_all(&payload(now_unix() + 3600))
-        .unwrap();
-    let mut stdout = child.stdout.take().unwrap();
-    let stdout_thread = std::thread::spawn(move || {
-        let mut first = [0; 1];
-        stdout.read_exact(&mut first).unwrap();
-        let first_byte = Instant::now();
-        let mut output = first.to_vec();
-        stdout.read_to_end(&mut output).unwrap();
-        (first_byte, output)
-    });
-    let status = child.wait().unwrap();
-    let (first_output, output) = stdout_thread.join().unwrap();
+    let (status, first_output, output) = read_first_stdout_byte(child, &payload(now_unix() + 3600));
     let report_arrival = report_rx.recv_timeout(Duration::from_secs(2)).unwrap();
     server.join().unwrap();
     assert!(status.success());
@@ -524,4 +537,126 @@ fn composed_statusline_reports_before_slow_user_command_even_when_daemon_hangs()
     assert_eq!(output.stdout, b"done\n");
     assert!(started.elapsed() < Duration::from_secs(2));
     thread.join().unwrap();
+}
+
+fn run_statusline_file(args: &[&str], env: &[(&str, &str)], path: &Path) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_a2amx"))
+        .arg("statusline")
+        .args(args)
+        .env_clear()
+        .envs(env.iter().copied())
+        .stdin(File::open(path).unwrap())
+        .output()
+        .unwrap()
+}
+
+fn assert_statusline_modes(
+    env: &[(&str, &str)],
+    input: Option<&[u8]>,
+    expected_stdout: &[u8],
+    expected_stderr: &[u8],
+) {
+    let dir = TempDir::new().unwrap();
+    let file_path = dir.path().join("input.json");
+    let path = match input {
+        Some(bytes) => {
+            std::fs::write(&file_path, bytes).unwrap();
+            file_path.as_path()
+        }
+        None => dir.path(),
+    };
+
+    let visible = run_statusline_file(&[], env, path);
+    assert!(visible.status.success());
+    assert_eq!(visible.stdout, expected_stdout);
+    assert_eq!(visible.stderr, expected_stderr);
+
+    let report = run_statusline_file(&["--report"], env, path);
+    assert!(report.status.success());
+    assert!(report.stdout.is_empty());
+    assert_eq!(report.stderr, expected_stderr);
+}
+
+#[test]
+fn statusline_too_large_input_notes_and_prints_an_empty_line() {
+    let input = sized_payload(256 * 1024 + 1, now_unix() + 3600);
+    assert_statusline_modes(
+        &[],
+        Some(&input),
+        b"\n",
+        b"a2amx statusline: status-line input is too large\n",
+    );
+}
+
+#[test]
+fn statusline_invalid_payload_notes_and_prints_an_empty_line() {
+    assert_statusline_modes(
+        &[],
+        Some(b"not json"),
+        b"\n",
+        b"a2amx statusline: invalid status-line payload\n",
+    );
+}
+
+#[test]
+fn statusline_unreadable_input_notes_and_prints_an_empty_line() {
+    assert_statusline_modes(
+        &[],
+        None,
+        b"\n",
+        b"a2amx statusline: cannot read status-line input\n",
+    );
+}
+
+#[test]
+fn statusline_without_limits_is_silent() {
+    assert_statusline_modes(&[], Some(b"{}"), b"\n", b"");
+}
+
+#[test]
+fn statusline_without_credentials_still_prints_the_line() {
+    let input = payload(now_unix() + 3600);
+    assert_statusline_modes(
+        &[],
+        Some(&input),
+        b"5h 77% left 7d 59% left\n",
+        b"a2amx statusline: daemon credentials are unavailable\n",
+    );
+}
+
+#[test]
+fn statusline_unreachable_daemon_still_prints_the_line() {
+    let input = payload(now_unix() + 3600);
+    let token = "a".repeat(64);
+    let env = [
+        ("A2AMX_ADDR", "127.0.0.1:9"),
+        ("A2AMX_TOKEN", token.as_str()),
+    ];
+    assert_statusline_modes(
+        &env,
+        Some(&input),
+        b"5h 77% left 7d 59% left\n",
+        b"a2amx statusline: daemon quota report failed\n",
+    );
+}
+
+#[test]
+fn statusline_reports_quota_before_writing_the_line() {
+    let (address, report_rx, server) = spawn_quota_report_server();
+    let child = Command::new(env!("CARGO_BIN_EXE_a2amx"))
+        .arg("statusline")
+        .env_clear()
+        .env("A2AMX_ADDR", address.to_string())
+        .env("A2AMX_TOKEN", "a".repeat(64))
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let (status, first_output, output) = read_first_stdout_byte(child, &payload(now_unix() + 3600));
+    let report_arrival = report_rx.recv_timeout(Duration::from_secs(2)).unwrap();
+    server.join().unwrap();
+    assert!(status.success());
+    assert_eq!(output, b"5h 77% left 7d 59% left\n");
+    assert!(report_arrival < first_output);
 }

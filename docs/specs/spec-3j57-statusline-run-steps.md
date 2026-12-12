@@ -113,3 +113,21 @@ The existing tests stay unchanged. The Agy harness path is covered by the existi
 Note texts and exit codes, `write_output` ignoring its write error (a swallowed failure, recorded in the review as observed, not
 changed here), `report_quota`'s two configuration branches, `format_line`, the caps, the timeout, `mcp::configuration`, `Client`, the
 wire types, `src/commands.rs`, the test file's existing runner helpers and their findings.
+
+## Review record
+
+Models: architect Claude Sonnet 5.5; consultant Claude (model not recorded); developer Antigravity CLI Gemini 4 Hydrogen (Medium, one model for planning, working and advisor); tester openai-codex/gpt-5.6-luna (omp; advisor not exposed). BLOCKED/amend cycles: 0.
+
+| Where found | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| draft review | consultant (m_12774) | the pin runner could not be built from the existing runners (they always set `A2AMX_ADDR`/`A2AMX_TOKEN` and pipe stdin; pin 3 needs a directory on stdin, pin 5 no address) without a fifth copy of the spawn/write/wait block | a three-parameter runner over `File::open(path)` and `env_clear` stated in section 5 |
+| draft review | consultant | pin 6 said "64-character token"; `mcp::configuration` needs 64 hex digits, a non-hex token gives the credentials note instead | "64 hex characters" |
+| draft review | consultant | claim row 9 said four duplicated runner helpers; the base scan lists six Code Duplication spots | claim corrected |
+| draft review | consultant | acceptance told the developer to stage for the `--index` scan, against the rule that developer and tester leave changes unstaged | stage, scan, `git restore --staged .`; the architect repeats the scan |
+| draft review | consultant | `read_stdin` plus `read_payload` was a two-line helper split with one caller | one function `read_payload`, `read_stdin` and `ReadError` removed |
+| draft review | consultant | section 1 said every exit calls `note`; the no-limits exit does not; mutant plan did not state isolation and listed an unreachable join-error mutant | wording fixed, mutants marked isolated, join-error mutant not planned |
+| tester pass | tester (m_12789) | gap: moving `report_quota` after the final write survived all 15 tests (the report-before-line order was pinned only for the composed command) | pin 7 `statusline_reports_quota_before_writing_the_line`, the fake daemon extracted into `spawn_quota_report_server` and shared with the composed test; it fails with the mutant |
+
+Observed, not changed: `format_line` has no dedicated one-window assertion (tester); `write_output` ignores its write error (out of scope in section 7).
+
+Tester pass: 12 of 13 mutants killed on the first run, the survivor above closed after. One pre-existing timing flake (`composed_statusline_reports_before_slow_user_command_even_when_daemon_hangs`, 2.13 s against a 2 s bound) failed once in 5 baseline runs and once for the developer while a CodeScene scan ran concurrently; it is recorded as pre-existing. Tester setup deviation: its first harness attempt contaminated only its scratch copy and was discarded before any credited mutant. Architect: `A2AMX_REQUIRE_BWRAP=1 cargo test` 2,077 passed, 0 failed, 3 ignored (75 suites); `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings` and `git diff --check` clean; own mutants (invalid payload note swapped for the read-failed note, error note dropped, report call removed) killed, `src/statusline.rs` restored by checksum; whole-tree CodeScene 791 to 789, both `src/statusline.rs:18` findings gone, no added key. Tag: `engineering` (a senior would give `run` one output site without the finding). Changelog: none, internal refactor.

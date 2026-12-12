@@ -13,64 +13,46 @@ use crate::wire::{QuotaWindow, Request, Response};
 
 const MAX_STDIN_BYTES: usize = 256 * 1024;
 const REPORT_TIMEOUT: Duration = Duration::from_millis(500);
+const STDIN_TOO_LARGE: &str = "status-line input is too large";
+const STDIN_READ_FAILED: &str = "cannot read status-line input";
+const PAYLOAD_INVALID: &str = "invalid status-line payload";
 
 /// Read a harness status-line payload, report valid quota, and render its short line.
 pub async fn run(report: bool, harness: StatuslineHarness) -> anyhow::Result<()> {
-    let input = match tokio::task::spawn_blocking(read_stdin).await? {
-        Ok(input) => input,
-        Err(ReadError::TooLarge) => {
-            note("status-line input is too large");
-            if !report {
-                write_output(String::new()).await;
-            }
-            return Ok(());
-        }
-        Err(ReadError::Failed) => {
-            note("cannot read status-line input");
-            if !report {
-                write_output(String::new()).await;
-            }
-            return Ok(());
+    let limits = match tokio::task::spawn_blocking(read_payload).await? {
+        Ok(payload) => match harness {
+            StatuslineHarness::Claude => quota::from_claude_rate_limits(&payload, now_unix()),
+            StatuslineHarness::Agy => quota::from_agy_status(&payload, now_unix()),
+        },
+        Err(text) => {
+            note(text);
+            None
         }
     };
-    let payload: Value = match serde_json::from_slice(&input) {
-        Ok(payload) => payload,
-        Err(_) => {
-            note("invalid status-line payload");
-            if !report {
-                write_output(String::new()).await;
-            }
-            return Ok(());
+    let line = match limits {
+        Some(limits) => {
+            let line = format_line(&limits);
+            report_quota(limits).await;
+            line
         }
+        None => String::new(),
     };
-    let limits = match harness {
-        StatuslineHarness::Claude => quota::from_claude_rate_limits(&payload, now_unix()),
-        StatuslineHarness::Agy => quota::from_agy_status(&payload, now_unix()),
-    };
-    let Some(limits) = limits else {
-        if !report {
-            write_output(String::new()).await;
-        }
-        return Ok(());
-    };
-    let line = format_line(&limits);
-    report_quota(limits).await;
     if !report {
         write_output(line).await;
     }
     Ok(())
 }
 
-fn read_stdin() -> Result<Vec<u8>, ReadError> {
+fn read_payload() -> Result<Value, &'static str> {
     let mut input = Vec::with_capacity(MAX_STDIN_BYTES + 1);
     let read = io::stdin()
         .take((MAX_STDIN_BYTES + 1) as u64)
         .read_to_end(&mut input)
-        .map_err(|_| ReadError::Failed)?;
+        .map_err(|_| STDIN_READ_FAILED)?;
     if read > MAX_STDIN_BYTES {
-        return Err(ReadError::TooLarge);
+        return Err(STDIN_TOO_LARGE);
     }
-    Ok(input)
+    serde_json::from_slice(&input).map_err(|_| PAYLOAD_INVALID)
 }
 
 fn now_unix() -> u64 {
@@ -136,9 +118,4 @@ async fn write_output(line: String) {
 
 fn note(message: &str) {
     eprintln!("a2amx statusline: {message}");
-}
-
-enum ReadError {
-    Failed,
-    TooLarge,
 }
