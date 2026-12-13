@@ -2,7 +2,8 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use a2amx::chat::ChatWatch;
-use a2amx::slack::{Slack, SlackConfig, valid_socket_url};
+use a2amx::gateway::Event;
+use a2amx::slack::{Slack, SlackConfig, Watch, valid_socket_url};
 use futures_util::SinkExt;
 use serde_json::{Value, json};
 use tokio::time::timeout;
@@ -12,10 +13,10 @@ use tokio_tungstenite::tungstenite::protocol::frame::Frame;
 use tokio_tungstenite::tungstenite::protocol::frame::coding::{CloseCode, Data as OpData, OpCode};
 
 use crate::common::fake_discord::{
-    HttpReply, http_fake, next_json, next_raw_frame, send_json, ws_fake,
+    HttpReply, WsFake, http_fake, next_json, next_raw_frame, send_json, ws_fake,
 };
 
-pub(super) fn slack_for_watch(api_base: &str) -> Slack {
+pub(super) fn watch_config(api_base: &str) -> SlackConfig {
     let mut config = SlackConfig::new(
         "xoxb-test-token".into(),
         "xapp-test-token".into(),
@@ -27,7 +28,18 @@ pub(super) fn slack_for_watch(api_base: &str) -> Slack {
     config.stable_after = Duration::from_secs(30);
     config.ping_every = Duration::from_secs(30);
     config.request_timeout = Duration::from_secs(1);
-    Slack::new(config)
+    config
+}
+
+pub(super) fn slack_for_watch(api_base: &str) -> Slack {
+    Slack::new(watch_config(api_base))
+}
+
+pub(super) async fn next_event(watch: &mut Watch) -> Event {
+    timeout(Duration::from_secs(2), watch.recv())
+        .await
+        .unwrap()
+        .unwrap()
 }
 
 pub(super) fn auth_ok() -> HttpReply {
@@ -60,37 +72,63 @@ fn message_envelope(envelope_id: &str, user: &str, channel: &str, text: &str, ts
     })
 }
 
-async fn wait_for_acks(acks: &Arc<Mutex<Vec<Value>>>, count: usize) {
-    timeout(Duration::from_secs(2), async {
-        while acks.lock().unwrap().len() < count {
-            tokio::time::sleep(Duration::from_millis(5)).await;
-        }
-    })
-    .await
-    .unwrap();
+struct AckingServer {
+    ws: WsFake,
+    acks: Arc<Mutex<Vec<Value>>>,
 }
 
-#[tokio::test]
-async fn watch_forwards_a_channel_message_and_acknowledges_it() {
+impl AckingServer {
+    fn ws_url(&self) -> &str {
+        &self.ws.url
+    }
+
+    async fn wait_for_acks(&self, count: usize) {
+        timeout(Duration::from_secs(2), async {
+            while self.acks.lock().unwrap().len() < count {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .unwrap();
+    }
+
+    fn acks(&self) -> Vec<Value> {
+        self.acks.lock().unwrap().clone()
+    }
+}
+
+async fn acking_server(envelopes: Vec<Value>) -> AckingServer {
     let acks = Arc::new(Mutex::new(Vec::new()));
     let ack_slot = Arc::clone(&acks);
     let ws = ws_fake(1, move |_, mut socket| {
         let ack_slot = Arc::clone(&ack_slot);
+        let envelopes = envelopes.clone();
         async move {
             send_json(&mut socket, json!({"type": "hello"})).await;
-            send_json(
-                &mut socket,
-                message_envelope("E1", "U12345678", "C12345678", "hello", "1503435956.000247"),
-            )
-            .await;
-            if let Some(ack) = next_json(&mut socket).await {
-                ack_slot.lock().unwrap().push(ack);
+            for envelope in envelopes {
+                send_json(&mut socket, envelope).await;
+                if let Some(ack) = next_json(&mut socket).await {
+                    ack_slot.lock().unwrap().push(ack);
+                }
             }
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
     })
     .await;
-    let http = http_fake(vec![auth_ok(), open_ok(&ws.url)]);
+    AckingServer { ws, acks }
+}
+
+#[tokio::test]
+async fn watch_forwards_a_channel_message_and_acknowledges_it() {
+    let server = acking_server(vec![message_envelope(
+        "E1",
+        "U12345678",
+        "C12345678",
+        "hello",
+        "1503435956.000247",
+    )])
+    .await;
+    let http = http_fake(vec![auth_ok(), open_ok(server.ws_url())]);
     let slack = slack_for_watch(&http.base);
     let mut watch = slack.watch();
     let event = timeout(Duration::from_secs(2), ChatWatch::recv(&mut watch))
@@ -100,280 +138,163 @@ async fn watch_forwards_a_channel_message_and_acknowledges_it() {
     assert_eq!(event.channel, "C12345678");
     assert_eq!(event.author, "U12345678");
     assert_eq!(event.text, "hello");
-    wait_for_acks(&acks, 1).await;
-    assert_eq!(
-        acks.lock().unwrap().as_slice(),
-        &[json!({"envelope_id": "E1"})]
-    );
+    server.wait_for_acks(1).await;
+    assert_eq!(server.acks().as_slice(), &[json!({"envelope_id": "E1"})]);
 }
 
 #[tokio::test]
 async fn watch_converts_ts_to_microseconds() {
-    let ws = ws_fake(1, |_, mut socket| async move {
-        send_json(&mut socket, json!({"type": "hello"})).await;
-        send_json(
-            &mut socket,
-            message_envelope("E1", "U12345678", "C12345678", "hi", "1503435956.000247"),
-        )
-        .await;
-        let _ = next_json(&mut socket).await;
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    })
+    let server = acking_server(vec![message_envelope(
+        "E1",
+        "U12345678",
+        "C12345678",
+        "hi",
+        "1503435956.000247",
+    )])
     .await;
-    let http = http_fake(vec![auth_ok(), open_ok(&ws.url)]);
+    let http = http_fake(vec![auth_ok(), open_ok(server.ws_url())]);
     let slack = slack_for_watch(&http.base);
     let mut watch = slack.watch();
-    let event = timeout(Duration::from_secs(2), watch.recv())
-        .await
-        .unwrap()
-        .unwrap();
+    let event = next_event(&mut watch).await;
     assert_eq!(event.message_id, 1503435956000247);
 }
 
 #[tokio::test]
 async fn ts_parse_rejects_bad_shapes() {
-    let acks = Arc::new(Mutex::new(Vec::new()));
-    let ack_slot = Arc::clone(&acks);
-    let ws = ws_fake(1, move |_, mut socket| {
-        let ack_slot = Arc::clone(&ack_slot);
-        async move {
-            send_json(&mut socket, json!({"type": "hello"})).await;
-            let bad = [
-                "1503435956",
-                "1503435956.00024",
-                "1503435956.0002470",
-                "+1.000000",
-                " 1.000000",
-                "12345678901234.000000",
-                "18446744073709.551615",
-            ];
-            for (idx, ts) in bad.iter().enumerate() {
-                let id = format!("BAD{idx}");
-                send_json(
-                    &mut socket,
-                    message_envelope(&id, "U12345678", "C12345678", "bad", ts),
-                )
-                .await;
-                if let Some(ack) = next_json(&mut socket).await {
-                    ack_slot.lock().unwrap().push(ack);
-                }
-            }
-            send_json(
-                &mut socket,
-                message_envelope(
-                    "GOOD",
-                    "U12345678",
-                    "C12345678",
-                    "good",
-                    "1503435956.000247",
-                ),
-            )
-            .await;
-            if let Some(ack) = next_json(&mut socket).await {
-                ack_slot.lock().unwrap().push(ack);
-            }
-            tokio::time::sleep(Duration::from_millis(50)).await;
-        }
-    })
-    .await;
-    let http = http_fake(vec![auth_ok(), open_ok(&ws.url)]);
+    let bad = [
+        "1503435956",
+        "1503435956.00024",
+        "1503435956.0002470",
+        "+1.000000",
+        " 1.000000",
+        "12345678901234.000000",
+        "18446744073709.551615",
+    ];
+    let mut envelopes: Vec<Value> = bad
+        .iter()
+        .enumerate()
+        .map(|(idx, ts)| {
+            let id = format!("BAD{idx}");
+            message_envelope(&id, "U12345678", "C12345678", "bad", ts)
+        })
+        .collect();
+    envelopes.push(message_envelope(
+        "GOOD",
+        "U12345678",
+        "C12345678",
+        "good",
+        "1503435956.000247",
+    ));
+    let server = acking_server(envelopes).await;
+    let http = http_fake(vec![auth_ok(), open_ok(server.ws_url())]);
     let slack = slack_for_watch(&http.base);
     let mut watch = slack.watch();
-    let event = timeout(Duration::from_secs(2), watch.recv())
-        .await
-        .unwrap()
-        .unwrap();
+    let event = next_event(&mut watch).await;
     assert_eq!(event.text, "good");
-    wait_for_acks(&acks, 8).await;
-    assert_eq!(acks.lock().unwrap().len(), 8);
+    server.wait_for_acks(8).await;
+    assert_eq!(server.acks().len(), 8);
 }
 
 #[tokio::test]
 async fn watch_ignores_subtypes_bots_threads_and_own_messages() {
-    let acks = Arc::new(Mutex::new(Vec::new()));
-    let ack_slot = Arc::clone(&acks);
-    let ws = ws_fake(1, move |_, mut socket| {
-        let ack_slot = Arc::clone(&ack_slot);
-        async move {
-            send_json(&mut socket, json!({"type": "hello"})).await;
-            let ignored = [
-                json!({
-                    "envelope_id": "E1",
-                    "type": "events_api",
-                    "payload": {"event": {"type": "message", "subtype": "message_changed", "channel": "C12345678", "user": "U12345678", "text": "a", "ts": "1503435956.000001"}}
-                }),
-                json!({
-                    "envelope_id": "E2",
-                    "type": "events_api",
-                    "payload": {"event": {"type": "message", "subtype": "bot_message", "channel": "C12345678", "user": "U12345678", "text": "b", "ts": "1503435956.000002"}}
-                }),
-                json!({
-                    "envelope_id": "E3",
-                    "type": "events_api",
-                    "payload": {"event": {"type": "message", "bot_id": "B12345678", "channel": "C12345678", "user": "U12345678", "text": "c", "ts": "1503435956.000003"}}
-                }),
-                json!({
-                    "envelope_id": "E4",
-                    "type": "events_api",
-                    "payload": {"event": {"type": "message", "channel": "C12345678", "user": "U12345678", "text": "d", "ts": "1503435956.000004", "thread_ts": "1503435956.000001"}}
-                }),
-                json!({
-                    "envelope_id": "E5",
-                    "type": "events_api",
-                    "payload": {"event": {"type": "message", "channel": "C12345678", "user": "UBOT12345", "text": "e", "ts": "1503435956.000005"}}
-                }),
-                json!({
-                    "envelope_id": "E6",
-                    "type": "events_api",
-                    "payload": {"event": {"type": "message", "channel": "C12345678", "user": "U12345678", "text": "f", "ts": "1503435956.000006", "channel_type": "im"}}
-                }),
-            ];
-            for env in ignored {
-                send_json(&mut socket, env).await;
-                if let Some(ack) = next_json(&mut socket).await {
-                    ack_slot.lock().unwrap().push(ack);
-                }
-            }
-            send_json(
-                &mut socket,
-                message_envelope("E7", "U12345678", "C12345678", "valid", "1503435956.000007"),
-            )
-            .await;
-            if let Some(ack) = next_json(&mut socket).await {
-                ack_slot.lock().unwrap().push(ack);
-            }
-            tokio::time::sleep(Duration::from_millis(50)).await;
-        }
-    })
+    let server = acking_server(vec![
+        json!({
+            "envelope_id": "E1",
+            "type": "events_api",
+            "payload": {"event": {"type": "message", "subtype": "message_changed", "channel": "C12345678", "user": "U12345678", "text": "a", "ts": "1503435956.000001"}}
+        }),
+        json!({
+            "envelope_id": "E2",
+            "type": "events_api",
+            "payload": {"event": {"type": "message", "subtype": "bot_message", "channel": "C12345678", "user": "U12345678", "text": "b", "ts": "1503435956.000002"}}
+        }),
+        json!({
+            "envelope_id": "E3",
+            "type": "events_api",
+            "payload": {"event": {"type": "message", "bot_id": "B12345678", "channel": "C12345678", "user": "U12345678", "text": "c", "ts": "1503435956.000003"}}
+        }),
+        json!({
+            "envelope_id": "E4",
+            "type": "events_api",
+            "payload": {"event": {"type": "message", "channel": "C12345678", "user": "U12345678", "text": "d", "ts": "1503435956.000004", "thread_ts": "1503435956.000001"}}
+        }),
+        json!({
+            "envelope_id": "E5",
+            "type": "events_api",
+            "payload": {"event": {"type": "message", "channel": "C12345678", "user": "UBOT12345", "text": "e", "ts": "1503435956.000005"}}
+        }),
+        json!({
+            "envelope_id": "E6",
+            "type": "events_api",
+            "payload": {"event": {"type": "message", "channel": "C12345678", "user": "U12345678", "text": "f", "ts": "1503435956.000006", "channel_type": "im"}}
+        }),
+        message_envelope("E7", "U12345678", "C12345678", "valid", "1503435956.000007"),
+    ])
     .await;
-    let http = http_fake(vec![auth_ok(), open_ok(&ws.url)]);
+    let http = http_fake(vec![auth_ok(), open_ok(server.ws_url())]);
     let slack = slack_for_watch(&http.base);
     let mut watch = slack.watch();
-    let event = timeout(Duration::from_secs(2), watch.recv())
-        .await
-        .unwrap()
-        .unwrap();
+    let event = next_event(&mut watch).await;
     assert_eq!(event.text, "valid");
-    wait_for_acks(&acks, 7).await;
-    assert_eq!(acks.lock().unwrap().len(), 7);
+    server.wait_for_acks(7).await;
+    assert_eq!(server.acks().len(), 7);
 }
 
 #[tokio::test]
 async fn watch_rejects_bad_ids_and_empty_text() {
-    let acks = Arc::new(Mutex::new(Vec::new()));
-    let ack_slot = Arc::clone(&acks);
-    let ws = ws_fake(1, move |_, mut socket| {
-        let ack_slot = Arc::clone(&ack_slot);
-        async move {
-            send_json(&mut socket, json!({"type": "hello"})).await;
-            let bad = [
-                message_envelope("E1", "U12345678", "D12345678", "hi", "1503435956.000001"),
-                message_envelope("E2", "x", "C12345678", "hi", "1503435956.000002"),
-                json!({
-                    "envelope_id": "E3",
-                    "type": "events_api",
-                    "payload": {"event": {"type": "message", "channel": "C12345678", "user": "U12345678", "ts": "1503435956.000003"}}
-                }),
-                message_envelope("E4", "U12345678", "C12345678", "", "1503435956.000004"),
-            ];
-            for env in bad {
-                send_json(&mut socket, env).await;
-                if let Some(ack) = next_json(&mut socket).await {
-                    ack_slot.lock().unwrap().push(ack);
-                }
-            }
-            send_json(
-                &mut socket,
-                message_envelope("E5", "U12345678", "C12345678", "ok", "1503435956.000005"),
-            )
-            .await;
-            if let Some(ack) = next_json(&mut socket).await {
-                ack_slot.lock().unwrap().push(ack);
-            }
-            tokio::time::sleep(Duration::from_millis(50)).await;
-        }
-    })
+    let server = acking_server(vec![
+        message_envelope("E1", "U12345678", "D12345678", "hi", "1503435956.000001"),
+        message_envelope("E2", "x", "C12345678", "hi", "1503435956.000002"),
+        json!({
+            "envelope_id": "E3",
+            "type": "events_api",
+            "payload": {"event": {"type": "message", "channel": "C12345678", "user": "U12345678", "ts": "1503435956.000003"}}
+        }),
+        message_envelope("E4", "U12345678", "C12345678", "", "1503435956.000004"),
+        message_envelope("E5", "U12345678", "C12345678", "ok", "1503435956.000005"),
+    ])
     .await;
-    let http = http_fake(vec![auth_ok(), open_ok(&ws.url)]);
+    let http = http_fake(vec![auth_ok(), open_ok(server.ws_url())]);
     let slack = slack_for_watch(&http.base);
     let mut watch = slack.watch();
-    let event = timeout(Duration::from_secs(2), watch.recv())
-        .await
-        .unwrap()
-        .unwrap();
+    let event = next_event(&mut watch).await;
     assert_eq!(event.text, "ok");
-    wait_for_acks(&acks, 5).await;
-    assert_eq!(acks.lock().unwrap().len(), 5);
+    server.wait_for_acks(5).await;
+    assert_eq!(server.acks().len(), 5);
 }
 
 #[tokio::test]
 async fn watch_unescapes_the_three_entities_once() {
-    let ws = ws_fake(1, |_, mut socket| async move {
-        send_json(&mut socket, json!({"type": "hello"})).await;
-        send_json(
-            &mut socket,
-            message_envelope(
-                "E1",
-                "U12345678",
-                "C12345678",
-                "a &amp;lt; &lt;b&gt; &amp;",
-                "1503435956.000247",
-            ),
-        )
-        .await;
-        let _ = next_json(&mut socket).await;
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    })
+    let server = acking_server(vec![message_envelope(
+        "E1",
+        "U12345678",
+        "C12345678",
+        "a &amp;lt; &lt;b&gt; &amp;",
+        "1503435956.000247",
+    )])
     .await;
-    let http = http_fake(vec![auth_ok(), open_ok(&ws.url)]);
+    let http = http_fake(vec![auth_ok(), open_ok(server.ws_url())]);
     let slack = slack_for_watch(&http.base);
     let mut watch = slack.watch();
-    let event = timeout(Duration::from_secs(2), watch.recv())
-        .await
-        .unwrap()
-        .unwrap();
+    let event = next_event(&mut watch).await;
     assert_eq!(event.text, "a &lt; <b> &");
 }
 
 #[tokio::test]
 async fn watch_acknowledges_envelopes_of_other_types_and_ignores_them() {
-    let acks = Arc::new(Mutex::new(Vec::new()));
-    let ack_slot = Arc::clone(&acks);
-    let ws = ws_fake(1, move |_, mut socket| {
-        let ack_slot = Arc::clone(&ack_slot);
-        async move {
-            send_json(&mut socket, json!({"type": "hello"})).await;
-            send_json(
-                &mut socket,
-                json!({"envelope_id": "CMD1", "type": "slash_commands", "payload": {"command": "/test"}}),
-            )
-            .await;
-            if let Some(ack) = next_json(&mut socket).await {
-                ack_slot.lock().unwrap().push(ack);
-            }
-            send_json(
-                &mut socket,
-                message_envelope("E2", "U12345678", "C12345678", "after", "1503435956.000247"),
-            )
-            .await;
-            if let Some(ack) = next_json(&mut socket).await {
-                ack_slot.lock().unwrap().push(ack);
-            }
-            tokio::time::sleep(Duration::from_millis(50)).await;
-        }
-    })
+    let server = acking_server(vec![
+        json!({"envelope_id": "CMD1", "type": "slash_commands", "payload": {"command": "/test"}}),
+        message_envelope("E2", "U12345678", "C12345678", "after", "1503435956.000247"),
+    ])
     .await;
-    let http = http_fake(vec![auth_ok(), open_ok(&ws.url)]);
+    let http = http_fake(vec![auth_ok(), open_ok(server.ws_url())]);
     let slack = slack_for_watch(&http.base);
     let mut watch = slack.watch();
-    let event = timeout(Duration::from_secs(2), watch.recv())
-        .await
-        .unwrap()
-        .unwrap();
+    let event = next_event(&mut watch).await;
     assert_eq!(event.text, "after");
-    wait_for_acks(&acks, 2).await;
+    server.wait_for_acks(2).await;
     assert_eq!(
-        acks.lock().unwrap().as_slice(),
+        server.acks().as_slice(),
         &[json!({"envelope_id": "CMD1"}), json!({"envelope_id": "E2"})]
     );
 }
@@ -400,10 +321,7 @@ async fn watch_ignores_non_json_and_envelope_less_frames() {
     let http = http_fake(vec![auth_ok(), open_ok(&ws.url)]);
     let slack = slack_for_watch(&http.base);
     let mut watch = slack.watch();
-    let event = timeout(Duration::from_secs(2), watch.recv())
-        .await
-        .unwrap()
-        .unwrap();
+    let event = next_event(&mut watch).await;
     assert_eq!(event.text, "ok");
 }
 
@@ -438,10 +356,7 @@ async fn watch_reconnects_after_a_disconnect_envelope_with_a_new_url() {
     let http = http_fake(vec![auth_ok(), open_ok(&ws.url), open_ok(&ws.url)]);
     let slack = slack_for_watch(&http.base);
     let mut watch = slack.watch();
-    let event = timeout(Duration::from_secs(2), watch.recv())
-        .await
-        .unwrap()
-        .unwrap();
+    let event = next_event(&mut watch).await;
     assert_eq!(event.text, "second");
     let open_calls = http
         .requests
@@ -489,10 +404,7 @@ async fn watch_reconnects_after_a_close_frame_and_after_a_dropped_connection() {
     ]);
     let slack = slack_for_watch(&http.base);
     let mut watch = slack.watch();
-    let event = timeout(Duration::from_secs(2), watch.recv())
-        .await
-        .unwrap()
-        .unwrap();
+    let event = next_event(&mut watch).await;
     assert_eq!(event.text, "third");
 }
 
@@ -690,18 +602,9 @@ async fn watch_applies_backpressure_when_the_queue_is_full_and_loses_nothing() {
     tokio::time::sleep(Duration::from_millis(80)).await;
     assert_eq!(acks.lock().unwrap().as_slice(), &["E1"]);
 
-    let e1 = timeout(Duration::from_secs(2), watch.recv())
-        .await
-        .unwrap()
-        .unwrap();
-    let e2 = timeout(Duration::from_secs(2), watch.recv())
-        .await
-        .unwrap()
-        .unwrap();
-    let e3 = timeout(Duration::from_secs(2), watch.recv())
-        .await
-        .unwrap()
-        .unwrap();
+    let e1 = next_event(&mut watch).await;
+    let e2 = next_event(&mut watch).await;
+    let e3 = next_event(&mut watch).await;
     assert_eq!(e1.text, "one");
     assert_eq!(e2.text, "two");
     assert_eq!(e3.text, "three");
@@ -922,10 +825,7 @@ async fn watch_treats_ratelimited_and_server_errors_as_transient() {
     ]);
     let slack = slack_for_watch(&http.base);
     let mut watch = slack.watch();
-    let event = timeout(Duration::from_secs(2), watch.recv())
-        .await
-        .unwrap()
-        .unwrap();
+    let event = next_event(&mut watch).await;
     assert_eq!(event.text, "after_outage");
 }
 
@@ -1027,10 +927,7 @@ async fn watch_does_not_connect_to_a_url_outside_the_allowlist() {
     let http = http_fake(vec![auth_ok(), open_ok(&bad_url), open_ok(&ws.url)]);
     let slack = slack_for_watch(&http.base);
     let mut watch = slack.watch();
-    let event = timeout(Duration::from_secs(2), watch.recv())
-        .await
-        .unwrap()
-        .unwrap();
+    let event = next_event(&mut watch).await;
     assert_eq!(event.text, "allowed");
     assert_eq!(*rejected_hits.lock().unwrap(), 0);
     let open_calls = http
@@ -1059,10 +956,7 @@ async fn open_connection_uses_the_app_token_and_no_form_fields() {
     let http = http_fake(vec![auth_ok(), open_ok(&ws.url)]);
     let slack = slack_for_watch(&http.base);
     let mut watch = slack.watch();
-    let _ = timeout(Duration::from_secs(2), watch.recv())
-        .await
-        .unwrap()
-        .unwrap();
+    let _ = next_event(&mut watch).await;
     let requests = http.requests.lock().unwrap();
     let open_req = requests
         .iter()
@@ -1209,10 +1103,7 @@ async fn watch_is_fatal_for_all_nine_fatal_codes_and_retries_non_fatal() {
     ]);
     let slack = slack_for_watch(&http.base);
     let mut watch = slack.watch();
-    let event = timeout(Duration::from_secs(2), watch.recv())
-        .await
-        .unwrap()
-        .unwrap();
+    let event = next_event(&mut watch).await;
     assert_eq!(event.text, "retried");
 }
 
@@ -1267,141 +1158,79 @@ async fn watch_times_out_connect_plus_hello() {
 
 #[tokio::test]
 async fn watch_ignores_non_message_event_types() {
-    let acks = Arc::new(Mutex::new(Vec::new()));
-    let ack_slot = Arc::clone(&acks);
-    let ws = ws_fake(1, move |_, mut socket| {
-        let ack_slot = Arc::clone(&ack_slot);
-        async move {
-            send_json(&mut socket, json!({"type": "hello"})).await;
-            send_json(
-                &mut socket,
-                json!({
-                    "envelope_id": "E1",
-                    "type": "events_api",
-                    "payload": {
-                        "event": {
-                            "type": "app_mention",
-                            "channel": "C12345678",
-                            "user": "U12345678",
-                            "text": "mention",
-                            "ts": "1503435956.000001",
-                            "channel_type": "channel"
-                        }
-                    }
-                }),
-            )
-            .await;
-            if let Some(ack) = next_json(&mut socket).await {
-                ack_slot.lock().unwrap().push(ack);
+    let server = acking_server(vec![
+        json!({
+            "envelope_id": "E1",
+            "type": "events_api",
+            "payload": {
+                "event": {
+                    "type": "app_mention",
+                    "channel": "C12345678",
+                    "user": "U12345678",
+                    "text": "mention",
+                    "ts": "1503435956.000001",
+                    "channel_type": "channel"
+                }
             }
-            send_json(
-                &mut socket,
-                message_envelope("E2", "U12345678", "C12345678", "msg", "1503435956.000002"),
-            )
-            .await;
-            if let Some(ack) = next_json(&mut socket).await {
-                ack_slot.lock().unwrap().push(ack);
-            }
-            tokio::time::sleep(Duration::from_millis(50)).await;
-        }
-    })
+        }),
+        message_envelope("E2", "U12345678", "C12345678", "msg", "1503435956.000002"),
+    ])
     .await;
-    let http = http_fake(vec![auth_ok(), open_ok(&ws.url)]);
+    let http = http_fake(vec![auth_ok(), open_ok(server.ws_url())]);
     let slack = slack_for_watch(&http.base);
     let mut watch = slack.watch();
-    let event = timeout(Duration::from_secs(2), watch.recv())
-        .await
-        .unwrap()
-        .unwrap();
+    let event = next_event(&mut watch).await;
     assert_eq!(event.text, "msg");
-    wait_for_acks(&acks, 2).await;
+    server.wait_for_acks(2).await;
 }
 
 #[tokio::test]
 async fn watch_accepts_message_without_channel_type() {
-    let acks = Arc::new(Mutex::new(Vec::new()));
-    let ack_slot = Arc::clone(&acks);
-    let ws = ws_fake(1, move |_, mut socket| {
-        let ack_slot = Arc::clone(&ack_slot);
-        async move {
-            send_json(&mut socket, json!({"type": "hello"})).await;
-            send_json(
-                &mut socket,
-                json!({
-                    "envelope_id": "E1",
-                    "type": "events_api",
-                    "payload": {
-                        "event": {
-                            "type": "message",
-                            "channel": "C12345678",
-                            "user": "U12345678",
-                            "text": "no_channel_type",
-                            "ts": "1503435956.000247"
-                        }
-                    }
-                }),
-            )
-            .await;
-            if let Some(ack) = next_json(&mut socket).await {
-                ack_slot.lock().unwrap().push(ack);
+    let server = acking_server(vec![json!({
+        "envelope_id": "E1",
+        "type": "events_api",
+        "payload": {
+            "event": {
+                "type": "message",
+                "channel": "C12345678",
+                "user": "U12345678",
+                "text": "no_channel_type",
+                "ts": "1503435956.000247"
             }
-            tokio::time::sleep(Duration::from_millis(50)).await;
         }
-    })
+    })])
     .await;
-    let http = http_fake(vec![auth_ok(), open_ok(&ws.url)]);
+    let http = http_fake(vec![auth_ok(), open_ok(server.ws_url())]);
     let slack = slack_for_watch(&http.base);
     let mut watch = slack.watch();
-    let event = timeout(Duration::from_secs(2), watch.recv())
-        .await
-        .unwrap()
-        .unwrap();
+    let event = next_event(&mut watch).await;
     assert_eq!(event.text, "no_channel_type");
-    wait_for_acks(&acks, 1).await;
+    server.wait_for_acks(1).await;
 }
 
 #[tokio::test]
 async fn watch_accepts_message_when_thread_ts_equals_ts() {
-    let acks = Arc::new(Mutex::new(Vec::new()));
-    let ack_slot = Arc::clone(&acks);
-    let ws = ws_fake(1, move |_, mut socket| {
-        let ack_slot = Arc::clone(&ack_slot);
-        async move {
-            send_json(&mut socket, json!({"type": "hello"})).await;
-            send_json(
-                &mut socket,
-                json!({
-                    "envelope_id": "E1",
-                    "type": "events_api",
-                    "payload": {
-                        "event": {
-                            "type": "message",
-                            "channel": "C12345678",
-                            "user": "U12345678",
-                            "text": "parent_ts",
-                            "ts": "1503435956.000247",
-                            "thread_ts": "1503435956.000247"
-                        }
-                    }
-                }),
-            )
-            .await;
-            if let Some(ack) = next_json(&mut socket).await {
-                ack_slot.lock().unwrap().push(ack);
+    let server = acking_server(vec![json!({
+        "envelope_id": "E1",
+        "type": "events_api",
+        "payload": {
+            "event": {
+                "type": "message",
+                "channel": "C12345678",
+                "user": "U12345678",
+                "text": "parent_ts",
+                "ts": "1503435956.000247",
+                "thread_ts": "1503435956.000247"
             }
-            tokio::time::sleep(Duration::from_millis(50)).await;
         }
-    })
+    })])
     .await;
-    let http = http_fake(vec![auth_ok(), open_ok(&ws.url)]);
+    let http = http_fake(vec![auth_ok(), open_ok(server.ws_url())]);
     let slack = slack_for_watch(&http.base);
     let mut watch = slack.watch();
-    let event = timeout(Duration::from_secs(2), watch.recv())
-        .await
-        .unwrap()
-        .unwrap();
+    let event = next_event(&mut watch).await;
     assert_eq!(event.text, "parent_ts");
-    wait_for_acks(&acks, 1).await;
+    server.wait_for_acks(1).await;
 }
 
 #[tokio::test]
@@ -1436,10 +1265,7 @@ async fn watch_reconnects_on_oversized_frame() {
     let http = http_fake(vec![auth_ok(), open_ok(&ws.url), open_ok(&ws.url)]);
     let slack = slack_for_watch(&http.base);
     let mut watch = slack.watch();
-    let event = timeout(Duration::from_secs(2), watch.recv())
-        .await
-        .unwrap()
-        .unwrap();
+    let event = next_event(&mut watch).await;
     assert_eq!(event.text, "after_oversized");
     let open_calls = http
         .requests
@@ -1499,10 +1325,7 @@ async fn watch_reconnects_on_an_oversized_fragmented_message() {
     let http = http_fake(vec![auth_ok(), open_ok(&ws.url), open_ok(&ws.url)]);
     let slack = slack_for_watch(&http.base);
     let mut watch = slack.watch();
-    let event = timeout(Duration::from_secs(2), watch.recv())
-        .await
-        .unwrap()
-        .unwrap();
+    let event = next_event(&mut watch).await;
     assert_eq!(event.text, "after_fragmented");
     let open_calls = http
         .requests
