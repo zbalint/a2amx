@@ -1,37 +1,9 @@
 use super::*;
 
-struct StartedDaemon {
-    _dir: tempfile::TempDir,
-    home: std::path::PathBuf,
-}
-
-impl StartedDaemon {
-    fn start() -> Self {
-        let dir = tempfile::tempdir().unwrap();
-        let home = dir.path().join("state");
-        let started = Self { _dir: dir, home };
-        let output = run(&started.home, &["daemon", "start"]);
-        assert!(output.status.success(), "stderr: {}", stderr(&output));
-        started
-    }
-
-    fn detach(&self, command: &str) -> String {
-        let created = run(&self.home, &["new", "--detach", "--", "sh", "-c", command]);
-        assert!(created.status.success(), "stderr: {}", stderr(&created));
-        stdout(&created).trim().to_owned()
-    }
-}
-
-impl Drop for StartedDaemon {
-    fn drop(&mut self) {
-        let _ = run(&self.home, &["daemon", "stop", "--yes"]);
-    }
-}
-
 #[test]
 fn kill_running_session_requires_confirmation_without_a_terminal() {
     let daemon = StartedDaemon::start();
-    let id = daemon.detach("sleep 30");
+    let id = daemon.detach(&[], "sleep 30");
 
     let refused = run(&daemon.home, &["kill", &id]);
 
@@ -51,7 +23,7 @@ fn kill_running_session_requires_confirmation_without_a_terminal() {
 #[test]
 fn kill_now_without_yes_still_refuses_without_a_terminal() {
     let daemon = StartedDaemon::start();
-    let id = daemon.detach("sleep 30");
+    let id = daemon.detach(&[], "sleep 30");
 
     let refused = run(&daemon.home, &["kill", &id, "--now"]);
 
@@ -69,7 +41,7 @@ fn kill_now_without_yes_still_refuses_without_a_terminal() {
 #[test]
 fn kill_declined_at_the_prompt_leaves_the_session_running() {
     let daemon = StartedDaemon::start();
-    let id = daemon.detach("sleep 30");
+    let id = daemon.detach(&[], "sleep 30");
 
     let args = vec![
         "--home".to_owned(),
@@ -100,7 +72,7 @@ fn kill_declined_at_the_prompt_leaves_the_session_running() {
 #[test]
 fn kill_exited_session_skips_confirmation() {
     let daemon = StartedDaemon::start();
-    let id = daemon.detach("exit 7");
+    let id = daemon.detach(&[], "exit 7");
     let listed = screen_contains_until(&daemon.home, &["list"], "exited");
     assert!(listed.status.success(), "stderr: {}", stderr(&listed));
 

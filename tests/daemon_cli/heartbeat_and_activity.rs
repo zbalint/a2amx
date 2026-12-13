@@ -1,16 +1,35 @@
 use super::*;
 
+fn activity_notices(screen_text: &str) -> Vec<&str> {
+    screen_text.split("peer activity:").skip(1).collect()
+}
+
+const CLAUDE_FIXTURE_SCRIPT: &str = r#"import os, sys, time
+
+delay = int(sys.argv[1])
+active = sys.argv[2] == "active"
+time.sleep(delay)
+cols = os.get_terminal_size(0).columns
+sys.stdout.write(
+    "\x1b[?2004h\x1b[?25h\x1b[2J\x1b[1;1Hfixture-ready"
+    + "\x1b[3;1H" + "─" * cols
+    + "\x1b[5;1H" + "─" * cols
+    + "\x1b[4;1H❯\u00a0"
+)
+sys.stdout.flush()
+if active:
+    for _ in range(18):
+        time.sleep(1)
+        sys.stdout.write("\x1b7\x1b[1;20Hx\x1b8")
+        sys.stdout.flush()
+time.sleep(60)
+"#;
+
 #[test]
 fn idle_watcher_receives_heartbeat_for_busy_peer() {
-    let dir = tempfile::tempdir().unwrap();
-    let home = dir.path().join("state");
-    let _cleanup = Cleanup(&home);
-    assert!(run(&home, &["daemon", "start"]).status.success());
-    let watcher = run(
-        &home,
+    let daemon = StartedDaemon::start();
+    daemon.detach(
         &[
-            "new",
-            "--detach",
             "--name",
             "arch",
             "--harness",
@@ -19,30 +38,18 @@ fn idle_watcher_receives_heartbeat_for_busy_peer() {
             "dev",
             "--heartbeat",
             "2s",
-            "--",
-            "sh",
-            "-c",
-            "printf '\\033[?2004h'; sleep 60",
         ],
+        "printf '\\033[?2004h'; sleep 60",
     );
-    assert!(watcher.status.success(), "stderr: {}", stderr(&watcher));
-    let peer = run(
-        &home,
-        &[
-            "new",
-            "--detach",
-            "--name",
-            "dev",
-            "--harness",
-            "generic",
-            "--",
-            "sh",
-            "-c",
-            "printf '\\033[?2004h'; while :; do printf 'peer output\\n'; sleep 1; done",
-        ],
+    daemon.detach(
+        &["--name", "dev", "--harness", "generic"],
+        "printf '\\033[?2004h'; while :; do printf 'peer output\\n'; sleep 1; done",
     );
-    assert!(peer.status.success(), "stderr: {}", stderr(&peer));
-    let messages = screen_contains_until(&home, &["messages", "--session", "arch"], "heartbeat");
+    let messages = screen_contains_until(
+        &daemon.home,
+        &["messages", "--session", "arch"],
+        "heartbeat",
+    );
     assert!(messages.status.success(), "stderr: {}", stderr(&messages));
     assert!(
         stdout(&messages).contains("a2amx-daemon@"),
@@ -53,32 +60,14 @@ fn idle_watcher_receives_heartbeat_for_busy_peer() {
 
 #[test]
 fn idle_watcher_skips_heartbeat_for_ready_peer() {
-    let dir = tempfile::tempdir().unwrap();
-    let home = dir.path().join("state");
-    let _cleanup = Cleanup(&home);
-    assert!(run(&home, &["daemon", "start"]).status.success());
-    let peer = run(
-        &home,
-        &[
-            "new",
-            "--detach",
-            "--name",
-            "dev",
-            "--harness",
-            "generic",
-            "--",
-            "sh",
-            "-c",
-            "printf '\\033[?2004h'; sleep 60",
-        ],
+    let daemon = StartedDaemon::start();
+    daemon.detach(
+        &["--name", "dev", "--harness", "generic"],
+        "printf '\\033[?2004h'; sleep 60",
     );
-    assert!(peer.status.success(), "stderr: {}", stderr(&peer));
     std::thread::sleep(Duration::from_millis(10_500));
-    let watcher = run(
-        &home,
+    daemon.detach(
         &[
-            "new",
-            "--detach",
             "--name",
             "arch",
             "--harness",
@@ -87,16 +76,12 @@ fn idle_watcher_skips_heartbeat_for_ready_peer() {
             "dev",
             "--heartbeat",
             "2s",
-            "--",
-            "sh",
-            "-c",
-            "printf '\\033[?2004h'; sleep 60",
         ],
+        "printf '\\033[?2004h'; sleep 60",
     );
-    assert!(watcher.status.success(), "stderr: {}", stderr(&watcher));
     let deadline = Instant::now() + Duration::from_secs(3);
     while Instant::now() < deadline {
-        let messages = run(&home, &["messages", "--session", "arch"]);
+        let messages = run(&daemon.home, &["messages", "--session", "arch"]);
         assert!(
             !stdout(&messages).contains("heartbeat"),
             "{}",
@@ -112,33 +97,16 @@ async fn idle_watcher_receives_heartbeat_for_queued_idle_peer() {
     use a2amx::harness::{Deliver, Harness};
     use a2amx::wire::{Request, Response};
 
-    let dir = tempfile::tempdir().unwrap();
-    let home = dir.path().join("state");
-    let _cleanup = Cleanup(&home);
-    assert!(run(&home, &["daemon", "start"]).status.success());
-    let peer = run(
-        &home,
-        &[
-            "new",
-            "--detach",
-            "--name",
-            "dev",
-            "--harness",
-            "generic",
-            "--deliver",
-            "hold",
-            "--",
-            "sh",
-            "-c",
-            "printf '\\033[?2004h'; sleep 60",
-        ],
+    let daemon = StartedDaemon::start();
+    daemon.detach(
+        &["--name", "dev", "--harness", "generic", "--deliver", "hold"],
+        "printf '\\033[?2004h'; sleep 60",
     );
-    assert!(peer.status.success(), "stderr: {}", stderr(&peer));
     tokio::time::sleep(Duration::from_millis(10_500)).await;
-    let mut admin = Client::connect(&home).await.unwrap();
+    let mut admin = Client::connect(&daemon.home).await.unwrap();
     let (_, token, address) = common::new_agent(
         &mut admin,
-        &home,
+        &daemon.home,
         Some("sender"),
         Harness::Generic,
         Deliver::Hold,
@@ -157,7 +125,7 @@ async fn idle_watcher_receives_heartbeat_for_queued_idle_peer() {
         Response::Accepted { .. }
     ));
     let queued = run(
-        &home,
+        &daemon.home,
         &["messages", "--session", "dev", "--state", "pending"],
     );
     assert!(queued.status.success(), "stderr: {}", stderr(&queued));
@@ -166,11 +134,8 @@ async fn idle_watcher_receives_heartbeat_for_queued_idle_peer() {
         "{}",
         stdout(&queued)
     );
-    let watcher = run(
-        &home,
+    daemon.detach(
         &[
-            "new",
-            "--detach",
             "--name",
             "arch",
             "--harness",
@@ -179,14 +144,14 @@ async fn idle_watcher_receives_heartbeat_for_queued_idle_peer() {
             "dev",
             "--heartbeat",
             "2s",
-            "--",
-            "sh",
-            "-c",
-            "printf '\\033[?2004h'; sleep 60",
         ],
+        "printf '\\033[?2004h'; sleep 60",
     );
-    assert!(watcher.status.success(), "stderr: {}", stderr(&watcher));
-    let messages = screen_contains_until(&home, &["messages", "--session", "arch"], "heartbeat");
+    let messages = screen_contains_until(
+        &daemon.home,
+        &["messages", "--session", "arch"],
+        "heartbeat",
+    );
     assert!(messages.status.success(), "stderr: {}", stderr(&messages));
     assert!(
         stdout(&messages).contains("a2amx-daemon@"),
@@ -197,15 +162,9 @@ async fn idle_watcher_receives_heartbeat_for_queued_idle_peer() {
 
 #[test]
 fn held_delivery_keeps_at_most_one_heartbeat_open() {
-    let dir = tempfile::tempdir().unwrap();
-    let home = dir.path().join("state");
-    let _cleanup = Cleanup(&home);
-    assert!(run(&home, &["daemon", "start"]).status.success());
-    let watcher = run(
-        &home,
+    let daemon = StartedDaemon::start();
+    daemon.detach(
         &[
-            "new",
-            "--detach",
             "--name",
             "arch",
             "--harness",
@@ -216,33 +175,18 @@ fn held_delivery_keeps_at_most_one_heartbeat_open() {
             "dev",
             "--heartbeat",
             "2s",
-            "--",
-            "sh",
-            "-c",
-            "printf '\\033[?2004h'; sleep 60",
         ],
+        "printf '\\033[?2004h'; sleep 60",
     );
-    assert!(watcher.status.success(), "stderr: {}", stderr(&watcher));
-    let peer = run(
-        &home,
-        &[
-            "new",
-            "--detach",
-            "--name",
-            "dev",
-            "--harness",
-            "generic",
-            "--",
-            "sh",
-            "-c",
-            "sleep 60",
-        ],
+    daemon.detach(&["--name", "dev", "--harness", "generic"], "sleep 60");
+    let messages = screen_contains_until(
+        &daemon.home,
+        &["messages", "--session", "arch"],
+        "heartbeat",
     );
-    assert!(peer.status.success(), "stderr: {}", stderr(&peer));
-    let messages = screen_contains_until(&home, &["messages", "--session", "arch"], "heartbeat");
     assert!(messages.status.success(), "stderr: {}", stderr(&messages));
     std::thread::sleep(Duration::from_secs(5));
-    let messages = run(&home, &["messages", "--session", "arch"]);
+    let messages = run(&daemon.home, &["messages", "--session", "arch"]);
     let count = stdout(&messages)
         .lines()
         .filter(|line| line.contains("heartbeat"))
@@ -252,15 +196,9 @@ fn held_delivery_keeps_at_most_one_heartbeat_open() {
 
 #[test]
 fn activity_notices_report_peer_transitions_once_in_order() {
-    let dir = tempfile::tempdir().unwrap();
-    let home = dir.path().join("state");
-    let _cleanup = Cleanup(&home);
-    assert!(run(&home, &["daemon", "start"]).status.success());
-    let watcher = run(
-        &home,
+    let daemon = StartedDaemon::start();
+    daemon.detach(
         &[
-            "new",
-            "--detach",
             "--name",
             "w",
             "--harness",
@@ -275,129 +213,52 @@ fn activity_notices_report_peer_transitions_once_in_order() {
             "1s",
             "--activity-idle-after",
             "1s",
-            "--",
-            "sh",
-            "-c",
-            "stty -echo; printf '\\033[?2004h'; cat",
         ],
+        "stty -echo; printf '\\033[?2004h'; cat",
     );
-    assert!(watcher.status.success(), "stderr: {}", stderr(&watcher));
-    let peer = run(
-        &home,
-        &[
-            "new",
-            "--detach",
-            "--name",
-            "p",
-            "--harness",
-            "generic",
-            "--",
-            "sh",
-            "-c",
-            "printf '\\033[?2004h'; sleep 15; while :; do printf x; sleep 1; done",
-        ],
+    daemon.detach(
+        &["--name", "p", "--harness", "generic"],
+        "printf '\\033[?2004h'; sleep 15; while :; do printf x; sleep 1; done",
     );
-    assert!(peer.status.success(), "stderr: {}", stderr(&peer));
-    let first_alphabetically = run(
-        &home,
-        &[
-            "new",
-            "--detach",
-            "--name",
-            "a",
-            "--harness",
-            "generic",
-            "--",
-            "sh",
-            "-c",
-            "printf '\\033[?2004h'; sleep 15; while :; do printf x; sleep 1; done",
-        ],
+    daemon.detach(
+        &["--name", "a", "--harness", "generic"],
+        "printf '\\033[?2004h'; sleep 15; while :; do printf x; sleep 1; done",
     );
-    assert!(
-        first_alphabetically.status.success(),
-        "stderr: {}",
-        stderr(&first_alphabetically)
+    daemon.detach(
+        &["--name", "third", "--harness", "generic"],
+        "printf '\\033[?2004h'; sleep 30",
     );
-    let third = run(
-        &home,
-        &[
-            "new",
-            "--detach",
-            "--name",
-            "third",
-            "--harness",
-            "generic",
-            "--",
-            "sh",
-            "-c",
-            "printf '\\033[?2004h'; sleep 30",
-        ],
-    );
-    assert!(third.status.success(), "stderr: {}", stderr(&third));
     let idle_a = "- a: idle (was working";
     let idle_p = "- p: idle (was working";
     let working_a = "- a: working (was idle";
     let working_p = "- p: working (was idle";
-    let deadline = Instant::now() + Duration::from_secs(30);
-    let messages = loop {
-        let output = run(&home, &["screen", "w"]);
-        let text = stdout(&output);
-        let complete_messages = text.split("peer activity:").skip(1).collect::<Vec<_>>();
-        if complete_messages
-            .iter()
-            .any(|message| message.contains(idle_a))
-            && complete_messages
-                .iter()
-                .any(|message| message.contains(idle_p))
-            && complete_messages
-                .iter()
-                .any(|message| message.contains(working_a))
-            && complete_messages
-                .iter()
-                .any(|message| message.contains(working_p))
-        {
-            break output;
-        }
-        if Instant::now() >= deadline {
-            break output;
-        }
-        std::thread::sleep(Duration::from_millis(100));
-    };
+    let needles = [idle_a, idle_p, working_a, working_p];
+    let messages = poll_until(
+        &daemon.home,
+        &["screen", "w"],
+        Duration::from_secs(30),
+        |text| {
+            let complete_messages = activity_notices(text);
+            needles.iter().all(|needle| {
+                complete_messages
+                    .iter()
+                    .any(|message| message.contains(needle))
+            })
+        },
+    );
     assert!(messages.status.success(), "stderr: {}", stderr(&messages));
     let text = stdout(&messages);
-    let messages = text.split("peer activity:").skip(1).collect::<Vec<_>>();
-    assert_eq!(
-        messages
-            .iter()
-            .map(|message| message.matches(idle_a).count())
-            .sum::<usize>(),
-        1,
-        "{text}"
-    );
-    assert_eq!(
-        messages
-            .iter()
-            .map(|message| message.matches(idle_p).count())
-            .sum::<usize>(),
-        1,
-        "{text}"
-    );
-    assert_eq!(
-        messages
-            .iter()
-            .map(|message| message.matches(working_a).count())
-            .sum::<usize>(),
-        1,
-        "{text}"
-    );
-    assert_eq!(
-        messages
-            .iter()
-            .map(|message| message.matches(working_p).count())
-            .sum::<usize>(),
-        1,
-        "{text}"
-    );
+    let messages = activity_notices(&text);
+    for needle in needles {
+        assert_eq!(
+            messages
+                .iter()
+                .map(|message| message.matches(needle).count())
+                .sum::<usize>(),
+            1,
+            "{text}"
+        );
+    }
     let message_text = messages.join("peer activity:");
     let idle_a_position = message_text.find(idle_a).expect(&text);
     let idle_p_position = message_text.find(idle_p).expect(&text);
@@ -418,15 +279,9 @@ fn activity_notices_report_peer_transitions_once_in_order() {
 
 #[test]
 fn starting_peers_send_no_activity_notice_until_they_work() {
-    let dir = tempfile::tempdir().unwrap();
-    let home = dir.path().join("state");
-    let _cleanup = Cleanup(&home);
-    assert!(run(&home, &["daemon", "start"]).status.success());
-    let watcher = run(
-        &home,
+    let daemon = StartedDaemon::start();
+    daemon.detach(
         &[
-            "new",
-            "--detach",
             "--name",
             "w",
             "--harness",
@@ -441,39 +296,12 @@ fn starting_peers_send_no_activity_notice_until_they_work() {
             "15s",
             "--activity-idle-after",
             "1s",
-            "--",
-            "sh",
-            "-c",
-            "stty -echo; printf '\\033[?2004h'; cat",
         ],
+        "stty -echo; printf '\\033[?2004h'; cat",
     );
-    assert!(watcher.status.success(), "stderr: {}", stderr(&watcher));
 
-    let script = dir.path().join("claude-fixture.py");
-    std::fs::write(
-        &script,
-        r#"import os, sys, time
-
-delay = int(sys.argv[1])
-active = sys.argv[2] == "active"
-time.sleep(delay)
-cols = os.get_terminal_size(0).columns
-sys.stdout.write(
-    "\x1b[?2004h\x1b[?25h\x1b[2J\x1b[1;1Hfixture-ready"
-    + "\x1b[3;1H" + "─" * cols
-    + "\x1b[5;1H" + "─" * cols
-    + "\x1b[4;1H❯\u00a0"
-)
-sys.stdout.flush()
-if active:
-    for _ in range(18):
-        time.sleep(1)
-        sys.stdout.write("\x1b7\x1b[1;20Hx\x1b8")
-        sys.stdout.flush()
-time.sleep(60)
-"#,
-    )
-    .unwrap();
+    let script = daemon.dir.path().join("claude-fixture.py");
+    std::fs::write(&script, CLAUDE_FIXTURE_SCRIPT).unwrap();
 
     for (name, delay, mode) in [("a", "10", "quiet"), ("b", "3", "active")] {
         let args = vec![
@@ -493,30 +321,26 @@ time.sleep(60)
             delay.to_owned(),
             mode.to_owned(),
         ];
-        let peer = run_owned(&home, &args);
+        let peer = run_owned(&daemon.home, &args);
         assert!(peer.status.success(), "{name}: stderr: {}", stderr(&peer));
     }
 
-    let deadline = Instant::now() + Duration::from_secs(60);
-    let screen = loop {
-        let output = run(&home, &["screen", "w"]);
-        let text = stdout(&output);
-        let notices = text.split("peer activity:").skip(1);
-        if notices
-            .clone()
-            .any(|notice| notice.contains("- b: idle (was working"))
-            || Instant::now() >= deadline
-        {
-            break output;
-        }
-        std::thread::sleep(Duration::from_millis(100));
-    };
+    let screen = poll_until(
+        &daemon.home,
+        &["screen", "w"],
+        Duration::from_secs(60),
+        |text| {
+            activity_notices(text)
+                .into_iter()
+                .any(|notice| notice.contains("- b: idle (was working"))
+        },
+    );
     assert!(screen.status.success(), "stderr: {}", stderr(&screen));
     let text = stdout(&screen);
     assert!(text.contains("- b: idle (was working"), "{text}");
     assert!(!text.contains("- a:"), "{text}");
     assert!(!text.contains("- b: working (was idle"), "{text}");
-    let peer_screen = run(&home, &["screen", "a"]);
+    let peer_screen = run(&daemon.home, &["screen", "a"]);
     assert!(
         peer_screen.status.success(),
         "stderr: {}",
@@ -531,15 +355,9 @@ time.sleep(60)
 
 #[test]
 fn held_activity_delivery_keeps_at_most_one_open_message() {
-    let dir = tempfile::tempdir().unwrap();
-    let home = dir.path().join("state");
-    let _cleanup = Cleanup(&home);
-    assert!(run(&home, &["daemon", "start"]).status.success());
-    let watcher = run(
-        &home,
+    let daemon = StartedDaemon::start();
+    daemon.detach(
         &[
-            "new",
-            "--detach",
             "--name",
             "w",
             "--harness",
@@ -552,40 +370,22 @@ fn held_activity_delivery_keeps_at_most_one_open_message() {
             "1s",
             "--activity-idle-after",
             "1s",
-            "--",
-            "sh",
-            "-c",
-            "printf '\\033[?2004h'; sleep 60",
         ],
+        "printf '\\033[?2004h'; sleep 60",
     );
-    assert!(watcher.status.success(), "stderr: {}", stderr(&watcher));
-    let peer = run(
-        &home,
-        &[
-            "new",
-            "--detach",
-            "--name",
-            "p",
-            "--harness",
-            "generic",
-            "--",
-            "sh",
-            "-c",
-            "printf '\\033[?2004h'; sleep 15; while :; do printf x; sleep 1; done",
-        ],
+    daemon.detach(
+        &["--name", "p", "--harness", "generic"],
+        "printf '\\033[?2004h'; sleep 15; while :; do printf x; sleep 1; done",
     );
-    assert!(peer.status.success(), "stderr: {}", stderr(&peer));
-    let deadline = Instant::now() + Duration::from_secs(30);
-    let messages = loop {
-        let output = run(&home, &["messages", "--session", "w"]);
-        if stdout(&output).contains("activity") || Instant::now() >= deadline {
-            break output;
-        }
-        std::thread::sleep(Duration::from_millis(100));
-    };
+    let messages = poll_until(
+        &daemon.home,
+        &["messages", "--session", "w"],
+        Duration::from_secs(30),
+        |text| text.contains("activity"),
+    );
     assert!(messages.status.success(), "stderr: {}", stderr(&messages));
     std::thread::sleep(Duration::from_secs(5));
-    let messages = run(&home, &["messages", "--session", "w"]);
+    let messages = run(&daemon.home, &["messages", "--session", "w"]);
     let count = stdout(&messages)
         .lines()
         .filter(|line| line.trim_end().ends_with("activity"))
@@ -645,12 +445,9 @@ fn new_heartbeat_validates_interval_and_requires_watch() {
 
 #[test]
 fn new_activity_validates_interval_and_requires_watch() {
-    let dir = tempfile::tempdir().unwrap();
-    let home = dir.path().join("state");
-    let _cleanup = Cleanup(&home);
-    assert!(run(&home, &["daemon", "start"]).status.success());
+    let daemon = StartedDaemon::start();
     let missing_watch = run(
-        &home,
+        &daemon.home,
         &[
             "new",
             "--detach",
@@ -671,7 +468,7 @@ fn new_activity_validates_interval_and_requires_watch() {
     );
     for value in ["0s", "25h"] {
         let invalid = run(
-            &home,
+            &daemon.home,
             &[
                 "new",
                 "--detach",
@@ -798,15 +595,9 @@ fn new_activity_validates_before_connecting_to_daemon() {
 
 #[test]
 fn not_ready_watcher_does_not_receive_heartbeat() {
-    let dir = tempfile::tempdir().unwrap();
-    let home = dir.path().join("state");
-    let _cleanup = Cleanup(&home);
-    assert!(run(&home, &["daemon", "start"]).status.success());
-    let watcher = run(
-        &home,
+    let daemon = StartedDaemon::start();
+    daemon.detach(
         &[
-            "new",
-            "--detach",
             "--name",
             "arch",
             "--harness",
@@ -815,32 +606,13 @@ fn not_ready_watcher_does_not_receive_heartbeat() {
             "dev",
             "--heartbeat",
             "2s",
-            "--",
-            "sh",
-            "-c",
-            "sleep 60",
         ],
+        "sleep 60",
     );
-    assert!(watcher.status.success(), "stderr: {}", stderr(&watcher));
-    let peer = run(
-        &home,
-        &[
-            "new",
-            "--detach",
-            "--name",
-            "dev",
-            "--harness",
-            "generic",
-            "--",
-            "sh",
-            "-c",
-            "sleep 60",
-        ],
-    );
-    assert!(peer.status.success(), "stderr: {}", stderr(&peer));
+    daemon.detach(&["--name", "dev", "--harness", "generic"], "sleep 60");
     let deadline = Instant::now() + Duration::from_secs(5);
     while Instant::now() < deadline {
-        let messages = run(&home, &["messages", "--session", "arch"]);
+        let messages = run(&daemon.home, &["messages", "--session", "arch"]);
         assert!(
             !stdout(&messages).contains("heartbeat"),
             "{}",

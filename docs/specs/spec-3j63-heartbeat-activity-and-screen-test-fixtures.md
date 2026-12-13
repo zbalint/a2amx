@@ -151,9 +151,9 @@ CodeScene on the developer's diff: 745 to 737. `screen.rs` still has 5 Code Dupl
 
 ## Review record
 
-Models: architect Claude Sonnet 5.5, consultant Claude (pre-lock review).
+Models: architect Claude Sonnet 5.5; consultant Claude (model not reported by the harness); developer Gemini 4 Hydrogen (Medium) for planning, working and advisor; tester gpt-5.6-luna for planning and working, advisor model not exposed by its harness.
 
-BLOCKED/amend cycles: 0 at lock.
+BLOCKED/amend cycles: 0 BLOCKED. Two amendments after lock: Amendment 1 (first tester pass, in the spec) and the screen amendment (a306914, `assert_screen`), both raised by the architect, not by the developer.
 
 | Where found | By | Problem | Resolution |
 | --- | --- | --- | --- |
@@ -163,3 +163,13 @@ BLOCKED/amend cycles: 0 at lock.
 | Draft review | consultant | `screen.rs` cannot reach 0 (the Complex Conditional in `screen_until`); heartbeat file "at most 6" optimistic; two assert-never loops unmentioned | Expectations restated (1 and 5 to 8) |
 | Draft review | consultant | `main.rs` anchor for `Cleanup` wrong (78-85); the scan needs a stated stager; `poll_until` belongs in `main.rs` | Fixed |
 | Draft review | consultant | The mutant "drop `--harness generic`" is equivalent (`sh` infers generic) | Replaced by helper mutants that can be observed |
+| Architect review | architect | A draft claim that `screen.rs` would reach 0 findings; the Complex Conditional stays. The five Code Duplication findings only cleared after the amendment folded the poll-and-assert tail into `assert_screen` (a306914) | Amendment; `screen.rs` 6 to 1 |
+| Tester pass | tester | The first tester session exited with code 134 during the Drop panic probe and sent no REPORT | Owner restarted it; resume ASSIGN pointing at the retained logs |
+| Tester pass | tester (resumed) | Old logs contaminated: stale `.orig` files and cargo runs not in the scratch root | Logs invalidated and rerun with absolute scratch roots and a cargo metadata check |
+| Tester pass | tester | Cleanup wiped all of `target/scratch/` (the architect's base scan and plans), not only its own directory | Architect rescanned; deviation recorded; later pass limited to its own directory |
+| Tester pass | tester | Production mutant m07 (display offset), m10 (heartbeat cadence) looked like survivors under `--lib` plus `--test daemon_cli` | Full unfiltered suite killed both (attach_cli scroll tests; presence `away_notice` tests); same filter lesson as 3j62 |
+| Tester pass | tester | m11 (heartbeat interval text +1 s) survives the full suite | Gap, not delivery path; row in `docs/verification-debt.md` |
+| Tester pass | tester | Helper mutants survive: start and detach success assertions (h01, h02), `activity_notices` skip(0) (h05), the two idle-before-working order asserts (h08), `poll_until` ignoring the deadline (h10), and `assert_screen` success, equality, failed-status stop and equality stop (H1 to H4) | h01, h02, h05, h10 and H1 to H4: no seam (helpers that no correct production run can fail); h08: gap; ledger rows for the three groups |
+| Architect review | architect | Own checks on the final tree: `cargo test` 75 result blocks ok, rc 0; clippy, fmt, `git diff --check` clean; CodeScene 745 to 732 | none needed |
+
+Change tags: `engineering` for `StartedDaemon` in `main.rs`, `poll_until`, `activity_notices`, `assert_screen` and the loops over the needles (each removes a repeated block a reader had to compare line by line). `CLAUDE_FIXTURE_SCRIPT` as a constant is `cs-driven` only by the finding it clears; it is kept because it names the 25-line script once. Architect miss: the "screen.rs to 0" claim; tester and architect miss: counting a filtered mutation run as the kill set (see 3j62).

@@ -3,7 +3,7 @@
 mod common;
 use common::pty::PtyHarness;
 use std::os::unix::fs::PermissionsExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Output, Stdio};
 use std::time::{Duration, Instant};
 
@@ -52,6 +52,22 @@ fn screen_contains_until(home: &Path, args: &[&str], expected: &str) -> Output {
     }
 }
 
+fn poll_until(
+    home: &Path,
+    args: &[&str],
+    timeout: Duration,
+    done: impl Fn(&str) -> bool,
+) -> Output {
+    let deadline = Instant::now() + timeout;
+    loop {
+        let output = run(home, args);
+        if done(&stdout(&output)) || Instant::now() >= deadline {
+            return output;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
 fn start_daemon_with_info_log(home: &Path) {
     let mut started = a2amx(home, &["daemon", "start"]);
     started.env("RUST_LOG", "info").env("NO_COLOR", "1");
@@ -81,6 +97,39 @@ struct Cleanup<'a>(&'a Path);
 impl Drop for Cleanup<'_> {
     fn drop(&mut self) {
         let _ = run(self.0, &["daemon", "stop", "--yes"]);
+    }
+}
+
+/// A temp a2amx root with its daemon started. Dropping it stops the daemon first; the temp dir is removed after,
+/// because a `Drop` impl runs before its fields drop.
+struct StartedDaemon {
+    dir: tempfile::TempDir,
+    home: PathBuf,
+}
+
+impl StartedDaemon {
+    fn start() -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path().join("state");
+        let started = Self { dir, home };
+        let output = run(&started.home, &["daemon", "start"]);
+        assert!(output.status.success(), "stderr: {}", stderr(&output));
+        started
+    }
+
+    fn detach(&self, flags: &[&str], command: &str) -> String {
+        let mut args = vec!["new", "--detach"];
+        args.extend_from_slice(flags);
+        args.extend_from_slice(&["--", "sh", "-c", command]);
+        let created = run(&self.home, &args);
+        assert!(created.status.success(), "stderr: {}", stderr(&created));
+        stdout(&created).trim().to_owned()
+    }
+}
+
+impl Drop for StartedDaemon {
+    fn drop(&mut self) {
+        let _ = run(&self.home, &["daemon", "stop", "--yes"]);
     }
 }
 
