@@ -141,6 +141,14 @@ fn poll_until(home: &Path, args: &[&str], timeout: Duration, done: impl Fn(&str)
   file belongs to), never a name filter alone: a survivor is classified only after the full targets ran. (In spec 3j62 six survivors were filter artifacts.)
 - The review record tags each change `engineering` or `cs-driven`; the architect expects `CLAUDE_FIXTURE_SCRIPT` to be tagged `cs-driven` unless the design read finds it clearer.
 
+## Amendment 1 (architect, after the first tester pass)
+
+CodeScene on the developer's diff: 745 to 737. `screen.rs` still has 5 Code Duplication findings (lines 57, 70, 83, 100, 176 of the candidate): six tests end with the same three lines, `screen_until(..)`, `assert!(output.status.success(), "stderr: {}", stderr(&output))`, `assert_eq!(stdout(&output), expected)`. A senior would name that check once. Change, in `tests/daemon_cli/screen.rs` only:
+
+- Replace `screen_until` by `fn assert_screen(home: &Path, args: &[&str], expected: &str)`: it polls exactly as `screen_until` does today (10 s deadline, 20 ms sleep, stops early on a failed status or on `stdout == expected`), then runs the two assertions above with the same messages. It returns nothing. The six callers (`screen_prints_trimmed_visible_rows`, `screen_resolves_session_name`, `screen_rows_keeps_only_the_last_lines`, `screen_reads_the_active_alternate_screen`, `screen_does_not_resize_or_detach_an_attached_session`, `screen_reads_the_last_screen_after_exit`, `screen_wide_character_is_not_duplicated`; seven in all) call it and drop their own two assertions. No caller reads the `Output`.
+- `main.rs`, `kill_and_down.rs` and `heartbeat_and_activity.rs` do not change. No sleep, deadline or expected string changes.
+- Acceptance additions: list diff still empty; CodeScene `screen.rs` expected to fall to 1 (the Complex Conditional in the helper's stop rule) and the total to about 732, not a gate. Tester: helper mutants (success assertion removed, equality assertion removed, early-return on failed status removed) and a rerun of the screen production mutants (trim, `--rows`, wide character, alternate screen, exit), full targets.
+
 ## Review record
 
 Models: architect Claude Sonnet 5.5, consultant Claude (pre-lock review).
