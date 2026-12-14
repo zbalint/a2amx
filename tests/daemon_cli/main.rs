@@ -38,6 +38,27 @@ fn stderr(output: &Output) -> String {
     String::from_utf8_lossy(&output.stderr).into_owned()
 }
 
+/// Runs `new --detach --harness generic <flags> -- sleep 60`, asserts it fails, and returns its stderr.
+fn rejected_new_stderr(home: &Path, flags: &[&str]) -> String {
+    let mut args = vec!["new", "--detach", "--harness", "generic"];
+    args.extend_from_slice(flags);
+    args.extend_from_slice(&["--", "sleep", "60"]);
+    let output = run(home, &args);
+    assert!(!output.status.success());
+    stderr(&output)
+}
+
+/// Lets a held session's queue settle for 5 s, then asserts `session` holds exactly one message line for which `is_notice` is true.
+fn assert_one_open_message(home: &Path, session: &str, is_notice: impl Fn(&str) -> bool) {
+    std::thread::sleep(Duration::from_secs(5));
+    let messages = run(home, &["messages", "--session", session]);
+    let count = stdout(&messages)
+        .lines()
+        .filter(|line| is_notice(line))
+        .count();
+    assert_eq!(count, 1, "{}", stdout(&messages));
+}
+
 fn screen_contains_until(home: &Path, args: &[&str], expected: &str) -> Output {
     let deadline = Instant::now() + Duration::from_secs(10);
     loop {
@@ -148,9 +169,10 @@ impl Drop for StartedDaemon {
     }
 }
 
+mod activity_notices;
 mod activity_start_reset;
 mod daemon_lifecycle;
-mod heartbeat_and_activity;
+mod heartbeat;
 mod kill_and_down;
 mod notice_pins;
 mod peer_exit_watch;
