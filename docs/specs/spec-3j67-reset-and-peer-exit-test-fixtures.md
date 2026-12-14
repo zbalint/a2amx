@@ -43,3 +43,9 @@ Developer, re-run by the architect: `cargo fmt --check`; `cargo clippy --all-tar
 | `fake_reset_composer` serves single and team tests | `reset.rs:58,85,223,618` and team tests | read |
 | The peer setup at `peer_exit_watch.rs:99-113` and `:208-222` is token-identical | `peer_exit_watch.rs` | read (consultant) |
 | `StartedDaemon::detach`/`detach_argv` | `main.rs:151,157` | read |
+
+## Amendment 1 (architect, 2026-12-14): the peer-exit duplication that remains is accepted
+
+The developer implemented section 2 exactly and the scan (staged, against `base-3j67`) shows 710 to 704 with nothing added; `reset.rs` Code Duplication 4 to 0, Large Method and Low Cohesion cleared, `team_reset.rs` clean (the preview test is 68 lines), and `peer_exit_watch.rs` still reports Code Duplication at `daemon_ended_peer_does_not_trigger_an_exit_message` and `team_down_peer_does_not_trigger_an_exit_message`. After `start_running_peer`, the two 12-line tests share only their shape: start a `watcher`, start the running peer, end the peer with one command (`kill` or `team down`), assert it succeeded, assert silence. The two watchers differ in how they run (`detach` runs `sh -c`, `detach_argv` does not), and unifying them changes the child process (rule 2). A shared body parameterized by the ending command would hide in each test which command is being pinned; a senior would leave two short tests as they are.
+
+Decision: section 5's "`peer_exit_watch.rs` Code Duplication gone" is replaced by "`peer_exit_watch.rs` Code Duplication: the two findings may remain; accepted, recorded in the review record as a similarity of two short tests that the finding cannot tell from a defect, not contorted". `start_running_peer` stays (it removes the 15 lines the two tests repeated). Tagged `engineering`. Nothing else changes; the developer continues with the full `cargo test` and the report.
