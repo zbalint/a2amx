@@ -28,20 +28,20 @@ stay verbatim. (b) A second fixture type for the "team file" tests: they only ne
 
 `main.rs`:
 
-- `StartedDaemon::detach_argv(&self, flags: &[&str], program: &[&str]) -> String` runs `new --detach <flags> -- <program...>`, asserts
+- `StartedDaemon::detach_argv(&self, rest: &[&str]) -> String` runs `new --detach <rest...>` (Amendment 1: one slice, the full argv after `--detach`, the caller writes the `--`), asserts
   success with the existing `"stderr: {}"` message and returns the trimmed stdout. It is the body of today's `detach`.
 - `StartedDaemon::start_with_info_log() -> Self` builds `Self` like `start()` but starts the daemon through the existing
   `start_daemon_with_info_log(&home)` (`RUST_LOG=info`, `NO_COLOR=1`), so `reset_times_out_when_second_step_stays_not_ready` gets the
   same teardown as its neighbours. `start_daemon_with_info_log` stays (`notice_pins.rs` and `reset_audit.rs` still call it). `start`
   and `start_with_info_log` share one private constructor of the temp root; no other new helper.
-- `detach(&self, flags, command)` becomes `self.detach_argv(flags, &["sh", "-c", command])`. Its signature and the argv it sends do
+- `detach(&self, flags, command)` builds `flags` plus `["--", "sh", "-c", command]` and calls `self.detach_argv(&rest)`. Its signature and the argv it sends do
   not change, so `kill_and_down.rs`, `heartbeat_and_activity.rs` and `screen.rs` are untouched.
 
 `peer_exit_watch.rs` and `reset.rs`:
 
 - Every test that starts a daemon uses `let daemon = StartedDaemon::start();` and `daemon.home` in place of the local
   `dir`/`home`/`Cleanup`/start lines. A test that needs a scratch directory for a fixture script writes it to `daemon.dir.path()`.
-- Every `run(home, ["new", "--detach", ...])` followed by the success assertion becomes one `daemon.detach_argv(flags, argv)` (or
+- Every `run(home, ["new", "--detach", ...])` followed by the success assertion becomes one `daemon.detach_argv(&[flags..., "--", program...])` (or
   `detach` where the program is `sh -c`), with the flags and the program arguments in the same order as before. The returned id is
   ignored where the test does not use it.
 - `reset_reports_not_ready_exited_and_unknown_sessions` has two `new` calls that assert success (its expected failures are the
@@ -97,6 +97,10 @@ Large Method tests in `reset.rs` by moving their bodies (they stay and are named
 - Tester mutation pass in a scratch snapshot, bounded as in AGENTS.md, every mutant run against ALL targets that can reach the line (`cargo test --lib`
   and every integration target; a survivor is classified only after the full targets ran). Production mutants over what these tests pin: the reset
   step sequence and its errors (draft_present, not_ready, busy, timeout), team reset file order and `--except`, the peer-exit message and its
-  suppression (daemon-ended peer, exited watcher, non-watching session, `team down`). Helper mutants: `detach_argv` dropping its flags, `detach_argv`
+  suppression (daemon-ended peer, exited watcher, non-watching session, `team down`). Helper mutants: `detach_argv` dropping its slice, `detach` dropping its flags, `detach` omitting `-c`, `detach_argv`
   not trimming the id, `detach_argv` without its success assertion, `StartedDaemon` `Drop` not stopping the daemon. Production mutants have identical kill sets before and after; helper mutants are killed.
 - The review record tags each change `engineering` or `cs-driven`.
+
+## Amendment 1 (architect, after the implementation scan)
+
+The architect's CodeScene scan of the first implementation (two-slice `detach_argv(flags, program)`) gave 732 to 729 but added one finding, `tests/daemon_cli/main.rs` String Heavy Function Arguments (0 to 1): the file-level share of string-slice arguments crossed its threshold. The owner allowed a design change that keeps behavior. Section 2 and Acceptance now state the one-slice shape `detach_argv(rest: &[&str])` (the full argv after `new --detach`, the caller writes `--`); `detach` keeps its signature and builds the slice. Every `new` argv stays byte-identical, and the three files that call `detach` are untouched. Re-scan of that shape: 732 to 728, none added. Mutation: the earlier tester pass covered the two-slice shape; the helper and the argv byte-identity are re-passed on the one-slice shape. No other rule changes.
