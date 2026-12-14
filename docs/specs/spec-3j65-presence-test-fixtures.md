@@ -102,3 +102,41 @@ Production code; the other presence test files; `tests/common/`; any other CodeS
 - Tester, request probe: in a scratch snapshot instrument `Client::request` AND `Attachment::send` (the `Mode` and `Redraw` frames bypass `request`) to record the `Debug` of each request per test (group by `std::thread::current().name()`; the test thread is named after the test, to be confirmed), with tokens redacted and random ids, lease codes and tempdir paths normalized. Compare the sorted record multisets before and after: identical except the two deliberate differences in rule 1.
 - Tester, mutation pass, bounded and isolated per AGENTS.md: production mutants on the code these tests pin, run before and after with identical kill sets: `src/daemon/views.rs:111` (`viewer.remote()?`), `views.rs:113-115` (present and away inverted), `src/daemon/remote.rs:146` (the `exit_code().is_none()` filter in `remote_members`; killed by the line 743 `Kill` path and the exit tests), `src/daemon/serve.rs:32` (the gateway role check), plus two from `src/daemon/admission.rs` or `reports.rs` that the tester proposes after reading them; helper mutants: drop the `attach` size, skip `exited_session`'s poll, `send_to_owner` sends another subject, `shutdown` omitted, `sender` reuses one directory; each classified (equivalent, unobservable, no seam, gap).
 - Review record per AGENTS.md.
+
+## Amendment 1 (architect, 2026-12-14): close the exited-member lease gap in the same candidate
+
+The tester's mutation pass (M3) found a gap that predates this spec and that no presence test touches: removing `session.exit_code().is_none()`
+in `remote_members` (`src/daemon/remote.rs:146`) survives `cargo test --test presence` and `cargo test --test human_inbound` in the committed tree.
+`issue_lease_code_requires_a_running_remote_member_of_the_team` (`tests/human_inbound/inbound_admission.rs:64`) never exercises it: `kill` removes a
+session from the registry (`src/daemon/launch.rs:502`), so a remote team member that has EXITED on its own, and stays listed as exited, is never
+checked. The filter decides who joins a remote-messaging lease, so it sits on the message-delivery path; the owner's direction (relayed by Majel,
+2026-12-14) is to close feasible gaps before the commit, not to record them.
+
+Scope grows by one file: `tests/human_inbound/inbound_admission.rs`, one new test; no other test in it changes. Everything else in sections 0 to 6
+stands, except that rule 3's "no test is added" and the list-parity acceptance apply to the presence crate only: `cargo test --test human_inbound -- --list`
+gains exactly one name.
+
+New test `issue_lease_code_skips_a_remote_member_that_has_exited` (a named test, not a row in an existing one):
+
+1. `start_confined_daemon_with_limits(limits_with(10, 17))`, `admin = Client::connect(dir.path())`, one scratch `tempfile::tempdir()`.
+2. Build the exiting member from the existing helper, without a new helper: `let Request::NewSession(mut session) =
+   new_session_request_with_remote(Some("exited-member"), &["sh", "-c", "exit 0"], Some(RemoteMode::Both)) else { unreachable!() }` (use `panic!` with a
+   message if the repository's lint forbids `unreachable!`), set `session.team = Some(team_scope("exit-team"))` and `session.cwd = Some(scratch.path().to_string_lossy().into_owned())`, and send
+   `Request::Confine { confine: ConfineRequest::default(), request: Box::new(Request::NewSession(session)) }`; the reply must be `Response::Created`.
+3. Wait for the exit with the loop already in this file at `inbound_admission.rs:481-494` (`Request::Explain` on the id from `Response::Created`, 10 s deadline, 10 ms sleep, until `info.exit_code.is_some()`); do not use `common::eventually` with `&mut admin` inside its closure (the future would borrow the closure's capture and not compile; `tests/daemon/session_creation.rs:519` connects a fresh client per probe instead). After the wait, `assert_eq!(info.exit_code, Some(0))` separately, so another exit code fails with its value and not as a timeout.
+4. `Request::IssueLeaseCode { team: "exit-team" }` must answer `Response::Error` with the message `no agent in this team has remote messaging enabled`
+   (with the filter removed it answers `LeaseCode` listing the exited member).
+5. Control: `create_confined_with_team(&mut admin, scratch, "running-member", Some(RemoteMode::Both), Some(team_scope("exit-team")))`, then `IssueLeaseCode` for
+   the same team must answer `LeaseCode` whose `agents` equal `["running-member (both)"]` (the exited member is not listed).
+6. `daemon.shutdown().await.unwrap()`.
+
+Order of effects: confined session creation, exit, list poll, first issue (a rejected issue stores nothing), second member creation, second issue. Claims: the
+filter and `issue_lease_code` at `src/daemon/remote.rs:141-190` (read); an exited session stays in the registry listed with its exit code and only
+`kill_session` removes it (`src/daemon/launch.rs:502`; read by the consultant for 3j64); `new_session_request_with_remote` returns a plain
+`Request::NewSession` with `team: None` (`tests/common/mod.rs:28-51`, read); `create_confined_with_team` starts `sleep 30` (`tests/common/mod.rs:76-111`, read);
+the helpers imported by `tests/human_inbound/main.rs` already include `new_session_request_with_remote`, `create_confined_with_team`, `limits_with`, `team_scope` and `ConfineRequest`
+(read). A confined remote team member with `sh -c` is accepted by the existing precedent `tests/relay/sync_and_members.rs:336-372` (read by the consultant; remote mode requires only confinement and a cwd, `src/daemon/session_request.rs:82-90`); that bwrap returns exactly 0 is not probed, hence the separate `assert_eq`.
+
+Acceptance additions: the new test passes; the tester shows mutant M3 killed by it (in the committed tree M3 survives `--test presence` and `--test human_inbound`; the tester also runs M3 against `--test relay`, where the only member that exits on its own, `relay/sync_and_members.rs:328`, is checked through `gateway_agents`, which filters on `exit_code` itself), and the other production mutants M1, M2, M4 to M6 keep
+at least their kill sets (the new test can only add kills); `cargo test --test human_inbound` green; CodeScene adds no finding in `inbound_admission.rs` (the test is about 50 lines). The developer's presence diff stays
+as it is. The review record names the amendment and the tester's M3 find.
