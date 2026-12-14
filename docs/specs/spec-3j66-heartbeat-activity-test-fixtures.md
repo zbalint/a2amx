@@ -91,3 +91,31 @@ It calls `activity_notices(text)` itself and carries the four needles as local c
 2. `cargo test --test daemon_cli`, `cargo clippy --all-targets -- -D warnings`, `cargo fmt --check`, `git diff --check`: clean; full `cargo test` rc 0 (known flake `attach_session::client_file_prefix_reaches_attached_session`: rerun once).
 3. `CS_DISABLE_VERSION_CHECK=1 scripts/codescene-count.sh scan --out <dir> --index` on the staged tree (stage the new files, scan, `git restore --staged .`), compared with `target/scratch/base-3j66`: rule 5 holds and the total falls.
 4. Tester mutation pass (scratch snapshot, bounded, each mutant isolated): production mutants, kill sets identical before and after the refactor: (a) `system_notice_blocked` guard removed in `heartbeat_digest` (`src/daemon/notices.rs:474-478`), expected killer `held_delivery_keeps_at_most_one_heartbeat_open`; (b) the same guard in `send_activity` (`:374-379`), expected `held_activity_delivery_keeps_at_most_one_open_message` (timing dependent: run twice and report each); (c) `changes.sort_by` removed (`:363`), expected the in-notice `a < p` checks of the order test (may survive: the known gap, `docs/verification-debt.md` activity-order row); (d) `!has_busy_peer ||` replaced by `false ||` (`:494`), expected `idle_watcher_skips_heartbeat_for_ready_peer`; (e) `watcher_ready &&` replaced by `true &&` (`:431`), expected `not_ready_watcher_does_not_receive_heartbeat`. Helper mutants, each named with its killing test or classified: refusal success check inverted, stderr substring dropped, `sleep 5` removed, count compared with `!= 1`, a needle swapped in the order helper, the `status.success()` after each first wait. Survivors per AGENTS.md classes; a mutant that also survives in the base is pre-existing (the tester runs those in the base snapshot too).
+
+## Amendment 1 (architect, 2026-12-14): the refusal helper returns stderr; the two activity tests share their watcher setup
+
+The developer reported BLOCKED: the scan of the section 2 shape adds `String Heavy Function Arguments` in `tests/daemon_cli/main.rs` (`assert_new_rejected` takes a `&Path`, a `&[&str]` and a `&str`, the same shape as the `detach_argv` finding of spec 3j64), and `starting_peers_send_no_activity_notice_until_they_work` stays a Large Method (74 lines: rustfmt puts the 16-element `&str` array on 16 lines, so replacing the `Vec<String>` did not shorten it). The architect read the scan (`compare` of `target/scratch/base-3j66` and the developer's candidate: 717 to 712, those two findings plus the accepted 73-line test as `added`) and the code and changes sections 2 and 3 as follows. The rest of the spec stands.
+
+1. `assert_new_rejected` is replaced in `main.rs` by
+
+```rust
+/// Runs `new --detach --harness generic <flags> -- sleep 60`, asserts it fails, and returns its stderr.
+fn rejected_new_stderr(home: &Path, flags: &[&str]) -> String
+```
+
+   The five call sites keep their own `assert!(stderr.contains(..), ..)` with today's literals and today's failure texts (the loop sites keep `"{value}: {}"`), so the second permitted exception of rule 1 (the failure text) is withdrawn; the first (`sleep 1` to `sleep 60`) stands. `main.rs` changes only the `mod` list, `rejected_new_stderr` and `assert_one_open_message` (rule 4). If `main.rs` still gains a finding, the developer reports it and does not add a parameter object.
+
+2. The order test and the starting-peers test both start the same watcher `w`: `--name w --harness generic --deliver auto`, one `--watch` per peer, `--activity-working-after`, `--activity-idle-after`, command `stty -echo; printf '\033[?2004h'; cat` (`heartbeat_and_activity.rs` lines 200-218 and 283-301 at `036118b`, read: only the watched peers and the two durations differ). That is real duplication, two callers, one responsibility. In `activity_notices.rs`:
+
+```rust
+/// Starts watcher `w` (generic harness, auto delivery) that watches `watch` and reports activity after `working_after` and `idle_after`.
+fn detach_activity_watcher(daemon: &StartedDaemon, watch: &[&str], working_after: Duration, idle_after: Duration)
+```
+
+   It formats each duration as `{secs}s` for the flags; the arguments the CLI receives stay `1s`, `1s` and `15s`, `1s`, `--watch p --watch a` and `--watch a --watch b` in their current order. The held-activity test starts a different watcher (`--deliver hold`, one watch, another command) and keeps its inline call.
+
+3. The starting-peers loop keeps the inline `run(.., &[..])` the developer wrote; the method is expected to fall under 70 lines with the watcher helper. If a finding on it remains after the helper, the developer reports the line count and the architect decides between accepting it and a further change; no helper is added for the loop.
+
+4. Claims (read): the two watcher blocks are identical apart from the watched peers and the durations (above); `Duration` is already imported in the module through `use super::*` (`main.rs:8`); the `String Heavy Function Arguments` rule counted `detach_argv` in spec 3j64 and cleared with a single slice parameter (the 3j64 record).
+
+Acceptance additions: `main.rs` has no added finding; `starting_peers_send_no_activity_notice_until_they_work` is not an added Large Method, or the developer reports its line count; the tester adds the watcher helper's mutants (a duration formatted wrong, a `--watch` omitted, `--deliver auto` changed) to the section 6.4 helper list.
