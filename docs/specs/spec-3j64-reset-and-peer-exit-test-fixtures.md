@@ -104,3 +104,24 @@ Large Method tests in `reset.rs` by moving their bodies (they stay and are named
 ## Amendment 1 (architect, after the implementation scan)
 
 The architect's CodeScene scan of the first implementation (two-slice `detach_argv(flags, program)`) gave 732 to 729 but added one finding, `tests/daemon_cli/main.rs` String Heavy Function Arguments (0 to 1): the file-level share of string-slice arguments crossed its threshold. The owner allowed a design change that keeps behavior. Section 2 and Acceptance now state the one-slice shape `detach_argv(rest: &[&str])` (the full argv after `new --detach`, the caller writes `--`); `detach` keeps its signature and builds the slice. Every `new` argv stays byte-identical, and the three files that call `detach` are untouched. Re-scan of that shape: 732 to 728, none added. Mutation: the earlier tester pass covered the two-slice shape; the helper and the argv byte-identity are re-passed on the one-slice shape. No other rule changes.
+
+## Amendment 2 (architect, owner direction relayed by Majel on 2026-12-14: fix feasible coverage gaps; no commit while P3 is open)
+
+The tester's pass found that `exited_watcher_does_not_receive_a_peer_exit_message` starts its peer with `sleep 30`, which never exits, so
+`observe_exit` never runs for it and the filter `watcher.exit_code().is_none()` (`src/daemon/notices.rs:275`) is never evaluated: mutant P3
+(drop that filter) survives the whole suite, in the committed tree as well. The consultant's pre-lock review of this change (read in source:
+an exited session stays in the registry, `messages --session` resolves it by name, `store::list` has no liveness filter) found the fix sound.
+
+Change (scope stays the same three files plus `docs/verification-debt.md`; test-only): in that one test, the peer program becomes
+`exit 4` (`daemon.detach(&["--name", "peer", "--harness", "generic"], "exit 4")`, replacing its `detach_argv` call), and after the peer is
+created the test waits `wait_for_list_line(&daemon.home, "peer", "exited(4)", "peer did not exit")` and then calls
+`assert_no_peer_exit_message(&daemon.home, "watcher")` as before. The watcher (`--watch peer`, `exit 0`, wait for `exited(0)`) is unchanged.
+Order: the watcher exits first and is seen as `exited(0)`; the peer then exits with code 4 and `observe_exit` runs with the watcher already
+exited, so with the filter the stored notice list is empty and without it one `peer exited: peer (code 4)` row is stored for the watcher.
+The P3 ledger row is not written (the mutant must be killed). Claims: an exited session stays in the registry and only `kill_session`
+removes one (`src/daemon/launch.rs:502`); `lookup::resolve_session` resolves the name from the same registry, but a name that failed to
+resolve passes through raw and lists nothing with success (`src/lookup.rs:18-22`), so the pin must be shown by the mutant, not assumed
+(read by the consultant). Acceptance additions: the tester kills P3 at least with this test and the failure text contains
+`peer exited: peer (code 4)`; the control mutant (the filter inverted to `exit_code().is_some()`) is killed by this test and by the watcher
+-receives tests; keeping `sleep 30` in the new test fails after 10 s with `peer did not exit`; every mutant runs against all targets that
+reach the line and is isolated. No other rule changes.
