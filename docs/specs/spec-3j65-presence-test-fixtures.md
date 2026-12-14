@@ -140,3 +140,20 @@ the helpers imported by `tests/human_inbound/main.rs` already include `new_sessi
 Acceptance additions: the new test passes; the tester shows mutant M3 killed by it (in the committed tree M3 survives `--test presence` and `--test human_inbound`; the tester also runs M3 against `--test relay`, where the only member that exits on its own, `relay/sync_and_members.rs:328`, is checked through `gateway_agents`, which filters on `exit_code` itself), and the other production mutants M1, M2, M4 to M6 keep
 at least their kill sets (the new test can only add kills); `cargo test --test human_inbound` green; CodeScene adds no finding in `inbound_admission.rs` (the test is about 50 lines). The developer's presence diff stays
 as it is. The review record names the amendment and the tester's M3 find.
+
+## Amendment 2 (architect, 2026-12-14): the new test goes to `remote_mode.rs`
+
+The developer reported BLOCKED: the new test fits in about 51 lines, but its position in `tests/human_inbound/inbound_admission.rs` (723 lines with it, three findings
+already) adds the file-level finding Overall Code Complexity (scan `target/scratch/3j65-dev-cand2` against `target/scratch/base-3j65`: 0 to 1). That contradicts
+Amendment 1's "no finding added". The architect verified the claim (the report's compare output) and resolves it by placement, not by accepting the finding:
+the test pins which sessions a remote lease admits (remote eligibility), which is what `tests/human_inbound/remote_mode.rs` (223 lines, one finding) already covers,
+while `inbound_admission.rs` holds lease expiry and inbound admission.
+
+Change to Amendment 1: the scope file `tests/human_inbound/inbound_admission.rs` is replaced by `tests/human_inbound/remote_mode.rs`; the new test
+`issue_lease_code_skips_a_remote_member_that_has_exited` is added there, and the developer reverts the test from `inbound_admission.rs` (that file must show no diff).
+In `remote_mode.rs` the polling loop is the same shape as the one at `inbound_admission.rs:481-494` (copied into the new test; `common::eventually` is still not used with
+`&mut admin`). Everything else in Amendment 1 stands (the six steps, the claims, the acceptance: the tester shows M3 killed against `--test presence`, `--test human_inbound` and
+`--test relay`). If the new test adds any finding in `remote_mode.rs`, the developer reports the exact finding and rule; a file-level aggregate is not accepted without the
+architect's decision. `cargo test --test human_inbound -- --list` gains exactly one name, as before. The imports of `tests/human_inbound/main.rs` apply to
+`remote_mode.rs` through `use super::*` (to be confirmed by the developer by compiling).
+
