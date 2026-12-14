@@ -54,28 +54,19 @@ for raw in sys.stdin.buffer:
 
 #[test]
 fn reset_uses_default_clear_sequence() {
-    let dir = tempfile::tempdir().unwrap();
-    let home = dir.path().join("state");
-    let _cleanup = Cleanup(&home);
-    let fixture = fake_reset_composer(dir.path());
-    assert!(run(&home, &["daemon", "start"]).status.success());
-    let created = run(
-        &home,
-        &[
-            "new",
-            "--detach",
-            "--name",
-            "worker",
-            "--harness",
-            "generic",
-            "--",
-            "python3",
-            "-u",
-            fixture.to_str().unwrap(),
-        ],
-    );
-    assert!(created.status.success(), "stderr: {}", stderr(&created));
-    let reset = run(&home, &["reset", "worker"]);
+    let daemon = StartedDaemon::start();
+    let fixture = fake_reset_composer(daemon.dir.path());
+    daemon.detach_argv(&[
+        "--name",
+        "worker",
+        "--harness",
+        "generic",
+        "--",
+        "python3",
+        "-u",
+        fixture.to_str().unwrap(),
+    ]);
+    let reset = run(&daemon.home, &["reset", "worker"]);
     assert!(
         reset.status.success(),
         "stdout: {}\nstderr: {}",
@@ -83,47 +74,38 @@ fn reset_uses_default_clear_sequence() {
         stderr(&reset)
     );
     assert_eq!(stdout(&reset), "reset s1: 1 step\n");
-    let screen = screen_contains_until(&home, &["screen", "worker"], "marker:/clear");
+    let screen = screen_contains_until(&daemon.home, &["screen", "worker"], "marker:/clear");
     assert!(screen.status.success(), "stderr: {}", stderr(&screen));
     assert!(stdout(&screen).contains("marker:/clear"));
 }
 
 #[test]
 fn reset_rejects_a_draft_without_typing() {
-    let dir = tempfile::tempdir().unwrap();
-    let home = dir.path().join("state");
-    let _cleanup = Cleanup(&home);
-    let fixture = fake_reset_composer(dir.path());
-    assert!(run(&home, &["daemon", "start"]).status.success());
-    let created = run(
-        &home,
-        &[
-            "new",
-            "--detach",
-            "--name",
-            "worker",
-            "--harness",
-            "generic",
-            "--",
-            "python3",
-            "-u",
-            fixture.to_str().unwrap(),
-        ],
-    );
-    assert!(created.status.success(), "stderr: {}", stderr(&created));
+    let daemon = StartedDaemon::start();
+    let fixture = fake_reset_composer(daemon.dir.path());
+    daemon.detach_argv(&[
+        "--name",
+        "worker",
+        "--harness",
+        "generic",
+        "--",
+        "python3",
+        "-u",
+        fixture.to_str().unwrap(),
+    ]);
     let args = vec![
         "--home".to_owned(),
-        home.to_string_lossy().into_owned(),
+        daemon.home.to_string_lossy().into_owned(),
         "attach".to_owned(),
         "worker".to_owned(),
     ];
-    let mut terminal = PtyHarness::spawn(&args, &home).unwrap();
+    let mut terminal = PtyHarness::spawn(&args, &daemon.home).unwrap();
     terminal
         .wait_for_text("worker", Duration::from_secs(10))
         .unwrap();
     terminal.send(b"draft").unwrap();
     std::thread::sleep(Duration::from_millis(200));
-    let reset = run(&home, &["reset", "worker"]);
+    let reset = run(&daemon.home, &["reset", "worker"]);
     assert!(!reset.status.success());
     assert!(
         stderr(&reset).contains("draft_present"),
@@ -135,50 +117,28 @@ fn reset_rejects_a_draft_without_typing() {
 
 #[test]
 fn reset_reports_not_ready_exited_and_unknown_sessions() {
-    let dir = tempfile::tempdir().unwrap();
-    let home = dir.path().join("state");
-    let _cleanup = Cleanup(&home);
-    assert!(run(&home, &["daemon", "start"]).status.success());
+    let daemon = StartedDaemon::start();
 
-    let not_ready = run(
-        &home,
-        &[
-            "new",
-            "--detach",
-            "--name",
-            "not-ready",
-            "--harness",
-            "generic",
-            "--",
-            "sleep",
-            "30",
-        ],
-    );
-    assert!(not_ready.status.success(), "stderr: {}", stderr(&not_ready));
-    let reset = run(&home, &["reset", "not-ready"]);
+    daemon.detach_argv(&[
+        "--name",
+        "not-ready",
+        "--harness",
+        "generic",
+        "--",
+        "sleep",
+        "30",
+    ]);
+    daemon.detach_argv(&["--name", "exited", "--harness", "generic", "--", "true"]);
+    let reset = run(&daemon.home, &["reset", "not-ready"]);
     assert!(!reset.status.success());
     assert!(stderr(&reset).contains("not_ready"), "{}", stderr(&reset));
     assert!(stderr(&reset).contains("step 1 of 1"), "{}", stderr(&reset));
 
-    let exited = run(
-        &home,
-        &[
-            "new",
-            "--detach",
-            "--name",
-            "exited",
-            "--harness",
-            "generic",
-            "--",
-            "true",
-        ],
-    );
-    assert!(exited.status.success(), "stderr: {}", stderr(&exited));
-    let reset = run(&home, &["reset", "exited"]);
+    let reset = run(&daemon.home, &["reset", "exited"]);
     assert!(!reset.status.success());
     assert!(stderr(&reset).contains("exited"), "{}", stderr(&reset));
 
-    let reset = run(&home, &["reset", "missing"]);
+    let reset = run(&daemon.home, &["reset", "missing"]);
     assert!(!reset.status.success());
     assert!(
         stderr(&reset).contains("unknown_session"),
@@ -189,157 +149,136 @@ fn reset_reports_not_ready_exited_and_unknown_sessions() {
 
 #[test]
 fn reset_times_out_when_second_step_stays_not_ready() {
-    let dir = tempfile::tempdir().unwrap();
-    let home = dir.path().join("state");
-    let _cleanup = Cleanup(&home);
-    let fixture = fake_timeout_composer(dir.path());
-    start_daemon_with_info_log(&home);
-    let created = run(
-        &home,
-        &[
-            "new",
-            "--detach",
-            "--name",
-            "worker",
-            "--harness",
-            "generic",
-            "--reset",
-            "/clear",
-            "--reset",
-            "/second",
-            "--",
-            "python3",
-            "-u",
-            fixture.to_str().unwrap(),
-        ],
-    );
-    assert!(created.status.success(), "stderr: {}", stderr(&created));
-    let reset = run(&home, &["reset", "worker"]);
+    let daemon = StartedDaemon::start_with_info_log();
+    let fixture = fake_timeout_composer(daemon.dir.path());
+    daemon.detach_argv(&[
+        "--name",
+        "worker",
+        "--harness",
+        "generic",
+        "--reset",
+        "/clear",
+        "--reset",
+        "/second",
+        "--",
+        "python3",
+        "-u",
+        fixture.to_str().unwrap(),
+    ]);
+    let reset = run(&daemon.home, &["reset", "worker"]);
     assert!(
         !reset.status.success(),
         "stdout: {}\n{}",
         stdout(&reset),
-        session_diagnostics(&home, "worker")
+        session_diagnostics(&daemon.home, "worker")
     );
     let message = stderr(&reset);
     assert!(
         message.contains("step_timeout: step 2 of 2 did not become ready"),
         "{message}\n{}",
-        session_diagnostics(&home, "worker")
+        session_diagnostics(&daemon.home, "worker")
     );
-    assert_reset_attempt_logged(&home, Some("step_timeout"), "Some((2, 2))");
-    let screen = screen_contains_until(&home, &["screen", "worker"], "marker:/clear");
+    assert_reset_attempt_logged(&daemon.home, Some("step_timeout"), "Some((2, 2))");
+    let screen = screen_contains_until(&daemon.home, &["screen", "worker"], "marker:/clear");
     assert!(
         screen.status.success(),
         "stderr: {}\n{}",
         stderr(&screen),
-        session_diagnostics(&home, "worker")
+        session_diagnostics(&daemon.home, "worker")
     );
     let text = stdout(&screen);
     assert!(
         text.contains("marker:/clear"),
         "{text:?}\n{}",
-        session_diagnostics(&home, "worker")
+        session_diagnostics(&daemon.home, "worker")
     );
     assert!(
         text.contains("got:/second"),
         "{text:?}\n{}",
-        session_diagnostics(&home, "worker")
+        session_diagnostics(&daemon.home, "worker")
     );
-    let retry = run(&home, &["reset", "worker"]);
+    let retry = run(&daemon.home, &["reset", "worker"]);
     assert!(
         !retry.status.success(),
         "{}",
-        session_diagnostics(&home, "worker")
+        session_diagnostics(&daemon.home, "worker")
     );
     assert!(
         !stderr(&retry).contains("busy"),
         "{}\n{}",
         stderr(&retry),
-        session_diagnostics(&home, "worker")
+        session_diagnostics(&daemon.home, "worker")
     );
     assert!(
         stderr(&retry).contains("not_ready"),
         "{}\n{}",
         stderr(&retry),
-        session_diagnostics(&home, "worker")
+        session_diagnostics(&daemon.home, "worker")
     );
 }
 
 #[test]
 fn reset_runs_configured_steps_in_order() {
-    let dir = tempfile::tempdir().unwrap();
-    let home = dir.path().join("state");
-    let _cleanup = Cleanup(&home);
-    let fixture = fake_reset_composer(dir.path());
-    assert!(run(&home, &["daemon", "start"]).status.success());
-    let created = run(
-        &home,
-        &[
-            "new",
-            "--detach",
-            "--name",
-            "worker",
-            "--harness",
-            "generic",
-            "--reset",
-            "/clear",
-            "--reset",
-            "/prewalk restart",
-            "--",
-            "python3",
-            "-u",
-            fixture.to_str().unwrap(),
-        ],
-    );
-    assert!(created.status.success(), "stderr: {}", stderr(&created));
-    let reset = run(&home, &["reset", "worker"]);
+    let daemon = StartedDaemon::start();
+    let fixture = fake_reset_composer(daemon.dir.path());
+    daemon.detach_argv(&[
+        "--name",
+        "worker",
+        "--harness",
+        "generic",
+        "--reset",
+        "/clear",
+        "--reset",
+        "/prewalk restart",
+        "--",
+        "python3",
+        "-u",
+        fixture.to_str().unwrap(),
+    ]);
+    let reset = run(&daemon.home, &["reset", "worker"]);
     assert!(
         reset.status.success(),
         "stdout: {}\nstderr: {}\n{}",
         stdout(&reset),
         stderr(&reset),
-        session_diagnostics(&home, "worker")
+        session_diagnostics(&daemon.home, "worker")
     );
     assert_eq!(
         stdout(&reset),
         "reset s1: 2 steps\n",
         "{}",
-        session_diagnostics(&home, "worker")
+        session_diagnostics(&daemon.home, "worker")
     );
-    let screen = screen_contains_until(&home, &["screen", "worker"], "got:/prewalk restart");
+    let screen = screen_contains_until(&daemon.home, &["screen", "worker"], "got:/prewalk restart");
     assert!(
         screen.status.success(),
         "stderr: {}\n{}",
         stderr(&screen),
-        session_diagnostics(&home, "worker")
+        session_diagnostics(&daemon.home, "worker")
     );
     let text = stdout(&screen);
     assert!(
         text.contains("marker:/clear"),
         "{text:?}\n{}",
-        session_diagnostics(&home, "worker")
+        session_diagnostics(&daemon.home, "worker")
     );
     assert!(
         text.contains("got:/prewalk restart"),
         "{text:?}\n{}",
-        session_diagnostics(&home, "worker")
+        session_diagnostics(&daemon.home, "worker")
     );
     assert!(
         text.find("marker:/clear") < text.find("got:/prewalk restart"),
         "{text:?}\n{}",
-        session_diagnostics(&home, "worker")
+        session_diagnostics(&daemon.home, "worker")
     );
 }
 
 #[test]
 fn team_reset_file_resets_sessions_in_file_order() {
-    let dir = tempfile::tempdir().unwrap();
-    let home = dir.path().join("state");
-    let _cleanup = Cleanup(&home);
-    let fixture = fake_reset_composer(dir.path());
-    std::fs::create_dir_all(home.join("config")).unwrap();
-    let file = home.join("config/team.toml");
+    let daemon = StartedDaemon::start();
+    let fixture = fake_reset_composer(daemon.dir.path());
+    let file = daemon.home.join("config/team.toml");
     std::fs::write(
         &file,
         format!(
@@ -350,12 +289,17 @@ fn team_reset_file_resets_sessions_in_file_order() {
         ),
     )
     .unwrap();
-    assert!(run(&home, &["daemon", "start"]).status.success());
     let file_arg = file.to_str().unwrap();
-    let started = run(&home, &["team", "up", "--detach", "--file", file_arg]);
+    let started = run(
+        &daemon.home,
+        &["team", "up", "--detach", "--file", file_arg],
+    );
     assert!(started.status.success(), "stderr: {}", stderr(&started));
 
-    let reset = run(&home, &["team", "reset", "--file", file_arg, "--yes"]);
+    let reset = run(
+        &daemon.home,
+        &["team", "reset", "--file", file_arg, "--yes"],
+    );
     assert!(
         reset.status.success(),
         "stdout: {}\nstderr: {}",
@@ -367,19 +311,16 @@ fn team_reset_file_resets_sessions_in_file_order() {
         "reset config-alpha s1: 1 step\nreset config-beta s2: 1 step\n"
     );
     for name in ["config-alpha", "config-beta"] {
-        let screen = screen_contains_until(&home, &["screen", name], "marker:/clear");
+        let screen = screen_contains_until(&daemon.home, &["screen", name], "marker:/clear");
         assert!(screen.status.success(), "stderr: {}", stderr(&screen));
     }
 }
 
 #[test]
 fn team_reset_reports_missing_and_exited_before_resetting_ready() {
-    let dir = tempfile::tempdir().unwrap();
-    let home = dir.path().join("state");
-    let _cleanup = Cleanup(&home);
-    let fixture = fake_reset_composer(dir.path());
-    std::fs::create_dir_all(home.join("config")).unwrap();
-    let file = home.join("config/team.toml");
+    let daemon = StartedDaemon::start();
+    let fixture = fake_reset_composer(daemon.dir.path());
+    let file = daemon.home.join("config/team.toml");
     std::fs::write(
         &file,
         format!(
@@ -391,7 +332,7 @@ fn team_reset_reports_missing_and_exited_before_resetting_ready() {
         ),
     )
     .unwrap();
-    let start_file = home.join("config/start.toml");
+    let start_file = daemon.home.join("config/start.toml");
     std::fs::write(
         &start_file,
         format!(
@@ -401,12 +342,17 @@ fn team_reset_reports_missing_and_exited_before_resetting_ready() {
         ),
     )
     .unwrap();
-    assert!(run(&home, &["daemon", "start"]).status.success());
     let start_file_arg = start_file.to_str().unwrap();
-    let started = run(&home, &["team", "up", "--detach", "--file", start_file_arg]);
+    let started = run(
+        &daemon.home,
+        &["team", "up", "--detach", "--file", start_file_arg],
+    );
     assert!(started.status.success(), "stderr: {}", stderr(&started));
     let file_arg = file.to_str().unwrap();
-    let reset = run(&home, &["team", "reset", "--file", file_arg, "--yes"]);
+    let reset = run(
+        &daemon.home,
+        &["team", "reset", "--file", file_arg, "--yes"],
+    );
 
     assert!(
         reset.status.success(),
@@ -422,12 +368,9 @@ fn team_reset_reports_missing_and_exited_before_resetting_ready() {
 
 #[test]
 fn team_reset_continues_after_a_not_ready_session_and_fails() {
-    let dir = tempfile::tempdir().unwrap();
-    let home = dir.path().join("state");
-    let _cleanup = Cleanup(&home);
-    let fixture = fake_reset_composer(dir.path());
-    std::fs::create_dir_all(home.join("config")).unwrap();
-    let file = home.join("config/team.toml");
+    let daemon = StartedDaemon::start();
+    let fixture = fake_reset_composer(daemon.dir.path());
+    let file = daemon.home.join("config/team.toml");
     std::fs::write(
         &file,
         format!(
@@ -439,11 +382,16 @@ fn team_reset_continues_after_a_not_ready_session_and_fails() {
         ),
     )
     .unwrap();
-    assert!(run(&home, &["daemon", "start"]).status.success());
     let file_arg = file.to_str().unwrap();
-    let started = run(&home, &["team", "up", "--detach", "--file", file_arg]);
+    let started = run(
+        &daemon.home,
+        &["team", "up", "--detach", "--file", file_arg],
+    );
     assert!(started.status.success(), "stderr: {}", stderr(&started));
-    let reset = run(&home, &["team", "reset", "--file", file_arg, "--yes"]);
+    let reset = run(
+        &daemon.home,
+        &["team", "reset", "--file", file_arg, "--yes"],
+    );
 
     assert!(!reset.status.success(), "stdout: {}", stdout(&reset));
     assert_eq!(
@@ -458,12 +406,9 @@ fn team_reset_continues_after_a_not_ready_session_and_fails() {
 
 #[test]
 fn team_reset_except_leaves_the_named_session_untouched() {
-    let dir = tempfile::tempdir().unwrap();
-    let home = dir.path().join("state");
-    let _cleanup = Cleanup(&home);
-    let fixture = fake_reset_composer(dir.path());
-    std::fs::create_dir_all(home.join("config")).unwrap();
-    let file = home.join("config/team.toml");
+    let daemon = StartedDaemon::start();
+    let fixture = fake_reset_composer(daemon.dir.path());
+    let file = daemon.home.join("config/team.toml");
     std::fs::write(
         &file,
         format!(
@@ -474,12 +419,14 @@ fn team_reset_except_leaves_the_named_session_untouched() {
         ),
     )
     .unwrap();
-    assert!(run(&home, &["daemon", "start"]).status.success());
     let file_arg = file.to_str().unwrap();
-    let started = run(&home, &["team", "up", "--detach", "--file", file_arg]);
+    let started = run(
+        &daemon.home,
+        &["team", "up", "--detach", "--file", file_arg],
+    );
     assert!(started.status.success(), "stderr: {}", stderr(&started));
     let reset = run(
-        &home,
+        &daemon.home,
         &[
             "team",
             "reset",
@@ -495,7 +442,7 @@ fn team_reset_except_leaves_the_named_session_untouched() {
 
     assert!(reset.status.success(), "stderr: {}", stderr(&reset));
     assert_eq!(stdout(&reset), "reset config-reset s2: 1 step\n");
-    let keep_screen = run(&home, &["screen", "config-keep"]);
+    let keep_screen = run(&daemon.home, &["screen", "config-keep"]);
     assert!(
         keep_screen.status.success(),
         "stderr: {}",
@@ -506,12 +453,9 @@ fn team_reset_except_leaves_the_named_session_untouched() {
 
 #[test]
 fn team_reset_requires_yes_for_nonterminal_invocation() {
-    let dir = tempfile::tempdir().unwrap();
-    let home = dir.path().join("state");
-    let _cleanup = Cleanup(&home);
-    let fixture = fake_reset_composer(dir.path());
-    std::fs::create_dir_all(home.join("config")).unwrap();
-    let file = home.join("config/team.toml");
+    let daemon = StartedDaemon::start();
+    let fixture = fake_reset_composer(daemon.dir.path());
+    let file = daemon.home.join("config/team.toml");
     std::fs::write(
         &file,
         format!(
@@ -522,11 +466,13 @@ fn team_reset_requires_yes_for_nonterminal_invocation() {
         ),
     )
     .unwrap();
-    assert!(run(&home, &["daemon", "start"]).status.success());
     let file_arg = file.to_str().unwrap();
-    let started = run(&home, &["team", "up", "--detach", "--file", file_arg]);
+    let started = run(
+        &daemon.home,
+        &["team", "up", "--detach", "--file", file_arg],
+    );
     assert!(started.status.success(), "stderr: {}", stderr(&started));
-    let reset = run(&home, &["team", "reset", "--file", file_arg]);
+    let reset = run(&daemon.home, &["team", "reset", "--file", file_arg]);
 
     assert!(!reset.status.success());
     assert_eq!(stdout(&reset), "config-alpha s1\nconfig-beta s2\n");
@@ -535,7 +481,7 @@ fn team_reset_requires_yes_for_nonterminal_invocation() {
         "a2amx: refusing to reset: 2 running session(s); pass --yes to reset them\n"
     );
     for name in ["config-alpha", "config-beta"] {
-        let screen = run(&home, &["screen", name]);
+        let screen = run(&daemon.home, &["screen", name]);
         assert!(screen.status.success(), "stderr: {}", stderr(&screen));
         assert!(!stdout(&screen).contains("marker:/clear"));
     }
@@ -543,31 +489,22 @@ fn team_reset_requires_yes_for_nonterminal_invocation() {
 
 #[test]
 fn team_reset_accepts_explicit_names_and_rejects_file_name_mix() {
-    let dir = tempfile::tempdir().unwrap();
-    let home = dir.path().join("state");
-    let _cleanup = Cleanup(&home);
-    let fixture = fake_reset_composer(dir.path());
-    assert!(run(&home, &["daemon", "start"]).status.success());
+    let daemon = StartedDaemon::start();
+    let fixture = fake_reset_composer(daemon.dir.path());
     for name in ["alpha", "beta"] {
-        let created = run(
-            &home,
-            &[
-                "new",
-                "--detach",
-                "--name",
-                name,
-                "--harness",
-                "generic",
-                "--",
-                "python3",
-                "-u",
-                fixture.to_str().unwrap(),
-            ],
-        );
-        assert!(created.status.success(), "stderr: {}", stderr(&created));
+        daemon.detach_argv(&[
+            "--name",
+            name,
+            "--harness",
+            "generic",
+            "--",
+            "python3",
+            "-u",
+            fixture.to_str().unwrap(),
+        ]);
     }
 
-    let reset = run(&home, &["team", "reset", "alpha", "beta", "--yes"]);
+    let reset = run(&daemon.home, &["team", "reset", "alpha", "beta", "--yes"]);
     assert!(
         reset.status.success(),
         "stdout: {}\nstderr: {}",
@@ -579,15 +516,14 @@ fn team_reset_accepts_explicit_names_and_rejects_file_name_mix() {
         "reset alpha s1: 1 step\nreset beta s2: 1 step\n"
     );
 
-    std::fs::create_dir_all(home.join("config")).unwrap();
-    let file = home.join("config/team.toml");
+    let file = daemon.home.join("config/team.toml");
     std::fs::write(
         &file,
         "[[session]]\nname = \"alpha\"\ncommand = [\"cat\"]\n",
     )
     .unwrap();
     let mixed = run(
-        &home,
+        &daemon.home,
         &[
             "team",
             "reset",
@@ -607,10 +543,7 @@ fn team_reset_accepts_explicit_names_and_rejects_file_name_mix() {
 
 #[test]
 fn new_rejects_invalid_reset_configuration() {
-    let dir = tempfile::tempdir().unwrap();
-    let home = dir.path().join("state");
-    let _cleanup = Cleanup(&home);
-    assert!(run(&home, &["daemon", "start"]).status.success());
+    let daemon = StartedDaemon::start();
 
     let cases = [
         (
@@ -659,7 +592,7 @@ fn new_rejects_invalid_reset_configuration() {
         ),
     ];
     for (args, expected) in cases {
-        let output = run_owned(&home, &args);
+        let output = run_owned(&daemon.home, &args);
         assert!(!output.status.success(), "{args:?}");
         assert!(
             stderr(&output).contains(expected),
@@ -674,45 +607,36 @@ fn new_rejects_invalid_reset_configuration() {
         too_many.push("/clear".to_owned());
     }
     too_many.extend(["--".to_owned(), "true".to_owned()]);
-    let output = run_owned(&home, &too_many);
+    let output = run_owned(&daemon.home, &too_many);
     assert!(!output.status.success());
     assert!(stderr(&output).contains("at most 8 steps"));
 }
 
 #[test]
 fn reset_rejects_a_concurrent_request_as_busy() {
-    let dir = tempfile::tempdir().unwrap();
-    let home = dir.path().join("state");
-    let _cleanup = Cleanup(&home);
-    let fixture = fake_reset_composer(dir.path());
-    assert!(run(&home, &["daemon", "start"]).status.success());
-    let created = run(
-        &home,
-        &[
-            "new",
-            "--detach",
-            "--name",
-            "worker",
-            "--harness",
-            "generic",
-            "--reset",
-            "/clear",
-            "--reset",
-            "/second",
-            "--",
-            "python3",
-            "-u",
-            fixture.to_str().unwrap(),
-        ],
-    );
-    assert!(created.status.success(), "stderr: {}", stderr(&created));
-    let first = a2amx(&home, &["reset", "worker"])
+    let daemon = StartedDaemon::start();
+    let fixture = fake_reset_composer(daemon.dir.path());
+    daemon.detach_argv(&[
+        "--name",
+        "worker",
+        "--harness",
+        "generic",
+        "--reset",
+        "/clear",
+        "--reset",
+        "/second",
+        "--",
+        "python3",
+        "-u",
+        fixture.to_str().unwrap(),
+    ]);
+    let first = a2amx(&daemon.home, &["reset", "worker"])
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
         .expect("spawn first reset");
     std::thread::sleep(Duration::from_millis(200));
-    let second = run(&home, &["reset", "worker"]);
+    let second = run(&daemon.home, &["reset", "worker"]);
     assert!(
         !second.status.success(),
         "second reset unexpectedly succeeded"
@@ -725,12 +649,9 @@ fn reset_rejects_a_concurrent_request_as_busy() {
 
 #[test]
 fn team_reset_characterizes_confirm_no_and_attached_preview() {
-    let dir = tempfile::tempdir().unwrap();
-    let home = dir.path().join("state");
-    let _cleanup = Cleanup(&home);
-    let fixture = fake_reset_composer(dir.path());
-    std::fs::create_dir_all(home.join("config")).unwrap();
-    let file = home.join("config/team.toml");
+    let daemon = StartedDaemon::start();
+    let fixture = fake_reset_composer(daemon.dir.path());
+    let file = daemon.home.join("config/team.toml");
     std::fs::write(
         &file,
         format!(
@@ -739,30 +660,35 @@ fn team_reset_characterizes_confirm_no_and_attached_preview() {
         ),
     )
     .unwrap();
-    assert!(run(&home, &["daemon", "start"]).status.success());
     let file_arg = file.to_str().unwrap();
     assert!(
-        run(&home, &["team", "up", "--detach", "--file", file_arg])
-            .status
-            .success()
+        run(
+            &daemon.home,
+            &["team", "up", "--detach", "--file", file_arg]
+        )
+        .status
+        .success()
     );
 
     // Attach to cfg-alpha in a PTY so it is marked attached.
     let mut attached_pty = PtyHarness::spawn(
         &[
             "--home".to_string(),
-            home.to_str().unwrap().to_string(),
+            daemon.home.to_str().unwrap().to_string(),
             "attach".to_string(),
             "cfg-alpha".to_string(),
         ],
-        dir.path(),
+        daemon.dir.path(),
     )
     .unwrap();
     let wait = Duration::from_secs(5);
     attached_pty.wait_for_text("[s1]", wait).ok();
 
     // Without --include-attached, cfg-alpha is skipped with exact line.
-    let skipped = run(&home, &["team", "reset", "--file", file_arg, "--yes"]);
+    let skipped = run(
+        &daemon.home,
+        &["team", "reset", "--file", file_arg, "--yes"],
+    );
     assert!(skipped.status.success());
     assert_eq!(
         stdout(&skipped),
@@ -771,7 +697,7 @@ fn team_reset_characterizes_confirm_no_and_attached_preview() {
 
     // Non-terminal with --include-attached prints preview with ` (attached)` before refusing.
     let nonterm = run(
-        &home,
+        &daemon.home,
         &["team", "reset", "--file", file_arg, "--include-attached"],
     );
     assert!(!nonterm.status.success());
@@ -785,14 +711,14 @@ fn team_reset_characterizes_confirm_no_and_attached_preview() {
     let mut pty = PtyHarness::spawn(
         &[
             "--home".to_string(),
-            home.to_str().unwrap().to_string(),
+            daemon.home.to_str().unwrap().to_string(),
             "team".to_string(),
             "reset".to_string(),
             "--file".to_string(),
             file_arg.to_string(),
             "--include-attached".to_string(),
         ],
-        dir.path(),
+        daemon.dir.path(),
     )
     .unwrap();
     pty.wait_for_text(
@@ -810,24 +736,23 @@ fn team_reset_characterizes_confirm_no_and_attached_preview() {
 
 #[test]
 fn team_reset_exited_only_skips_confirmation_without_yes() {
-    let dir = tempfile::tempdir().unwrap();
-    let home = dir.path().join("state");
-    let _cleanup = Cleanup(&home);
-    std::fs::create_dir_all(home.join("config")).unwrap();
-    let file = home.join("config/team.toml");
+    let daemon = StartedDaemon::start();
+    let file = daemon.home.join("config/team.toml");
     std::fs::write(
         &file,
         "[[session]]\nname = \"alpha\"\ncommand = [\"true\"]\n",
     )
     .unwrap();
-    assert!(run(&home, &["daemon", "start"]).status.success());
     let file_arg = file.to_str().unwrap();
-    let started = run(&home, &["team", "up", "--detach", "--file", file_arg]);
+    let started = run(
+        &daemon.home,
+        &["team", "up", "--detach", "--file", file_arg],
+    );
     assert!(started.status.success(), "stderr: {}", stderr(&started));
 
     let mut waited = 0;
     loop {
-        let status = run(&home, &["team", "status", "--file", file_arg]);
+        let status = run(&daemon.home, &["team", "status", "--file", file_arg]);
         if stdout(&status).contains("exited") {
             break;
         }
@@ -836,7 +761,7 @@ fn team_reset_exited_only_skips_confirmation_without_yes() {
         std::thread::sleep(Duration::from_millis(50));
     }
 
-    let reset = run(&home, &["team", "reset", "--file", file_arg]);
+    let reset = run(&daemon.home, &["team", "reset", "--file", file_arg]);
     assert!(reset.status.success(), "stderr: {}", stderr(&reset));
     assert_eq!(stdout(&reset), "skipped config-alpha s1 (exited)\n");
     assert_eq!(stderr(&reset), "");

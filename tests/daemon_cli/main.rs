@@ -108,19 +108,34 @@ struct StartedDaemon {
 }
 
 impl StartedDaemon {
-    fn start() -> Self {
+    fn new_root() -> Self {
         let dir = tempfile::tempdir().unwrap();
         let home = dir.path().join("state");
-        let started = Self { dir, home };
+        Self { dir, home }
+    }
+
+    fn start() -> Self {
+        let started = Self::new_root();
         let output = run(&started.home, &["daemon", "start"]);
         assert!(output.status.success(), "stderr: {}", stderr(&output));
         started
     }
 
+    fn start_with_info_log() -> Self {
+        let started = Self::new_root();
+        start_daemon_with_info_log(&started.home);
+        started
+    }
+
     fn detach(&self, flags: &[&str], command: &str) -> String {
+        let mut rest = flags.to_vec();
+        rest.extend_from_slice(&["--", "sh", "-c", command]);
+        self.detach_argv(&rest)
+    }
+
+    fn detach_argv(&self, rest: &[&str]) -> String {
         let mut args = vec!["new", "--detach"];
-        args.extend_from_slice(flags);
-        args.extend_from_slice(&["--", "sh", "-c", command]);
+        args.extend_from_slice(rest);
         let created = run(&self.home, &args);
         assert!(created.status.success(), "stderr: {}", stderr(&created));
         stdout(&created).trim().to_owned()
