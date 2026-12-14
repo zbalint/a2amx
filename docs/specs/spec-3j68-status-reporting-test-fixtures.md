@@ -62,3 +62,26 @@ Line counts after the change (consultant hand count, rustfmt expanded): the latc
 The tester's gap probe found that `ungrouped_session_attach_status_has_no_members` (section 2.5) runs alone, so a mutant that lets an ungrouped status list the members of other teams (the ungrouped branch includes every session that has a team) survives: the old combined test killed it because the team `other` existed. The split introduced this gap, so it is closed in this candidate.
 
 Change to section 2.5, third test only: `ungrouped_session_attach_status_has_no_members` first creates one team member of another team, `common::new_team_agent(&mut admin, dir.path(), Some("other"), Harness::Generic, Deliver::Auto, Some(team_scope("other")), &[], &[])` (the same call the team test makes for its `other` member), then the ungrouped `sleep 30` session, then `attach_status` on the ungrouped session and `assert!(info.members.is_empty())`. The other-team member is created before the ungrouped session attaches and stays running. Test names and the count of 71 do not change. Acceptance addition: the tester's mutant (ungrouped branch lists all sessions that have a team) is killed by this test, and the unmutated test passes 3 times; the other mutants keep the kills reported in m_13231 (not rerun). Order of side effects is unchanged: the daemon is shut down at the end of the test.
+
+## Review record
+
+Models: architect Claude Sonnet 5.5; consultant claude-opus-5-5; developer Gemini 4 Hydrogen (Medium); tester gpt-5.6-luna.
+
+BLOCKED/amend cycles: 0 BLOCKED; 1 amendment (Amendment 1, a gap the tester found in the split).
+
+| Where found | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| Draft review | consultant | The draft's split of `stable_and_legacy_...` observed only an attachment that never changed; the original ran after a status change, so the mutant "`last` not updated after the first send" would have survived | Stable observation stays in `opted_in_...`; only the legacy Plain part moves (`legacy_attachment_receives_no_status_frames`); the mutant is in the mutation plan |
+| Draft review | consultant | The test kept the name `..._and_generic_never_starting` after its generic part moved (the 3j67 lesson again) | Renamed `attach_status_reports_claude_starting_latch_then_held` |
+| Draft review | consultant | The caller counts were wrong (ten wait sites, not eleven) and the vector reader at line 524 was missed | Counts corrected; 524 reads the returned summary; the redundant follow-up `assert_eq!` at 409-417 deleted |
+| Draft review | consultant | The failure text of `attach_status` and the new `use` lines were not allowed for; the post-change line estimates for two tests were 4-6 lines too low | Allowance and imports added; estimates revised (the scan then measured 99 and 101) |
+| Tester pass | tester | Gap introduced by the split: `ungrouped_session_attach_status_has_no_members` ran alone, so a mutant listing the members of other teams survived; the old combined test killed it because team `other` existed. The architect's draft and the consultant's review both missed it | Amendment 1: the test creates an other-team member first; developer 3 of 3 and tester 3 of 3 kills; the counterfactual without the member survives |
+| Tester pass | tester | First mutant of the re-pass changed the `Some(team)` branch, not the ungrouped branch, and passed | Discarded as not evidence (logged by the tester); the right branch was mutated and killed |
+
+Surviving mutants: none from the tester (every pass-1 behavior mutant, every helper mutant and the Amendment 1 mutant killed or classified); no ledger row.
+
+Final checks (architect, final tree): fmt, clippy and `git diff --check` clean; full `cargo test` rc 0; `--list` 71 (68 minus the renamed name plus it and three new tests); CodeScene 704 to 698, none added.
+
+Accepted findings still in `status_reporting.rs` (6 of 12): Large Method in `opted_in_attachments_receive_initial_and_changed_status_only` (99 lines) and `team_attachment_status_lists_sorted_members_and_exited_state` (101 lines): each keeps a 24-line `NewSession` literal with fields that differ from every helper (rows, name) and its own assertions; a parameter object for the literal would not make the code easier to read; three Large Assertion Blocks (the activity-age sequence and two member-predicate blocks): rustfmt expansion of iterator predicates, one named helper per predicate would be single-use; Low Cohesion: the two pure unit tests at the top call nothing shared, a later spec may move them.
+
+Change tags: `engineering` for the merged `create_claude`, `team_scope`, `attach_status`, `eventually_session`, the three new tests (each pins one behavior), the rename and the deleted redundant assertion. No `cs-driven` change.

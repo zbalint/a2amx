@@ -1,5 +1,9 @@
 use super::*;
 
+use std::path::Path;
+
+use a2amx::wire::StatusInfo;
+
 #[test]
 fn activity_age_preserves_same_state_and_resets_on_transition() {
     use a2amx::session::observe_activity;
@@ -47,7 +51,7 @@ fn duration_display_floors_at_unit_boundaries() {
     }
 }
 
-async fn create_claude(client: &mut Client, command: &str) -> String {
+async fn create_claude(client: &mut Client, command: &str, team: Option<TeamScope>) -> String {
     match client
         .request(Request::NewSession(NewSession {
             argv: vec!["sh".into(), "-c".into(), command.into()],
@@ -63,7 +67,7 @@ async fn create_claude(client: &mut Client, command: &str) -> String {
             deliver: Some(a2amx::harness::Deliver::Auto),
             heartbeat: None,
             activity: None,
-            team: None,
+            team,
             role: None,
             remote: None,
         }))
@@ -75,32 +79,46 @@ async fn create_claude(client: &mut Client, command: &str) -> String {
     }
 }
 
-async fn create_claude_team(client: &mut Client, command: &str, team: TeamScope) -> String {
-    match client
-        .request(Request::NewSession(NewSession {
-            argv: vec!["sh".into(), "-c".into(), command.into()],
-            cols: 40,
-            rows: 5,
-            cwd: None,
-            env: vec![],
-            reset: vec![],
-            control_from: vec![],
-            watch: vec![],
-            name: None,
-            harness: a2amx::harness::Harness::Claude,
-            deliver: Some(a2amx::harness::Deliver::Auto),
-            heartbeat: None,
-            activity: None,
-            team: Some(team),
-            role: None,
-            remote: None,
-        }))
+fn team_scope(name: &str) -> TeamScope {
+    TeamScope {
+        name: name.into(),
+        private: false,
+        allow: Vec::new(),
+        agents: Vec::new(),
+    }
+}
+
+async fn attach_status(dir: &Path, id: &str, force: bool, size: Size) -> (Attachment, StatusInfo) {
+    let mut attachment = Client::connect(dir)
         .await
         .unwrap()
-    {
-        Response::Created { session } => session,
-        response => panic!("unexpected creation response: {response:?}"),
-    }
+        .attach(id, force, size, AttachMode::Status { top_rows: 0 })
+        .await
+        .unwrap();
+    assert!(matches!(next(&mut attachment).await, ServerFrame::Data(_)));
+    let info = match next(&mut attachment).await {
+        ServerFrame::Status(info) => info,
+        frame => panic!("{id}: expected a status frame, got {frame:?}"),
+    };
+    (attachment, info)
+}
+
+async fn eventually_session(
+    client: &mut Client,
+    id: &str,
+    predicate: impl Fn(&SessionSummary) -> bool,
+) -> SessionSummary {
+    let sessions = eventually_sessions(client, |sessions| {
+        sessions
+            .iter()
+            .find(|session| session.id == id)
+            .is_some_and(&predicate)
+    })
+    .await;
+    sessions
+        .into_iter()
+        .find(|session| session.id == id)
+        .unwrap()
 }
 
 #[tokio::test]
@@ -144,36 +162,18 @@ async fn list_activity_reports_working_then_idle_and_non_ready_working() {
 }
 
 #[tokio::test]
-async fn attach_status_reports_starting_latch_and_generic_never_starting() {
+async fn attach_status_reports_claude_starting_latch_then_held() {
     let (dir, daemon) = common::start_daemon().await;
     let mut admin = Client::connect(dir.path()).await.unwrap();
-    let team = TeamScope {
-        name: "activity".into(),
-        private: false,
-        allow: Vec::new(),
-        agents: Vec::new(),
-    };
-    let claude = create_claude_team(
+    let team = team_scope("activity");
+    let claude = create_claude(
         &mut admin,
         r#"sleep 2; printf '\033[2J\033[?2004h\033[2;1H'; i=0; while [ "$i" -lt 40 ]; do printf '─'; i=$((i+1)); done; printf '\033[3;1H❯ \033[4;1H'; i=0; while [ "$i" -lt 40 ]; do printf '─'; i=$((i+1)); done; printf '\033[3;3H\033[?25h'; sleep 3; printf '\033[2J\033[HEnter to confirm · Esc to cancel'; sleep 30"#,
-        team,
+        Some(team),
     )
     .await;
-    let mut attachment = Client::connect(dir.path())
-        .await
-        .unwrap()
-        .attach(
-            &claude,
-            false,
-            Size { cols: 40, rows: 5 },
-            AttachMode::Status { top_rows: 0 },
-        )
-        .await
-        .unwrap();
-    assert!(matches!(next(&mut attachment).await, ServerFrame::Data(_)));
-    let ServerFrame::Status(initial) = next(&mut attachment).await else {
-        panic!("initial status frame");
-    };
+    let (mut attachment, initial) =
+        attach_status(dir.path(), &claude, false, Size { cols: 40, rows: 5 }).await;
     assert!(initial.starting);
 
     let mut saw_ready = false;
@@ -189,24 +189,8 @@ async fn attach_status_reports_starting_latch_and_generic_never_starting() {
         }
     }
     tokio::time::sleep(Duration::from_millis(14_500)).await;
-    let mut held_attachment = Client::connect(dir.path())
-        .await
-        .unwrap()
-        .attach(
-            &claude,
-            true,
-            Size { cols: 40, rows: 5 },
-            AttachMode::Status { top_rows: 0 },
-        )
-        .await
-        .unwrap();
-    assert!(matches!(
-        next(&mut held_attachment).await,
-        ServerFrame::Data(_)
-    ));
-    let ServerFrame::Status(held_status) = next(&mut held_attachment).await else {
-        panic!("held status frame");
-    };
+    let (_held_attachment, held_status) =
+        attach_status(dir.path(), &claude, true, Size { cols: 40, rows: 5 }).await;
     assert!(held_status.hold.is_some());
     assert!(!held_status.starting);
     assert!(
@@ -215,27 +199,17 @@ async fn attach_status_reports_starting_latch_and_generic_never_starting() {
             .iter()
             .any(|member| member.id == claude && member.held)
     );
+    daemon.shutdown().await.unwrap();
+}
 
+#[tokio::test]
+async fn generic_session_attach_status_is_never_starting() {
+    let (dir, daemon) = common::start_daemon().await;
+    let mut admin = Client::connect(dir.path()).await.unwrap();
     let generic = create(&mut admin, &["sh", "-c", "sleep 30"], vec![]).await;
-    let mut generic_attachment = Client::connect(dir.path())
-        .await
-        .unwrap()
-        .attach(
-            &generic,
-            false,
-            Size { cols: 40, rows: 5 },
-            AttachMode::Status { top_rows: 0 },
-        )
-        .await
-        .unwrap();
-    assert!(matches!(
-        next(&mut generic_attachment).await,
-        ServerFrame::Data(_)
-    ));
-    let ServerFrame::Status(generic_status) = next(&mut generic_attachment).await else {
-        panic!("generic initial status frame");
-    };
-    assert!(!generic_status.starting);
+    let (_attachment, status) =
+        attach_status(dir.path(), &generic, false, Size { cols: 40, rows: 5 }).await;
+    assert!(!status.starting);
     daemon.shutdown().await.unwrap();
 }
 
@@ -245,12 +219,7 @@ async fn agy_never_reports_starting_before_ready() {
 
     let (dir, daemon) = common::start_daemon().await;
     let mut admin = Client::connect(dir.path()).await.unwrap();
-    let team = TeamScope {
-        name: "agy-starting".into(),
-        private: false,
-        allow: Vec::new(),
-        agents: Vec::new(),
-    };
+    let team = team_scope("agy-starting");
     let agy = common::new_team_agent(
         &mut admin,
         dir.path(),
@@ -263,21 +232,8 @@ async fn agy_never_reports_starting_before_ready() {
     )
     .await
     .0;
-    let mut attachment = Client::connect(dir.path())
-        .await
-        .unwrap()
-        .attach(
-            &agy,
-            false,
-            Size { cols: 40, rows: 5 },
-            AttachMode::Status { top_rows: 0 },
-        )
-        .await
-        .unwrap();
-    assert!(matches!(next(&mut attachment).await, ServerFrame::Data(_)));
-    let ServerFrame::Status(status) = next(&mut attachment).await else {
-        panic!("initial Agy status frame");
-    };
+    let (_attachment, status) =
+        attach_status(dir.path(), &agy, false, Size { cols: 40, rows: 5 }).await;
     assert!(!status.starting);
     daemon.shutdown().await.unwrap();
 }
@@ -288,20 +244,9 @@ async fn exited_never_ready_team_member_is_not_starting() {
 
     let (dir, daemon) = common::start_daemon().await;
     let mut admin = Client::connect(dir.path()).await.unwrap();
-    let team = TeamScope {
-        name: "exited-starting".into(),
-        private: false,
-        allow: Vec::new(),
-        agents: Vec::new(),
-    };
-    let exited = create_claude_team(&mut admin, "sleep 0.2", team.clone()).await;
-    eventually_sessions(&mut admin, |sessions| {
-        sessions
-            .iter()
-            .find(|session| session.id == exited)
-            .is_some_and(|session| session.exit_code.is_some())
-    })
-    .await;
+    let team = team_scope("exited-starting");
+    let exited = create_claude(&mut admin, "sleep 0.2", Some(team.clone())).await;
+    eventually_session(&mut admin, &exited, |session| session.exit_code.is_some()).await;
     let live = common::new_team_agent(
         &mut admin,
         dir.path(),
@@ -315,21 +260,8 @@ async fn exited_never_ready_team_member_is_not_starting() {
     .await
     .0;
 
-    let mut attachment = Client::connect(dir.path())
-        .await
-        .unwrap()
-        .attach(
-            &live,
-            false,
-            Size { cols: 40, rows: 5 },
-            AttachMode::Status { top_rows: 0 },
-        )
-        .await
-        .unwrap();
-    assert!(matches!(next(&mut attachment).await, ServerFrame::Data(_)));
-    let ServerFrame::Status(status) = next(&mut attachment).await else {
-        panic!("initial status frame");
-    };
+    let (_attachment, status) =
+        attach_status(dir.path(), &live, false, Size { cols: 40, rows: 5 }).await;
     let member = status
         .members
         .iter()
@@ -348,6 +280,7 @@ async fn claude_needs_input_label_reaches_list_and_attach_status() {
     let id = create_claude(
         &mut admin,
         r#"printf '\033[2J\033[H Enter to confirm · Esc to cancel'; sleep 30"#,
+        None,
     )
     .await;
     let initial = list(&mut admin).await;
@@ -356,35 +289,14 @@ async fn claude_needs_input_label_reaches_list_and_attach_status() {
     assert!(!summary.held);
 
     tokio::time::sleep(Duration::from_millis(10_200)).await;
-    let sessions = eventually_sessions(&mut admin, |sessions| {
-        sessions
-            .iter()
-            .find(|session| session.id == id)
-            .is_some_and(|session| session.hold_reason.as_deref() == Some("input?") && session.held)
+    let address = eventually_session(&mut admin, &id, |session| {
+        session.hold_reason.as_deref() == Some("input?") && session.held
     })
-    .await;
-    let address = sessions
-        .iter()
-        .find(|session| session.id == id)
-        .unwrap()
-        .address
-        .clone();
+    .await
+    .address;
 
-    let mut attachment = Client::connect(dir.path())
-        .await
-        .unwrap()
-        .attach(
-            &id,
-            false,
-            Size { cols: 40, rows: 5 },
-            AttachMode::Status { top_rows: 0 },
-        )
-        .await
-        .unwrap();
-    assert!(matches!(next(&mut attachment).await, ServerFrame::Data(_)));
-    let ServerFrame::Status(info) = next(&mut attachment).await else {
-        panic!("initial status frame");
-    };
+    let (mut attachment, info) =
+        attach_status(dir.path(), &id, false, Size { cols: 40, rows: 5 }).await;
     assert_eq!(info.hold.as_deref(), Some("input?"));
     let rendered = String::from_utf8(a2amx::status::render(
         &a2amx::status::StatusBar::new(&id, Some(&info), 2),
@@ -399,22 +311,10 @@ async fn claude_needs_input_label_reaches_list_and_attach_status() {
         .send(ClientFrame::Input(b"x".to_vec()))
         .await
         .unwrap();
-    let sessions = eventually_sessions(&mut admin, |sessions| {
-        sessions
-            .iter()
-            .find(|session| session.id == id)
-            .is_some_and(|session| session.hold_reason.as_deref() == Some("human_draft"))
+    eventually_session(&mut admin, &id, |session| {
+        session.hold_reason.as_deref() == Some("human_draft")
     })
     .await;
-    assert_eq!(
-        sessions
-            .iter()
-            .find(|session| session.id == id)
-            .unwrap()
-            .hold_reason
-            .as_deref(),
-        Some("human_draft")
-    );
 
     let (_, token, sender_addr) = common::new_agent(
         &mut admin,
@@ -447,21 +347,16 @@ async fn claude_needs_input_clears_when_dialog_marker_disappears() {
     let id = create_claude(
         &mut admin,
         r#"printf '\033[2J\033[H Enter to confirm · Esc to cancel'; sleep 12; printf '\033[2J\033[Hready'; sleep 30"#,
+        None,
     )
     .await;
     tokio::time::sleep(Duration::from_millis(10_200)).await;
-    eventually_sessions(&mut admin, |sessions| {
-        sessions
-            .iter()
-            .find(|session| session.id == id)
-            .is_some_and(|session| session.hold_reason.as_deref() == Some("input?"))
+    eventually_session(&mut admin, &id, |session| {
+        session.hold_reason.as_deref() == Some("input?")
     })
     .await;
-    eventually_sessions(&mut admin, |sessions| {
-        sessions
-            .iter()
-            .find(|session| session.id == id)
-            .is_some_and(|session| session.hold_reason.is_none() && !session.held)
+    eventually_session(&mut admin, &id, |session| {
+        session.hold_reason.is_none() && !session.held
     })
     .await;
     daemon.shutdown().await.unwrap();
@@ -476,21 +371,15 @@ async fn exited_claude_session_never_reports_needs_input() {
         "printf '\\033[2J\\033[H Enter to confirm · Esc to cancel'; while [ ! -e {} ]; do sleep 0.05; done",
         release.display()
     );
-    let id = create_claude(&mut admin, &command).await;
+    let id = create_claude(&mut admin, &command, None).await;
     tokio::time::sleep(Duration::from_millis(10_200)).await;
-    eventually_sessions(&mut admin, |sessions| {
-        sessions
-            .iter()
-            .find(|session| session.id == id)
-            .is_some_and(|session| session.hold_reason.as_deref() == Some("input?"))
+    eventually_session(&mut admin, &id, |session| {
+        session.hold_reason.as_deref() == Some("input?")
     })
     .await;
     std::fs::write(&release, []).unwrap();
-    eventually_sessions(&mut admin, |sessions| {
-        sessions
-            .iter()
-            .find(|session| session.id == id)
-            .is_some_and(|session| session.exit_code.is_some() && session.hold_reason.is_none())
+    eventually_session(&mut admin, &id, |session| {
+        session.exit_code.is_some() && session.hold_reason.is_none()
     })
     .await;
     daemon.shutdown().await.unwrap();
@@ -521,14 +410,7 @@ async fn list_reports_session_durations_until_natural_exit() {
             .is_some_and(|seconds| (2..=5).contains(&seconds))
     );
 
-    let sessions = eventually_sessions(&mut client, |sessions| {
-        sessions
-            .iter()
-            .find(|session| session.id == id)
-            .is_some_and(|session| session.exit_code.is_some())
-    })
-    .await;
-    let summary = sessions.iter().find(|session| session.id == id).unwrap();
+    let summary = eventually_session(&mut client, &id, |session| session.exit_code.is_some()).await;
     assert_eq!(summary.uptime_secs, None);
     assert_eq!(summary.activity_secs, None);
     daemon.shutdown().await.unwrap();
@@ -569,22 +451,8 @@ async fn opted_in_attachments_receive_initial_and_changed_status_only() {
         .find(|s| s.id == id)
         .unwrap()
         .address;
-    let mut attachment = Client::connect(dir.path())
-        .await
-        .unwrap()
-        .attach(
-            &id,
-            false,
-            Size { cols: 40, rows: 10 },
-            AttachMode::Status { top_rows: 0 },
-        )
-        .await
-        .unwrap();
-    assert!(matches!(next(&mut attachment).await, ServerFrame::Data(_)));
-    let info = next(&mut attachment).await;
-    let ServerFrame::Status(info) = info else {
-        panic!("initial status frame");
-    };
+    let (mut attachment, info) =
+        attach_status(dir.path(), &id, false, Size { cols: 40, rows: 10 }).await;
     assert_eq!(info.address, address);
     assert_eq!(info.pending, 0);
     assert_eq!(info.hold, None);
@@ -595,10 +463,8 @@ async fn opted_in_attachments_receive_initial_and_changed_status_only() {
         .send(ClientFrame::Input(b"x".to_vec()))
         .await
         .unwrap();
-    eventually_sessions(&mut admin, |sessions| {
-        sessions
-            .iter()
-            .any(|s| s.id == id && s.hold_reason.as_deref() == Some("human_draft"))
+    eventually_session(&mut admin, &id, |s| {
+        s.hold_reason.as_deref() == Some("human_draft")
     })
     .await;
     let (_, token, addr) = common::new_agent(
@@ -638,7 +504,24 @@ async fn opted_in_attachments_receive_initial_and_changed_status_only() {
     })
     .await
     .expect("changed status within five seconds");
-    // A stable attachment sends no repeated status, and legacy attachments never opt in.
+    // A stable attachment sends no repeated status.
+    tokio::time::timeout(Duration::from_millis(2500), async {
+        loop {
+            assert!(!matches!(
+                attachment.recv().await.unwrap(),
+                Some(ServerFrame::Status(_))
+            ));
+        }
+    })
+    .await
+    .expect_err("observation ends at deadline");
+    daemon.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn legacy_attachment_receives_no_status_frames() {
+    let (dir, daemon) = common::start_daemon().await;
+    let mut admin = Client::connect(dir.path()).await.unwrap();
     let other = create(&mut admin, &["sh", "-c", "sleep 30"], vec![]).await;
     let mut legacy = Client::connect(dir.path())
         .await
@@ -653,12 +536,14 @@ async fn opted_in_attachments_receive_initial_and_changed_status_only() {
         .unwrap();
     tokio::time::timeout(Duration::from_millis(2500), async {
         loop {
-            tokio::select! {
-                frame = legacy.recv() => assert!(!matches!(frame.unwrap(), Some(ServerFrame::Status(_)))),
-                frame = attachment.recv() => assert!(!matches!(frame.unwrap(), Some(ServerFrame::Status(_)))),
-            }
+            assert!(!matches!(
+                legacy.recv().await.unwrap(),
+                Some(ServerFrame::Status(_))
+            ));
         }
-    }).await.expect_err("observation ends at deadline");
+    })
+    .await
+    .expect_err("observation ends at deadline");
     daemon.shutdown().await.unwrap();
 }
 
@@ -667,12 +552,7 @@ async fn team_attachment_status_lists_sorted_members_and_exited_state() {
     use a2amx::harness::{Deliver, Harness};
     let (dir, daemon) = common::start_daemon().await;
     let mut admin = Client::connect(dir.path()).await.unwrap();
-    let team = TeamScope {
-        name: "demo".into(),
-        private: false,
-        allow: Vec::new(),
-        agents: Vec::new(),
-    };
+    let team = team_scope("demo");
     let first = common::new_team_agent(
         &mut admin,
         dir.path(),
@@ -697,12 +577,7 @@ async fn team_attachment_status_lists_sorted_members_and_exited_state() {
     )
     .await
     .0;
-    let other_team = TeamScope {
-        name: "other".into(),
-        private: false,
-        allow: Vec::new(),
-        agents: Vec::new(),
-    };
+    let other_team = team_scope("other");
     let other = common::new_team_agent(
         &mut admin,
         dir.path(),
@@ -741,29 +616,10 @@ async fn team_attachment_status_lists_sorted_members_and_exited_state() {
         Response::Created { session } => session,
         other => panic!("created exited team session: {other:?}"),
     };
-    eventually_sessions(&mut admin, |sessions| {
-        sessions
-            .iter()
-            .find(|session| session.id == exited)
-            .is_some_and(|session| session.exit_code.is_some())
-    })
-    .await;
+    eventually_session(&mut admin, &exited, |session| session.exit_code.is_some()).await;
 
-    let mut attachment = Client::connect(dir.path())
-        .await
-        .unwrap()
-        .attach(
-            &first,
-            false,
-            Size { cols: 40, rows: 8 },
-            AttachMode::Status { top_rows: 0 },
-        )
-        .await
-        .unwrap();
-    assert!(matches!(next(&mut attachment).await, ServerFrame::Data(_)));
-    let ServerFrame::Status(info) = next(&mut attachment).await else {
-        panic!("initial team status frame");
-    };
+    let (_attachment, info) =
+        attach_status(dir.path(), &first, false, Size { cols: 40, rows: 8 }).await;
     assert_eq!(
         info.members
             .iter()
@@ -793,22 +649,29 @@ async fn team_attachment_status_lists_sorted_members_and_exited_state() {
             .iter()
             .any(|member| member.id == other || member.id == ungrouped)
     );
+    daemon.shutdown().await.unwrap();
+}
 
-    let mut plain = Client::connect(dir.path())
-        .await
-        .unwrap()
-        .attach(
-            &ungrouped,
-            false,
-            Size { cols: 40, rows: 8 },
-            AttachMode::Status { top_rows: 0 },
-        )
-        .await
-        .unwrap();
-    assert!(matches!(next(&mut plain).await, ServerFrame::Data(_)));
-    let ServerFrame::Status(info) = next(&mut plain).await else {
-        panic!("initial ungrouped status frame");
-    };
+#[tokio::test]
+async fn ungrouped_session_attach_status_has_no_members() {
+    use a2amx::harness::{Deliver, Harness};
+
+    let (dir, daemon) = common::start_daemon().await;
+    let mut admin = Client::connect(dir.path()).await.unwrap();
+    common::new_team_agent(
+        &mut admin,
+        dir.path(),
+        Some("other"),
+        Harness::Generic,
+        Deliver::Auto,
+        Some(team_scope("other")),
+        &[],
+        &[],
+    )
+    .await;
+    let ungrouped = create(&mut admin, &["sh", "-c", "sleep 30"], vec![]).await;
+    let (_attachment, info) =
+        attach_status(dir.path(), &ungrouped, false, Size { cols: 40, rows: 8 }).await;
     assert!(info.members.is_empty());
     daemon.shutdown().await.unwrap();
 }
