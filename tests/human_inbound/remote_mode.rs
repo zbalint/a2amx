@@ -221,3 +221,64 @@ fn remote_mode_wire_shape_is_stable_and_backward_compatible() {
     };
     assert_eq!(remote, None);
 }
+
+#[tokio::test]
+async fn issue_lease_code_skips_a_remote_member_that_has_exited() {
+    let Some((dir, daemon)) = start_confined_daemon_with_limits(limits_with(10, 17)).await else {
+        return;
+    };
+    let mut admin = Client::connect(dir.path()).await.unwrap();
+    let scratch = tempfile::tempdir().unwrap();
+    let team = team_scope("exit-team");
+    let Request::NewSession(mut session) = new_session_request_with_remote(
+        Some("exited-member"),
+        &["sh", "-c", "exit 0"],
+        Some(RemoteMode::Both),
+    ) else {
+        panic!("expected NewSession request");
+    };
+    session.team = Some(team.clone());
+    session.cwd = Some(scratch.path().to_string_lossy().into_owned());
+    let confine = Request::Confine {
+        confine: ConfineRequest::default(),
+        request: Box::new(Request::NewSession(session)),
+    };
+    let Response::Created { session: exited_id } = admin.request(confine).await.unwrap() else {
+        panic!("exited member creation failed");
+    };
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let exit_code = loop {
+        let req = Request::Explain {
+            session: exited_id.clone(),
+        };
+        match admin.request(req).await.unwrap() {
+            Response::Explain { info } if info.exit_code.is_some() => break info.exit_code,
+            _ => {}
+        }
+        assert!(Instant::now() < deadline, "exited member did not exit");
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    };
+    assert_eq!(exit_code, Some(0));
+    let issue = Request::IssueLeaseCode {
+        team: "exit-team".into(),
+    };
+    assert_eq!(
+        admin.request(issue.clone()).await.unwrap(),
+        Response::Error {
+            message: "no agent in this team has remote messaging enabled".into(),
+        }
+    );
+    create_confined_with_team(
+        &mut admin,
+        scratch.path(),
+        "running-member",
+        Some(RemoteMode::Both),
+        Some(team),
+    )
+    .await;
+    let Response::LeaseCode { agents, .. } = admin.request(issue).await.unwrap() else {
+        panic!("expected lease code");
+    };
+    assert_eq!(agents, vec!["running-member (both)"]);
+    daemon.shutdown().await.unwrap();
+}

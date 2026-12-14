@@ -6,48 +6,16 @@ async fn interactive_presence_accepts_human_send_with_warning_then_allows_grace(
         away_secs: 3,
         ..Limits::default()
     };
-    let Some((dir, daemon)) = start_confined_daemon_with_limits(limits).await else {
+    let Some(mut fx) = PresenceFixture::start(limits, "presence-send").await else {
         return;
     };
-    let mut admin = Client::connect(dir.path()).await.unwrap();
-    let fixture = tempfile::tempdir().unwrap();
-    let team = team_scope("presence-send");
-    let (sender_id, token) = create_confined_with_token(
-        &mut admin,
-        fixture.path(),
-        "presence-sender",
-        Some(RemoteMode::Both),
-        Some(team),
-        Harness::Generic,
-        Some(Deliver::Hold),
-    )
-    .await;
-    let mut gateway = gateway(dir.path(), daemon.addrs()[0]).await;
-    issue_and_redeem(&mut admin, &mut gateway, "presence-send").await;
-    let mut sender = Client::connect_addr(daemon.addrs()[0], &token)
-        .await
-        .unwrap();
+    let (sender_id, mut sender) = fx.sender("presence-sender", RemoteMode::Both).await;
+    let mut gateway = fx.pair().await;
 
-    let attachment = Client::connect(dir.path())
-        .await
-        .unwrap()
-        .attach(
-            &sender_id,
-            false,
-            Size { cols: 80, rows: 24 },
-            AttachMode::Plain,
-        )
-        .await
-        .unwrap();
+    let attachment = fx.attach(&sender_id, Size { cols: 80, rows: 24 }).await;
     assert_eq!(owner_state(&mut sender).await.as_deref(), Some("present"));
-    let present_id = match sender
-        .request(Request::SendMessage {
-            to: messaging::HUMAN_SESSION.into(),
-            subject: "while present".into(),
-            message: "accepted with warning".into(),
-        })
+    let present_id = match send_to_owner(&mut sender, "while present", "accepted with warning")
         .await
-        .unwrap()
     {
         Response::Accepted {
             id,
@@ -65,29 +33,11 @@ async fn interactive_presence_accepts_human_send_with_warning_then_allows_grace(
     drop(attachment);
     tokio::time::sleep(Duration::from_millis(3_500)).await;
     assert_eq!(owner_state(&mut sender).await.as_deref(), Some("away"));
-    let accepted_id = match sender
-        .request(Request::SendMessage {
-            to: messaging::HUMAN_SESSION.into(),
-            subject: "while away".into(),
-            message: "accepted".into(),
-        })
-        .await
-        .unwrap()
-    {
+    let accepted_id = match send_to_owner(&mut sender, "while away", "accepted").await {
         Response::Accepted { id, .. } => id,
         response => panic!("unexpected away send response: {response:?}"),
     };
-    let attachment = Client::connect(dir.path())
-        .await
-        .unwrap()
-        .attach(
-            &sender_id,
-            false,
-            Size { cols: 80, rows: 24 },
-            AttachMode::Plain,
-        )
-        .await
-        .unwrap();
+    let attachment = fx.attach(&sender_id, Size { cols: 80, rows: 24 }).await;
     let outbound = gateway.request(Request::HumanOutboundNext).await.unwrap();
     assert_eq!(
         outbound,
@@ -139,7 +89,7 @@ async fn interactive_presence_accepts_human_send_with_warning_then_allows_grace(
         Response::Ok
     );
     drop(attachment);
-    daemon.shutdown().await.unwrap();
+    fx.shutdown().await;
 }
 #[tokio::test]
 async fn rate_limited_send_during_presence_is_failed_without_warning() {
@@ -147,144 +97,51 @@ async fn rate_limited_send_during_presence_is_failed_without_warning() {
         rate_per_minute: 1,
         ..Limits::default()
     };
-    let Some((dir, daemon)) = start_confined_daemon_with_limits(limits).await else {
+    let Some(mut fx) = PresenceFixture::start(limits, "presence-rate-limit").await else {
         return;
     };
-    let mut admin = Client::connect(dir.path()).await.unwrap();
-    let fixture = tempfile::tempdir().unwrap();
-    let team = team_scope("presence-rate-limit");
-    let (session_id, token) = create_confined_with_token(
-        &mut admin,
-        fixture.path(),
-        "presence-rate-limit",
-        Some(RemoteMode::Both),
-        Some(team),
-        Harness::Generic,
-        Some(Deliver::Hold),
-    )
-    .await;
-    let mut gateway = gateway(dir.path(), daemon.addrs()[0]).await;
-    issue_and_redeem(&mut admin, &mut gateway, "presence-rate-limit").await;
-    let mut sender = Client::connect_addr(daemon.addrs()[0], &token)
-        .await
-        .unwrap();
-    let attachment = Client::connect(dir.path())
-        .await
-        .unwrap()
-        .attach(
-            &session_id,
-            false,
-            Size { cols: 80, rows: 24 },
-            AttachMode::Plain,
-        )
-        .await
-        .unwrap();
+    let (session_id, mut sender) = fx.sender("presence-rate-limit", RemoteMode::Both).await;
+    let _gateway = fx.pair().await;
+    let attachment = fx.attach(&session_id, Size { cols: 80, rows: 24 }).await;
     assert_eq!(owner_state(&mut sender).await.as_deref(), Some("present"));
     assert!(matches!(
-        sender
-            .request(Request::SendMessage {
-                to: messaging::HUMAN_SESSION.into(),
-                subject: "first".into(),
-                message: "accepted".into(),
-            })
-            .await
-            .unwrap(),
+        send_to_owner(&mut sender, "first", "accepted").await,
         Response::Accepted {
             owner_present: Some(_),
             ..
         }
     ));
     assert!(matches!(
-        sender
-            .request(Request::SendMessage {
-                to: messaging::HUMAN_SESSION.into(),
-                subject: "second".into(),
-                message: "rate limited".into(),
-            })
-            .await
-            .unwrap(),
+        send_to_owner(&mut sender, "second", "rate limited").await,
         Response::Failed {
             code,
             message: _,
         } if code == code::RATE_LIMITED
     ));
     drop(attachment);
-    daemon.shutdown().await.unwrap();
+    fx.shutdown().await;
 }
 
 #[tokio::test]
 async fn attached_owner_presence_is_scoped_to_the_sending_session() {
-    let Some((dir, daemon)) = start_confined_daemon_with_limits(Limits::default()).await else {
+    let Some(mut fx) = PresenceFixture::start(Limits::default(), "presence-sender-session").await
+    else {
         return;
     };
-    let mut admin = Client::connect(dir.path()).await.unwrap();
-    let fixture_a = tempfile::tempdir().unwrap();
-    let fixture_b = tempfile::tempdir().unwrap();
-    let team = team_scope("presence-sender-session");
-    let (session_a, token_a) = create_confined_with_token(
-        &mut admin,
-        fixture_a.path(),
-        "presence-session-a",
-        Some(RemoteMode::Both),
-        Some(team.clone()),
-        Harness::Generic,
-        Some(Deliver::Hold),
-    )
-    .await;
-    let (_session_b, token_b) = create_confined_with_token(
-        &mut admin,
-        fixture_b.path(),
-        "presence-session-b",
-        Some(RemoteMode::Both),
-        Some(team),
-        Harness::Generic,
-        Some(Deliver::Hold),
-    )
-    .await;
-    let mut gateway = gateway(dir.path(), daemon.addrs()[0]).await;
-    issue_and_redeem(&mut admin, &mut gateway, "presence-sender-session").await;
-    let mut sender_a = Client::connect_addr(daemon.addrs()[0], &token_a)
-        .await
-        .unwrap();
-    let mut sender_b = Client::connect_addr(daemon.addrs()[0], &token_b)
-        .await
-        .unwrap();
-    let attachment = Client::connect(dir.path())
-        .await
-        .unwrap()
-        .attach(
-            &session_a,
-            false,
-            Size { cols: 80, rows: 24 },
-            AttachMode::Plain,
-        )
-        .await
-        .unwrap();
+    let (session_a, mut sender_a) = fx.sender("presence-session-a", RemoteMode::Both).await;
+    let (_session_b, mut sender_b) = fx.sender("presence-session-b", RemoteMode::Both).await;
+    let _gateway = fx.pair().await;
+    let attachment = fx.attach(&session_a, Size { cols: 80, rows: 24 }).await;
     assert_eq!(owner_state(&mut sender_a).await.as_deref(), Some("present"));
     assert_eq!(owner_state(&mut sender_b).await.as_deref(), Some("away"));
     assert!(matches!(
-        sender_b
-            .request(Request::SendMessage {
-                to: messaging::HUMAN_SESSION.into(),
-                subject: "detached sender".into(),
-                message: "accepted".into(),
-            })
-            .await
-            .unwrap(),
+        send_to_owner(&mut sender_b, "detached sender", "accepted").await,
         Response::Accepted {
             owner_present: None,
             ..
         }
     ));
-    match sender_a
-        .request(Request::SendMessage {
-            to: messaging::HUMAN_SESSION.into(),
-            subject: "attached sender".into(),
-            message: "accepted with warning".into(),
-        })
-        .await
-        .unwrap()
-    {
+    match send_to_owner(&mut sender_a, "attached sender", "accepted with warning").await {
         Response::Accepted {
             owner_present: Some(warning),
             ..
@@ -295,7 +152,7 @@ async fn attached_owner_presence_is_scoped_to_the_sending_session() {
         response => panic!("unexpected attached send response: {response:?}"),
     }
     drop(attachment);
-    daemon.shutdown().await.unwrap();
+    fx.shutdown().await;
 }
 
 #[tokio::test]
@@ -304,38 +161,12 @@ async fn grace_presence_warning_uses_configured_away_window() {
         away_secs: 5,
         ..Limits::default()
     };
-    let Some((dir, daemon)) = start_confined_daemon_with_limits(limits).await else {
+    let Some(mut fx) = PresenceFixture::start(limits, "presence-grace-window").await else {
         return;
     };
-    let mut admin = Client::connect(dir.path()).await.unwrap();
-    let fixture = tempfile::tempdir().unwrap();
-    let team = team_scope("presence-grace-window");
-    let (session_id, token) = create_confined_with_token(
-        &mut admin,
-        fixture.path(),
-        "presence-grace-window",
-        Some(RemoteMode::Both),
-        Some(team),
-        Harness::Generic,
-        Some(Deliver::Hold),
-    )
-    .await;
-    let mut gateway = gateway(dir.path(), daemon.addrs()[0]).await;
-    issue_and_redeem(&mut admin, &mut gateway, "presence-grace-window").await;
-    let mut sender = Client::connect_addr(daemon.addrs()[0], &token)
-        .await
-        .unwrap();
-    let mut attachment = Client::connect(dir.path())
-        .await
-        .unwrap()
-        .attach(
-            &session_id,
-            false,
-            Size { cols: 80, rows: 24 },
-            AttachMode::Plain,
-        )
-        .await
-        .unwrap();
+    let (session_id, mut sender) = fx.sender("presence-grace-window", RemoteMode::Both).await;
+    let _gateway = fx.pair().await;
+    let mut attachment = fx.attach(&session_id, Size { cols: 80, rows: 24 }).await;
     attachment
         .send(ClientFrame::Mode { viewer: true })
         .await
@@ -343,15 +174,7 @@ async fn grace_presence_warning_uses_configured_away_window() {
     attachment.send(ClientFrame::Redraw).await.unwrap();
     receive_data(&mut attachment).await;
     assert_eq!(owner_state(&mut sender).await.as_deref(), Some("present"));
-    match sender
-        .request(Request::SendMessage {
-            to: messaging::HUMAN_SESSION.into(),
-            subject: "grace window".into(),
-            message: "accepted".into(),
-        })
-        .await
-        .unwrap()
-    {
+    match send_to_owner(&mut sender, "grace window", "accepted").await {
         Response::Accepted {
             owner_present: Some(warning),
             ..
@@ -362,7 +185,7 @@ async fn grace_presence_warning_uses_configured_away_window() {
         response => panic!("unexpected grace-window response: {response:?}"),
     }
     drop(attachment);
-    daemon.shutdown().await.unwrap();
+    fx.shutdown().await;
 }
 
 #[tokio::test]
@@ -371,52 +194,13 @@ async fn grace_presence_is_scoped_and_reports_its_cause() {
         away_secs: 30,
         ..Limits::default()
     };
-    let Some((dir, daemon)) = start_confined_daemon_with_limits(limits).await else {
+    let Some(mut fx) = PresenceFixture::start(limits, "presence-grace").await else {
         return;
     };
-    let mut admin = Client::connect(dir.path()).await.unwrap();
-    let fixture_a = tempfile::tempdir().unwrap();
-    let fixture_b = tempfile::tempdir().unwrap();
-    let team = team_scope("presence-grace");
-    let (session_a, token_a) = create_confined_with_token(
-        &mut admin,
-        fixture_a.path(),
-        "presence-grace-a",
-        Some(RemoteMode::Both),
-        Some(team.clone()),
-        Harness::Generic,
-        Some(Deliver::Hold),
-    )
-    .await;
-    let (_session_b, token_b) = create_confined_with_token(
-        &mut admin,
-        fixture_b.path(),
-        "presence-grace-b",
-        Some(RemoteMode::Both),
-        Some(team),
-        Harness::Generic,
-        Some(Deliver::Hold),
-    )
-    .await;
-    let mut gateway = gateway(dir.path(), daemon.addrs()[0]).await;
-    issue_and_redeem(&mut admin, &mut gateway, "presence-grace").await;
-    let mut sender_a = Client::connect_addr(daemon.addrs()[0], &token_a)
-        .await
-        .unwrap();
-    let mut sender_b = Client::connect_addr(daemon.addrs()[0], &token_b)
-        .await
-        .unwrap();
-    let mut attachment = Client::connect(dir.path())
-        .await
-        .unwrap()
-        .attach(
-            &session_a,
-            false,
-            Size { cols: 80, rows: 24 },
-            AttachMode::Plain,
-        )
-        .await
-        .unwrap();
+    let (session_a, mut sender_a) = fx.sender("presence-grace-a", RemoteMode::Both).await;
+    let (_session_b, mut sender_b) = fx.sender("presence-grace-b", RemoteMode::Both).await;
+    let _gateway = fx.pair().await;
+    let mut attachment = fx.attach(&session_a, Size { cols: 80, rows: 24 }).await;
     attachment
         .send(ClientFrame::Mode { viewer: true })
         .await
@@ -425,15 +209,7 @@ async fn grace_presence_is_scoped_and_reports_its_cause() {
     receive_data(&mut attachment).await;
     assert_eq!(owner_state(&mut sender_a).await.as_deref(), Some("present"));
     assert_eq!(owner_state(&mut sender_b).await.as_deref(), Some("away"));
-    match sender_a
-        .request(Request::SendMessage {
-            to: messaging::HUMAN_SESSION.into(),
-            subject: "grace".into(),
-            message: "accepted with warning".into(),
-        })
-        .await
-        .unwrap()
-    {
+    match send_to_owner(&mut sender_a, "grace", "accepted with warning").await {
         Response::Accepted {
             owner_present: Some(warning),
             ..
@@ -444,46 +220,25 @@ async fn grace_presence_is_scoped_and_reports_its_cause() {
         response => panic!("unexpected grace send response: {response:?}"),
     }
     assert!(matches!(
-        sender_b
-            .request(Request::SendMessage {
-                to: messaging::HUMAN_SESSION.into(),
-                subject: "grace other session".into(),
-                message: "accepted".into(),
-            })
-            .await
-            .unwrap(),
+        send_to_owner(&mut sender_b, "grace other session", "accepted").await,
         Response::Accepted {
             owner_present: None,
             ..
         }
     ));
     drop(attachment);
-    daemon.shutdown().await.unwrap();
+    fx.shutdown().await;
 }
 
 #[tokio::test]
 async fn viewer_only_remote_session_can_message_owner() {
-    let Some((dir, daemon)) = start_confined_daemon().await else {
+    let Some(mut fx) = PresenceFixture::start(Limits::default(), "presence-viewer-only").await
+    else {
         return;
     };
-    let mut admin = Client::connect(dir.path()).await.unwrap();
-    let fixture = tempfile::tempdir().unwrap();
-    let (session, token) = create_confined_with_token(
-        &mut admin,
-        fixture.path(),
-        "presence-viewer-only",
-        Some(RemoteMode::Both),
-        Some(team_scope("presence-viewer-only")),
-        Harness::Generic,
-        Some(Deliver::Hold),
-    )
-    .await;
-    let mut gateway = gateway(dir.path(), daemon.addrs()[0]).await;
-    issue_and_redeem(&mut admin, &mut gateway, "presence-viewer-only").await;
-    let mut sender = Client::connect_addr(daemon.addrs()[0], &token)
-        .await
-        .unwrap();
-    let attachment = Client::connect(dir.path())
+    let (session, mut sender) = fx.sender("presence-viewer-only", RemoteMode::Both).await;
+    let _gateway = fx.pair().await;
+    let attachment = Client::connect(fx.dir.path())
         .await
         .unwrap()
         .attach(
@@ -495,21 +250,14 @@ async fn viewer_only_remote_session_can_message_owner() {
         .await
         .unwrap();
     assert!(matches!(
-        sender
-            .request(Request::SendMessage {
-                to: messaging::HUMAN_SESSION.into(),
-                subject: "viewer".into(),
-                message: "accepted".into(),
-            })
-            .await
-            .unwrap(),
+        send_to_owner(&mut sender, "viewer", "accepted").await,
         Response::Accepted {
             owner_present: None,
             ..
         }
     ));
     drop(attachment);
-    daemon.shutdown().await.unwrap();
+    fx.shutdown().await;
 }
 
 #[tokio::test]
@@ -518,39 +266,13 @@ async fn force_takeover_replaces_presence_without_double_counting() {
         away_secs: 3,
         ..Limits::default()
     };
-    let Some((dir, daemon)) = start_confined_daemon_with_limits(limits).await else {
+    let Some(mut fx) = PresenceFixture::start(limits, "presence-force").await else {
         return;
     };
-    let mut admin = Client::connect(dir.path()).await.unwrap();
-    let fixture = tempfile::tempdir().unwrap();
-    let team = team_scope("presence-force");
-    let (sender_id, token) = create_confined_with_token(
-        &mut admin,
-        fixture.path(),
-        "force-sender",
-        Some(RemoteMode::Both),
-        Some(team),
-        Harness::Generic,
-        Some(Deliver::Hold),
-    )
-    .await;
-    let mut gateway = gateway(dir.path(), daemon.addrs()[0]).await;
-    issue_and_redeem(&mut admin, &mut gateway, "presence-force").await;
-    let mut sender = Client::connect_addr(daemon.addrs()[0], &token)
-        .await
-        .unwrap();
-    let first = Client::connect(dir.path())
-        .await
-        .unwrap()
-        .attach(
-            &sender_id,
-            false,
-            Size { cols: 40, rows: 10 },
-            AttachMode::Plain,
-        )
-        .await
-        .unwrap();
-    let second = Client::connect(dir.path())
+    let (sender_id, mut sender) = fx.sender("force-sender", RemoteMode::Both).await;
+    let _gateway = fx.pair().await;
+    let first = fx.attach(&sender_id, Size { cols: 40, rows: 10 }).await;
+    let second = Client::connect(fx.dir.path())
         .await
         .unwrap()
         .attach(
@@ -566,7 +288,7 @@ async fn force_takeover_replaces_presence_without_double_counting() {
     tokio::time::sleep(Duration::from_millis(3_500)).await;
     assert_eq!(owner_state(&mut sender).await.as_deref(), Some("away"));
     drop(first);
-    daemon.shutdown().await.unwrap();
+    fx.shutdown().await;
 }
 
 #[tokio::test]
@@ -575,74 +297,20 @@ async fn exited_session_attach_does_not_make_owner_present() {
         away_secs: 3,
         ..Limits::default()
     };
-    let Some((dir, daemon)) = start_confined_daemon_with_limits(limits).await else {
+    let Some(mut fx) = PresenceFixture::start(limits, "exited-attach").await else {
         return;
     };
-    let mut admin = Client::connect(dir.path()).await.unwrap();
-    let fixture = tempfile::tempdir().unwrap();
-    let (_sender_id, token) = create_confined_with_token(
-        &mut admin,
-        fixture.path(),
-        "exited-attach-owner",
-        Some(RemoteMode::Both),
-        Some(team_scope("exited-attach")),
-        Harness::Generic,
-        Some(Deliver::Hold),
-    )
-    .await;
-    let mut gateway = gateway(dir.path(), daemon.addrs()[0]).await;
-    issue_and_redeem(&mut admin, &mut gateway, "exited-attach").await;
-    let mut sender = Client::connect_addr(daemon.addrs()[0], &token)
-        .await
-        .unwrap();
+    let (_sender_id, mut sender) = fx.sender("exited-attach-owner", RemoteMode::Both).await;
+    let _gateway = fx.pair().await;
     assert_eq!(owner_state(&mut sender).await.as_deref(), Some("away"));
-    let id = match admin
-        .request(new_session_request(None, &["sh", "-c", "exit 7"]))
-        .await
-        .unwrap()
-    {
-        Response::Created { session } => session,
-        response => panic!("session creation failed: {response:?}"),
-    };
-    let mut exited = false;
-    for _ in 0..100 {
-        let response = admin.request(Request::List).await.unwrap();
-        let Response::Sessions { sessions } = response else {
-            panic!("list failed");
-        };
-        if sessions
-            .into_iter()
-            .any(|session| session.id == id && session.exit_code == Some(7))
-        {
-            exited = true;
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
-    assert!(exited, "session exits with code 7");
-    let mut attachment = Client::connect(dir.path())
-        .await
-        .unwrap()
-        .attach(&id, false, Size { cols: 40, rows: 10 }, AttachMode::Plain)
-        .await
-        .unwrap();
+    let id = fx.exited_session().await;
+    let mut attachment = fx.attach(&id, Size { cols: 40, rows: 10 }).await;
     assert_eq!(owner_state(&mut sender).await.as_deref(), Some("away"));
-    let exited = tokio::time::timeout(Duration::from_secs(2), async {
-        loop {
-            match attachment.recv().await.unwrap() {
-                Some(ServerFrame::Exit(7)) => break true,
-                Some(_) => {}
-                None => break false,
-            }
-        }
-    })
-    .await
-    .unwrap();
-    assert!(exited);
+    recv_exit(&mut attachment).await;
     assert_eq!(owner_state(&mut sender).await.as_deref(), Some("away"));
     tokio::time::sleep(Duration::from_millis(3_500)).await;
     assert_eq!(owner_state(&mut sender).await.as_deref(), Some("away"));
-    daemon.shutdown().await.unwrap();
+    fx.shutdown().await;
 }
 
 #[tokio::test]
@@ -651,92 +319,23 @@ async fn exited_attach_does_not_drop_another_interactive_count() {
         away_secs: 3,
         ..Limits::default()
     };
-    let Some((dir, daemon)) = start_confined_daemon_with_limits(limits).await else {
+    let Some(mut fx) = PresenceFixture::start(limits, "count-survivor").await else {
         return;
     };
-    let mut admin = Client::connect(dir.path()).await.unwrap();
-    let fixture = tempfile::tempdir().unwrap();
-    let (sender_id, token) = create_confined_with_token(
-        &mut admin,
-        fixture.path(),
-        "count-survivor",
-        Some(RemoteMode::Both),
-        Some(team_scope("count-survivor")),
-        Harness::Generic,
-        Some(Deliver::Hold),
-    )
-    .await;
-    let mut gateway = gateway(dir.path(), daemon.addrs()[0]).await;
-    issue_and_redeem(&mut admin, &mut gateway, "count-survivor").await;
-    let mut sender = Client::connect_addr(daemon.addrs()[0], &token)
-        .await
-        .unwrap();
-    let survivor = Client::connect(dir.path())
-        .await
-        .unwrap()
-        .attach(
-            &sender_id,
-            false,
-            Size { cols: 40, rows: 10 },
-            AttachMode::Plain,
-        )
-        .await
-        .unwrap();
+    let (sender_id, mut sender) = fx.sender("count-survivor", RemoteMode::Both).await;
+    let _gateway = fx.pair().await;
+    let survivor = fx.attach(&sender_id, Size { cols: 40, rows: 10 }).await;
     assert_eq!(owner_state(&mut sender).await.as_deref(), Some("present"));
-    let exited_id = match admin
-        .request(new_session_request(None, &["sh", "-c", "exit 7"]))
-        .await
-        .unwrap()
-    {
-        Response::Created { session } => session,
-        response => panic!("session creation failed: {response:?}"),
-    };
-    let mut exited_ready = false;
-    for _ in 0..100 {
-        let response = admin.request(Request::List).await.unwrap();
-        let Response::Sessions { sessions } = response else {
-            panic!("list failed");
-        };
-        if sessions
-            .into_iter()
-            .any(|session| session.id == exited_id && session.exit_code == Some(7))
-        {
-            exited_ready = true;
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
-    assert!(exited_ready, "session exits with code 7");
-    let mut exited = Client::connect(dir.path())
-        .await
-        .unwrap()
-        .attach(
-            &exited_id,
-            false,
-            Size { cols: 40, rows: 10 },
-            AttachMode::Plain,
-        )
-        .await
-        .unwrap();
-    let received_exit = tokio::time::timeout(Duration::from_secs(2), async {
-        loop {
-            match exited.recv().await.unwrap() {
-                Some(ServerFrame::Exit(7)) => break true,
-                Some(_) => {}
-                None => break false,
-            }
-        }
-    })
-    .await
-    .unwrap();
-    assert!(received_exit);
+    let exited_id = fx.exited_session().await;
+    let mut exited = fx.attach(&exited_id, Size { cols: 40, rows: 10 }).await;
+    recv_exit(&mut exited).await;
     drop(exited);
     tokio::time::sleep(Duration::from_millis(3_500)).await;
     assert_eq!(owner_state(&mut sender).await.as_deref(), Some("present"));
     drop(survivor);
     tokio::time::sleep(Duration::from_millis(3_500)).await;
     assert_eq!(owner_state(&mut sender).await.as_deref(), Some("away"));
-    daemon.shutdown().await.unwrap();
+    fx.shutdown().await;
 }
 
 #[tokio::test]
@@ -745,62 +344,19 @@ async fn human_outbound_next_sets_owner_away_and_sender_receives_and_skips_ineli
         away_secs: 1,
         ..Limits::default()
     };
-    let Some((dir, daemon)) = start_confined_daemon_with_limits(limits).await else {
+    let Some(mut fx) = PresenceFixture::start(limits, "presence-flags").await else {
         return;
     };
-    let mut admin = Client::connect(dir.path()).await.unwrap();
-    let fixture = tempfile::tempdir().unwrap();
-    let (both_id, both_token) = create_confined_with_token(
-        &mut admin,
-        fixture.path(),
-        "both-sender",
-        Some(RemoteMode::Both),
-        Some(team_scope("presence-flags")),
-        Harness::Generic,
-        Some(Deliver::Hold),
-    )
-    .await;
-    let (_send_only_id, send_only_token) = create_confined_with_token(
-        &mut admin,
-        fixture.path(),
-        "send-only-sender",
-        Some(RemoteMode::Send),
-        Some(team_scope("presence-flags")),
-        Harness::Generic,
-        Some(Deliver::Hold),
-    )
-    .await;
-    let mut gateway = gateway(dir.path(), daemon.addrs()[0]).await;
-    issue_and_redeem(&mut admin, &mut gateway, "presence-flags").await;
-    let mut both_sender = Client::connect_addr(daemon.addrs()[0], &both_token)
-        .await
-        .unwrap();
-    let mut send_only_sender = Client::connect_addr(daemon.addrs()[0], &send_only_token)
-        .await
-        .unwrap();
+    let (both_id, mut both_sender) = fx.sender("both-sender", RemoteMode::Both).await;
+    let (_send_only_id, mut send_only_sender) =
+        fx.sender("send-only-sender", RemoteMode::Send).await;
+    let mut gateway = fx.pair().await;
 
     // Attached to both_sender -> owner_away is false, sender_receives is true.
-    let attachment = Client::connect(dir.path())
-        .await
-        .unwrap()
-        .attach(
-            &both_id,
-            false,
-            Size { cols: 80, rows: 24 },
-            AttachMode::Plain,
-        )
-        .await
-        .unwrap();
+    let attachment = fx.attach(&both_id, Size { cols: 80, rows: 24 }).await;
     let Response::Accepted {
         id: attached_msg, ..
-    } = both_sender
-        .request(Request::SendMessage {
-            to: messaging::HUMAN_SESSION.into(),
-            subject: "attached".into(),
-            message: "while attached".into(),
-        })
-        .await
-        .unwrap()
+    } = send_to_owner(&mut both_sender, "attached", "while attached").await
     else {
         panic!("expected Accepted");
     };
@@ -831,14 +387,7 @@ async fn human_outbound_next_sets_owner_away_and_sender_receives_and_skips_ineli
     tokio::time::sleep(Duration::from_millis(1_300)).await;
     let Response::Accepted {
         id: detached_msg, ..
-    } = both_sender
-        .request(Request::SendMessage {
-            to: messaging::HUMAN_SESSION.into(),
-            subject: "detached".into(),
-            message: "after detach".into(),
-        })
-        .await
-        .unwrap()
+    } = send_to_owner(&mut both_sender, "detached", "after detach").await
     else {
         panic!("expected Accepted");
     };
@@ -867,14 +416,7 @@ async fn human_outbound_next_sets_owner_away_and_sender_receives_and_skips_ineli
     // SendOnly sender (never attached) -> owner_away is true, sender_receives is false.
     let Response::Accepted {
         id: send_only_msg, ..
-    } = send_only_sender
-        .request(Request::SendMessage {
-            to: messaging::HUMAN_SESSION.into(),
-            subject: "send-only".into(),
-            message: "from send-only".into(),
-        })
-        .await
-        .unwrap()
+    } = send_to_owner(&mut send_only_sender, "send-only", "from send-only").await
     else {
         panic!("expected Accepted");
     };
@@ -901,19 +443,13 @@ async fn human_outbound_next_sets_owner_away_and_sender_receives_and_skips_ineli
         .unwrap();
 
     // Ineligible sender (killed after sending) still gets nothing.
-    let Response::Accepted { id: killed_msg, .. } = both_sender
-        .request(Request::SendMessage {
-            to: messaging::HUMAN_SESSION.into(),
-            subject: "killed".into(),
-            message: "should be skipped".into(),
-        })
-        .await
-        .unwrap()
+    let Response::Accepted { id: killed_msg, .. } =
+        send_to_owner(&mut both_sender, "killed", "should be skipped").await
     else {
         panic!("expected Accepted");
     };
     assert_eq!(
-        admin
+        fx.admin
             .request(Request::Kill {
                 session: both_id.clone(),
                 now: true,
@@ -927,14 +463,14 @@ async fn human_outbound_next_sets_owner_away_and_sender_receives_and_skips_ineli
         Response::HumanOutbound { message: None }
     );
     assert!(matches!(
-        admin
+        fx.admin
             .request(Request::MessageStatus { id: killed_msg })
             .await
             .unwrap(),
         Response::Status { message } if message.state == "undeliverable"
     ));
 
-    daemon.shutdown().await.unwrap();
+    fx.shutdown().await;
 }
 
 #[tokio::test]
@@ -943,47 +479,16 @@ async fn human_outbound_next_reads_owner_away_at_fetch_time_after_detach() {
         away_secs: 1,
         ..Limits::default()
     };
-    let Some((dir, daemon)) = start_confined_daemon_with_limits(limits).await else {
+    let Some(mut fx) = PresenceFixture::start(limits, "fetch-presence-team").await else {
         return;
     };
-    let mut admin = Client::connect(dir.path()).await.unwrap();
-    let fixture = tempfile::tempdir().unwrap();
-    let (sender_id, token) = create_confined_with_token(
-        &mut admin,
-        fixture.path(),
-        "fetch-presence-sender",
-        Some(RemoteMode::Both),
-        Some(team_scope("fetch-presence-team")),
-        Harness::Generic,
-        Some(Deliver::Hold),
-    )
-    .await;
-    let mut gateway = gateway(dir.path(), daemon.addrs()[0]).await;
-    issue_and_redeem(&mut admin, &mut gateway, "fetch-presence-team").await;
-    let mut sender = Client::connect_addr(daemon.addrs()[0], &token)
-        .await
-        .unwrap();
+    let (sender_id, mut sender) = fx.sender("fetch-presence-sender", RemoteMode::Both).await;
+    let mut gateway = fx.pair().await;
 
     // Queue while attached (present at accept time).
-    let attachment = Client::connect(dir.path())
-        .await
-        .unwrap()
-        .attach(
-            &sender_id,
-            false,
-            Size { cols: 80, rows: 24 },
-            AttachMode::Plain,
-        )
-        .await
-        .unwrap();
-    let Response::Accepted { id, .. } = sender
-        .request(Request::SendMessage {
-            to: messaging::HUMAN_SESSION.into(),
-            subject: "queued while present".into(),
-            message: "fetched after detach".into(),
-        })
-        .await
-        .unwrap()
+    let attachment = fx.attach(&sender_id, Size { cols: 80, rows: 24 }).await;
+    let Response::Accepted { id, .. } =
+        send_to_owner(&mut sender, "queued while present", "fetched after detach").await
     else {
         panic!("expected Accepted");
     };
@@ -1010,5 +515,5 @@ async fn human_outbound_next_reads_owner_away_at_fetch_time_after_detach() {
         .await
         .unwrap();
 
-    daemon.shutdown().await.unwrap();
+    fx.shutdown().await;
 }

@@ -157,3 +157,27 @@ In `remote_mode.rs` the polling loop is the same shape as the one at `inbound_ad
 architect's decision. `cargo test --test human_inbound -- --list` gains exactly one name, as before. The imports of `tests/human_inbound/main.rs` apply to
 `remote_mode.rs` through `use super::*` (to be confirmed by the developer by compiling).
 
+## Review record
+
+Models: architect Claude Sonnet 5.5; consultant Claude (model not reported by the harness); developer Gemini 4 Hydrogen (Medium) for planning, working and advisor; tester gpt-5.6-luna for planning and working, advisor model not exposed by its harness.
+
+BLOCKED/amend cycles: 1 BLOCKED cycle (the developer's report that the new test's position in `inbound_admission.rs` added a file-level finding, resolved by Amendment 2) and one owner-driven amendment (Amendment 1, the exited remote member lease test).
+
+| Where found | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| Draft review | consultant | Row 6 of the draft claimed `drop(attachment)` precedes shutdown in two tests; it does in six | Spec corrected |
+| Draft review | consultant | The draft counted nine plain 80x24 attaches; there are eight (the ninth is the `Viewer` one) and the two exit loops differ only in variable names | Spec corrected |
+| Draft review | consultant | Traps the draft missed: senders sharing one token directory (`create_confined_with_token` reads `<cwd>/token`; the race is unverified) and struct fields drop in declaration order, so the daemon must drop before the state-root `TempDir` | Per-sender tempdirs as a precaution; field order `sender_dirs, admin, daemon, dir` is part of the contract |
+| Draft review | consultant | The architect cited a memory from a digest without reading it | Treated as a lead only; the claim re-read in the code |
+| Implementation | developer | The first scan added two Code Duplication findings in `main.rs` (`recv_exit`, `receive_data`) | Extracted `recv_until`; rescan none added |
+| Tester pass 1 | tester | Production mutant M3 (remove `session.exit_code().is_none()` in `remote_members`, `src/daemon/remote.rs:146`) survives `--test presence` and `--test human_inbound` in the committed tree too: the only lease test uses `kill`, which removes the session, so a remote member that exited on its own is never exercised | The owner (via Majel) refused to accept a delivery-path gap as open debt and did not want a follow-up spec; Amendment 1 adds one test to this candidate |
+| Amendment 1 review | consultant | The poll must not use `common::eventually` (its closure cannot borrow `&mut Client`); the exit wait should be `is_some()` with the code asserted apart; `cwd` is `Option<String>`; two claims-table line anchors off; M3 also survives `--test relay` unless run | All applied in Amendment 1; the tester ran M3 against presence and human_inbound |
+| Amendment 1 implementation | developer | BLOCKED: the new test in `inbound_admission.rs` (about 51 lines, under the Large Method limit) adds the file-level finding Overall Code Complexity there (0 to 1), contradicting "no finding added" | Verified; Amendment 2 moves the test to `remote_mode.rs`, which already covers remote eligibility; rescan none added |
+| Tester pass 1 | tester | Helper survivors H1 (`attach` ignores its `Size`) and H4 (`shutdown` body omitted) | Ledger rows (unobservable, no seam) |
+| Tester pass 2 | tester | M3 still dies without the exit wait (a race), so the wait and the `Some(0)` assertion are not proven necessary by a mutant; exit code 7 and the error text are killed | Kept as written: the wait makes the precondition causal; no row |
+| Tester pass 2 | tester | M3 survives `--test presence` and `--test relay` on their own | Expected: the new `human_inbound` test is the killer |
+
+Final checks (architect, final tree): see the acceptance commit message; `--list` parity: presence 29 identical, human_inbound 50 to 51 (one name added); CodeScene 728 to 717 with no added finding (owner_presence.rs Code Duplication 2 to 0, Complex Method 2 to 0, Large Method 6 to 2, Low Cohesion, Overall Code Complexity and Overall Function Size each 1 to 0; `remote_mode.rs` none added).
+
+Change tags: `engineering` for `PresenceFixture`, `recv_until`, `send_to_owner` and `recv_exit` (each replaces copies a senior would collapse). The new test is `engineering` (it closes a delivery-path coverage gap), placed by responsibility, not by a finding count.
+
