@@ -1,0 +1,51 @@
+# Spec 3j69: mouse model tests name the repeated step and output assertions
+
+## 0. Status
+
+LOCKED. Context id `a2amx-mouse-model-tests-3j69-2026-12-14`. Location: `/home/zbalint/workspace/a2amx`, branch `develop`, base `7e8a5bf`. Test-only (no `src/` change).
+
+Scope (may be edited): `tests/attach_model/mouse.rs` only.
+Does not touch: `src/`, `tests/attach_model/main.rs` and the other `tests/attach_model/*.rs` files, `tests/common/`, `docs/verification-debt.md` (unless the review finds a surviving helper mutant, which the architect records), CodeScene config.
+
+## 1. Why
+
+CodeScene findings at `7e8a5bf` (baseline `target/scratch/base-3j69`, 698 total) in `tests/attach_model/mouse.rs` (518 lines, 16 tests, all pure model tests with no daemon): Duplicated Assertion Blocks (line 1), Large Assertion Blocks at 4 (2 blocks), 28, 86, 118, 167, 198, 223, 280, 340, 386, 416, 439, 461, 483 (13 findings), Code Duplication at 86 and 167. Seventeen findings, one file.
+
+Read in the file: 38 assertions of the shape `assert_eq!(model.step(<bytes>, 0, t0), Step { consumed: <n>, intents: vec![...] })`; in all 38 `consumed` equals the byte length of the input (9 for `\x1b[<0;..M` reports, 10 for `\x1b[<64..` and `<65..` reports, 2 for `[0x02, b'[']`; checked by script), 22 of them with `intents: vec![]`; 7 assertions that `model.on_output(bytes, t0)` equals `[Output(bytes), Output(render_status(&StatusBar::new("s1", None, 0x02), 80, 24))]`; and the wheel assertions that spell three identical `Intent::Scroll(..)` entries (lines 240-268, 355-359, 376-380). rustfmt expands each `Step { .. }` literal to 4-9 lines, which is what the assertion findings count.
+
+Alternatives rejected: a table-driven loop over `(input, consumed, intents)` (hides which report each step pins, and the steps are stateful); moving the helpers to `tests/attach_model/main.rs` (the other files do not share this shape; this spec fixes one file); merging tests (each test keeps its name and its pin).
+
+## 2. Target shape (all in `tests/attach_model/mouse.rs`)
+
+1. `assert_step(model: &mut Model, input: &[u8], intents: Vec<Intent>, t0: Instant)`: asserts `model.step(input, 0, t0) == Step { consumed: input.len(), intents }`. It replaces every one of the 38 step assertions, so all of them read the same way: swallowed (22 sites, `vec![]`), forwarded (8 sites: the Forward-only lines 8, 18, 149, 157, 205, 330, 473, 490, each with its own forwarded bytes, shifted or not, written as `vec![Intent::Forward(b"..".to_vec())]`), wheel (5 sites, with `wheel_intents`), and the rest (the ESC at 324 and `[0x02, b'[']` at 346, each `vec![Intent::Redraw]`; `OpenPicker` at 400). One helper, no separate swallowed/forwarded variants (a variant that called `assert_step` would be a one-line pass-through; one that rebuilt the `Step` would duplicate it).
+2. `wheel_intents(entering_scroll: bool, scroll: Scroll) -> Vec<Intent>`: three `Intent::Scroll(scroll)` entries written out explicitly (`Intent` derives only `Debug` and `PartialEq`, so `vec![x; 3]` does not compile; `Scroll` is `Copy`), with `Intent::Redraw` first when `entering_scroll` (the Redraw comes only from entering Scroll mode, `src/attach/model.rs` 613-616). Used at the five wheel sites (lines 236, 248, 259, 352, 371).
+3. `status_output(bytes: &[u8]) -> Vec<Intent>`: the expected `on_output` result `[Output(bytes), Output(render_status(&StatusBar::new("s1", None, 0x02), 80, 24))]`. Used at the five two-element `on_output` assertions (lines 66, 286, 310, 444, 466). The three-element results (lines 76-82, 295-302) stay inline.
+4. `consumed: input.len()` replaces the literal 9/10/2/1: it is the report's own length, not logic under test; all 38 old literals equal the input length (probed). The independent literal no longer double-checks the test's own input; the tester should not raise this.
+5. Names of the 16 tests, their inputs and every other assertion are unchanged. Test count of `cargo test --test attach_model -- --list` stays 46 (16 in `mouse`). Rustfmt line counts of the new call sites are not claimed; the CodeScene scan decides what remains.
+
+Order of side effects: none beyond what the tests already do (pure `Model` calls; no files, no daemon); a failing helper panics at the assertion with the same left/right diff as before, naming the helper's line (failure text differs only in the panic location).
+
+## 3. Out of scope
+
+`src/attach/model.rs`, `tests/attach_model/main.rs`, the other six files of the target; changing any input byte, row, column or test name; splitting or merging tests; the line-1 Duplicated Assertion Blocks if it persists (reported, not contorted).
+
+## 4. Acceptance
+
+Developer, re-run by the architect: `cargo fmt --check`; `cargo clippy --all-targets -- -D warnings`; `git diff --check`; `cargo test --test attach_model` (46 pass); full `cargo test` (rerun once for the known flake `attach_session::client_file_prefix_reaches_attached_session`). `git status --short` shows only `tests/attach_model/mouse.rs`. `cargo test --test attach_model -- --list` unchanged from `7e8a5bf` (46, same names).
+
+CodeScene (architect): `CS_DISABLE_VERSION_CHECK=1 scripts/codescene-count.sh scan --out target/scratch/3j69-cand --index` after `git add`, then `compare target/scratch/base-3j69 target/scratch/3j69-cand`: no finding added anywhere; the Large Assertion Blocks and the two Code Duplication findings in `mouse.rs` cleared or each remaining one named and judged; Duplicated Assertion Blocks reported either way.
+
+Mutation (tester, scratch snapshot, in-process tests, no daemon; the in-process model has no re-executing path, all mutants isolated): production behaviors the 16 tests pin, each mutant naming its killing test: forwarded report not shifted by `granted_top` (killed by `step_session_mouse_pass_through_and_row_shifting`); shift using the desired instead of the granted top (`survivor_shift_uses_granted_top_not_desired_top`); a non-zero-button claimed press stored; a grid release forwarded without `session_mouse` or with it for a viewer; a claimed team press not cleared after release; wheel in Live without `session_mouse` entering Scroll; wheel down in Live scrolling; mouse mode 1001/1006/25 or a truncated `ESC[?1000` toggling capture; a toggle without the `ESC[?` prefix recognized; a toggle at an odd offset missed; picker mode on_output emitting intents. Also: a production mutant that consumes fewer bytes than the report (killed at every site only if `assert_step` compares `consumed`); a production mutant dropping the Redraw from `enter_scroll_mode` (killed by the `wheel_intents(true, ..)` sites at 236 and 371); a Redraw placed last instead of first (killed by order). Helper mutants classified: `assert_step` ignoring `consumed` or ignoring `intents`, `status_output` dropping the status line or a byte, `wheel_intents` returning two scrolls, ignoring `entering_scroll`, or putting Redraw last. A helper mutant surviving because no test shows a consumed mismatch is classified as test-code, not a gap.
+
+## 5. Claims table
+
+| Claim | Where | Verified |
+| --- | --- | --- |
+| 38 `step` assertions in `mouse.rs`, `consumed` equals the input length in all 38 | `tests/attach_model/mouse.rs`; script over the file | probed |
+| 22 assertions have `intents: vec![]` | `grep -c "intents: vec!\[\]"` | probed |
+| `Step { consumed: usize, intents: Vec<Intent> }`; `Intent` derives `Debug, PartialEq` only (not `Clone`), `Scroll` is `Copy` | `src/attach/model.rs` 100-108; `src/emulator.rs` 94-95 | read |
+| 7 occurrences of `render_status(&StatusBar::new("s1", None, 0x02), 80, 24)` in the file | `grep -n` | probed |
+| the target has 46 tests, 16 in `mouse` | `cargo test --test attach_model -- --list` | probed |
+| `test_model`, `team_status`, `summary`, `visible_viewport` live in `main.rs`; the new helpers are local to `mouse.rs` | `tests/attach_model/main.rs` 14-44 | read |
+
+Unverified before lock: the post-change assertion-block count; the scan decides. The consultant reviewed the draft (F1-F5 applied: one `assert_step`, explicit scroll entries, `entering_scroll`, consumed note, stated mutants).
