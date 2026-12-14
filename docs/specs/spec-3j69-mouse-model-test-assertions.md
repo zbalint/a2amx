@@ -49,3 +49,18 @@ Mutation (tester, scratch snapshot, in-process tests, no daemon; the in-process 
 | `test_model`, `team_status`, `summary`, `visible_viewport` live in `main.rs`; the new helpers are local to `mouse.rs` | `tests/attach_model/main.rs` 14-44 | read |
 
 Unverified before lock: the post-change assertion-block count; the scan decides. The consultant reviewed the draft (F1-F5 applied: one `assert_step`, explicit scroll entries, `entering_scroll`, consumed note, stated mutants).
+
+## Amendment 1: mode 1004 pin (pre-existing gap found by the tester pass)
+
+Found by the tester's independent mutant O3 (REPORT m_13269): `mouse_mode_toggle` (`src/attach/model.rs:807`) accepting mode 1004 (`matches!(mode, 1000 | 1002 | 1003 | 1004)`) survives the whole `attach_model` target. Mode 1004 is focus reporting (`src/emulator/encode.rs:225`; the restore sequence in `src/terminal.rs:12` resets it), so the mutant changes the observable `session_mouse` state. No test sends `ESC[?1004h` or `ESC[?1004l` to a model; the old file had none either (the three near-miss modes the old test pinned were 1001, 1006 and 25). It is a gap on the attach input path, closed in this candidate (owner direction: no follow-up spec for a gap a mutation pass finds).
+
+Change, `tests/attach_model/mouse.rs` only: one new test, `focus_reporting_toggle_is_not_a_mouse_mode`, placed after `a_mouse_mode_toggle_at_an_odd_offset_is_recognized`. It uses the helpers of §2 and these steps, each from a fresh `test_model(false, 0, false, None, t0)`:
+
+1. `on_output(b"\x1b[?1004h")` equals `status_output(b"\x1b[?1004h")`, then `assert_step(.., b"\x1b[<0;5;3M", vec![], t0)` (the report is swallowed: `session_mouse` is still false). A model that accepts 1004 as a mouse mode forwards it.
+2. A second model: `on_output(b"\x1b[?1000h")` (enable), then `on_output(b"\x1b[?1004l")` equals `status_output(b"\x1b[?1004l")` (no `MOUSE_CAPTURE` re-emit), then `assert_step(.., b"\x1b[<0;5;3M", vec![Intent::Forward(b"\x1b[<0;5;3M".to_vec())], t0)` (mouse reporting is still on). A model that accepts 1004 as a mouse mode treats the `l` as a disable, re-emits capture and swallows the report.
+
+The test is new and named for its behavior; `scan_session_mouse_modes_and_picker_update` is not extended (it is already the longest test in the file).
+
+Counts that this amendment changes: `cargo test --test attach_model -- --list` is 47 tests, 17 in `mouse` (the 16 old names unchanged plus the new one). Everything else in §2 to §5 stands. Mutation plan addition (tester): mode 1004 accepted as a mouse mode (killed by the new test, both steps; state which step kills which of two sub-mutants: 1004 accepted for `h` only, for `l` only, with the new test required to kill each), and the 16-test regression run on the amended file.
+
+Order of side effects: none (pure model calls). Post-implementation checks: fmt, clippy, `git diff --check`, `cargo test --test attach_model` (47), full `cargo test`, CodeScene scan with no finding added.
