@@ -23,6 +23,24 @@ fn assert_no_peer_exit_message(home: &Path, session: &str) {
     }
 }
 
+fn start_running_peer(daemon: &StartedDaemon) {
+    daemon.detach_argv(&[
+        "--name",
+        "peer",
+        "--harness",
+        "generic",
+        "--",
+        "sleep",
+        "30",
+    ]);
+    wait_for_list_line(
+        &daemon.home,
+        "peer",
+        "running",
+        "peer did not become running",
+    );
+}
+
 #[test]
 fn watching_session_receives_a_peer_exit_message() {
     let daemon = StartedDaemon::start();
@@ -96,21 +114,7 @@ fn daemon_ended_peer_does_not_trigger_an_exit_message() {
         ],
         "sleep 30",
     );
-    daemon.detach_argv(&[
-        "--name",
-        "peer",
-        "--harness",
-        "generic",
-        "--",
-        "sleep",
-        "30",
-    ]);
-    wait_for_list_line(
-        &daemon.home,
-        "peer",
-        "running",
-        "peer did not become running",
-    );
+    start_running_peer(&daemon);
     let killed = run(&daemon.home, &["kill", "peer", "--yes", "--now"]);
     assert!(killed.status.success(), "stderr: {}", stderr(&killed));
     assert_no_peer_exit_message(&daemon.home, "watcher");
@@ -205,21 +209,7 @@ fn team_down_peer_does_not_trigger_an_exit_message() {
         "sleep",
         "30",
     ]);
-    daemon.detach_argv(&[
-        "--name",
-        "peer",
-        "--harness",
-        "generic",
-        "--",
-        "sleep",
-        "30",
-    ]);
-    wait_for_list_line(
-        &daemon.home,
-        "peer",
-        "running",
-        "peer did not become running",
-    );
+    start_running_peer(&daemon);
     let down = run(&daemon.home, &["team", "down", "--now", "peer"]);
     assert!(down.status.success(), "stderr: {}", stderr(&down));
     assert_no_peer_exit_message(&daemon.home, "watcher");

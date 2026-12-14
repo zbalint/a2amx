@@ -61,3 +61,27 @@ Change, in `tests/daemon_cli/team_reset.rs` only:
 4. The preview test shrinks and the new test is its own named behavior; no helper is added.
 
 Acceptance as in section 5, with the count 92 and the new mutant killed by the tester. Tagged `engineering` (a named test for a behavior the old test only half pinned). Nothing else changes.
+
+## Review record
+
+Models: architect Claude Sonnet 5.5; consultant Claude (model not reported by the harness); developer Gemini 4 Hydrogen (Medium); tester gpt-5.6-luna.
+
+BLOCKED/amend cycles: 1 BLOCKED (Amendment 1) and 1 owner-driven amendment (Amendment 2, a survivor found by the tester).
+
+| Where found | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| Draft review | consultant | The peer-exit duplication at `peer_exit_watch.rs:86/195` is the peer setup, not the watcher: the draft's `detach_watching` could not cover the second watcher (`detach` runs `sh -c`, `detach_argv` does not) and would not have cleared the finding | Draft changed to `start_running_peer`, two callers, no string arguments |
+| Draft review | consultant | Moving a shared helper to `main.rs` may worsen Low Cohesion (`super::` calls may not link functions in a file); the Low Cohesion acceptance was unverifiable before implementation | Acceptance states the dependence on the scan; the scan cleared it (`reset.rs` 1 to 0, `team_reset.rs` none) |
+| Draft review | consultant | `write_composer(&Path, &str, &str)` repeats the string-heavy argument shape of 3j64/3j66 and a single-caller writer was unnecessary | Dropped; only `fake_reset_composer` moves, `fake_timeout_composer` stays with its one caller |
+| Draft review | consultant | The claims row listed `team_reset_reports_missing_and_exited_before_resetting_ready` as a `team_up` caller; it starts `start.toml` and resets with a different `team.toml` | Row corrected; the test and the explicit-names test stay inline |
+| Draft review | consultant | Spec omitted `team_up`'s order of side effects and the failure text gain of the preview test, and the estimated line count of the preview test | Order and exception added; the scan measured 68 lines, then 54 after Amendment 2 |
+| Implementation | developer | BLOCKED: after `start_running_peer`, `peer_exit_watch.rs` still reports Code Duplication at the two 12-line tests that share only their shape (start watcher, start peer, end peer, assert, assert silence); the spec had claimed the finding would clear | Amendment 1: the two findings are accepted and recorded, not contorted (the two watchers run differently; a shared body parameterized by the ending command would hide which command is pinned) |
+| Tester pass 1 | tester | Survivor in committed code: `not reset` -> `not reset MUTATED` (`src/commands/team.rs:825`) passes, because the PTY test only waits for the substring `not reset` (also in the base) | Owner direction: close in the same candidate. Amendment 2: its own test with an exact-line assertion; killed 3 of 3 by the developer and 3 of 3 by the tester; a weakened assertion in scratch survives, so the assertion is what kills |
+| Architect design read | architect | After the split the preview test no longer holds the confirm-no block, so `team_reset_characterizes_confirm_no_and_attached_preview` named behavior it no longer pins (the spec's rule 1 kept the name) | Renamed to `team_reset_characterizes_attached_skip_and_preview` before the commit; tagged `engineering`; the tester ran on the old name (no behavior change) |
+| Tester pass | tester | Runner setup first blocked on a `ulimit -u` of count plus 300 that the confined shell cannot set (inherited 315, user count 25) | Architect adjudicated the inherited limit with the `pgrep` guard and a start+250 user stop (m_13170); no evidence credited from the failed setup |
+
+Surviving mutants (tester, helper code): `team_up` success assertion removed and `start_running_peer` running wait removed: no seam (ledger row); `composer_session` `python3` to `python`: unobservable (both names run the same Python 3 on the test host), not in the ledger.
+
+Final checks (architect, final tree): fmt, clippy, `git diff --check` clean; full `cargo test` rc 0 (75 `test result: ok` blocks); `--list` parity 92 (91 plus the new test) modulo the `team_reset::` prefix of eight tests; CodeScene 710 to 704 with none added (developer scan; architect scan recorded in the acceptance commit).
+
+Change tags: `engineering` for the split by command (two responsibilities: single-session reset and team reset), `team_up` and `composer_session` (six tests repeated the same text), `start_running_peer`, the exact-line test and the rename. No `cs-driven` change.

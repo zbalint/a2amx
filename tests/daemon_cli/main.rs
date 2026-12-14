@@ -112,6 +112,25 @@ fn assert_reset_attempt_logged(home: &Path, outcome: Option<&str>, step: &str) {
     );
 }
 
+fn fake_reset_composer(dir: &Path) -> PathBuf {
+    let path = dir.join("fake-reset-composer.py");
+    std::fs::write(
+        &path,
+        r#"import sys
+sys.stdout.write("\x1b[?2004h")
+sys.stdout.flush()
+for raw in sys.stdin.buffer:
+    line = raw.decode(errors="replace").replace("\x1b[200~", "").replace("\x1b[201~", "").rstrip("\r\n")
+    if line == "/clear":
+        print("marker:/clear", flush=True)
+    else:
+        print("got:" + line, flush=True)
+"#,
+    )
+    .expect("write fake reset composer");
+    path
+}
+
 /// Ends any daemon left in the state dir, so a failing test leaves no process.
 struct Cleanup<'a>(&'a Path);
 
@@ -181,3 +200,4 @@ mod reset_audit;
 mod screen;
 mod start_stop_pins;
 mod state_layout;
+mod team_reset;
