@@ -1,0 +1,45 @@
+# Spec 3j67: reset CLI tests split by command and share a composer and team-up fixture; peer-exit watcher setup shared
+
+## 0. Status
+
+LOCKED. Context id `a2amx-reset-peer-exit-fixture-3j67-2026-12-14`. Location: `/home/zbalint/workspace/a2amx`, branch `develop`, base `fbde287`. Test-only (no `src/` change).
+
+Scope (may be edited, created, deleted): `tests/daemon_cli/reset.rs` (edited: single-session tests only), `tests/daemon_cli/team_reset.rs` (new), `tests/daemon_cli/main.rs` (mod list, `fake_reset_composer`), `tests/daemon_cli/peer_exit_watch.rs` (edited), `docs/verification-debt.md` (only if a ledger row concerns moved code).
+Does not touch: `src/`, other `tests/` files, `tests/common/`, CodeScene config, the spec files of earlier specs.
+
+## 1. Why
+
+CodeScene findings at `fbde287` (baseline `target/scratch/base-3j67`, 710 total): `reset.rs` Code Duplication x4 (lines 15, 34, 278, 455), Low Cohesion, Large Method (`team_reset_characterizes_confirm_no_and_attached_preview`, 76 lines); `peer_exit_watch.rs` Code Duplication x2 (lines 86, 195). The causes are real repetition a maintainer would also collapse: two Python composer writers that differ by one branch; seven team tests that each write the same `[[session]]` block and run `team up --detach --file`; and watcher sessions detached with the same seven-line flag array. `reset.rs` mixes two responsibilities (reset of one session; reset of a team), which is the Low Cohesion finding.
+
+Rejected: a parameter object for the team file (one use per test, no domain name); changing the Python fixture to take a mode argument (changes the process the daemon runs; a pure source change keeps the fixtures byte-identical).
+
+## 2. Target shape
+
+`main.rs`: `fake_reset_composer(dir: &Path) -> PathBuf` moves here unchanged from `reset.rs` (the only composer both modules use). `fake_timeout_composer` stays in `reset.rs` (one caller, `reset_times_out_when_second_step_stays_not_ready`); the two writers then sit in different files, which removes the clone at `reset.rs:15/34` with no new writer, constant or string-heavy helper (`activity_start_reset.rs:3` has a third writer of the same shape and stays out of scope).
+`team_reset.rs` (new, the eight `team_reset_*` tests moved unchanged in name and assertions, in file order): `fn composer_session(name: &str, fixture: &Path) -> String` (the `[[session]]` block with `command = ["python3", "-u", fixture]`) and `fn team_up(daemon: &StartedDaemon, toml: &str) -> String`. Order inside `team_up`: write `config/team.toml` (the parent exists once the daemon started), run `team up --detach --file <that path>`, assert success with the failure text `"stderr: {}"` used today, return the path. A failed assert panics; the file and any partly started sessions stay until `StartedDaemon` drops, as today. `team_up` callers: `team_reset_file_resets_sessions_in_file_order`, `team_reset_continues_after_a_not_ready_session_and_fails`, `team_reset_except_leaves_the_named_session_untouched`, `team_reset_requires_yes_for_nonterminal_invocation`, `team_reset_characterizes_confirm_no_and_attached_preview`, `team_reset_exited_only_skips_confirmation_without_yes`. The callers use `file.as_str()` where they pass `file_arg`. `team_reset_reports_missing_and_exited_before_resetting_ready` (it starts `config/start.toml` and resets with a different `config/team.toml`, whose commands omit `python3`) and `team_reset_accepts_explicit_names_and_rejects_file_name_mix` stay fully inline.
+`reset.rs`: keeps `session_diagnostics`, `fake_timeout_composer` and the single-session tests (`reset_uses_default_clear_sequence`, `reset_rejects_a_draft_without_typing`, `reset_reports_not_ready_exited_and_unknown_sessions`, `reset_times_out_when_second_step_stays_not_ready`, `reset_runs_configured_steps_in_order`, `new_rejects_invalid_reset_configuration`, `reset_rejects_a_concurrent_request_as_busy`).
+`peer_exit_watch.rs`: the Code Duplication at lines 86 and 195 is the peer setup (`detach_argv` of `peer` with `-- sleep 30`, then `wait_for_list_line(home, "peer", "running", "peer did not become running")`), identical at `:99-113` and `:208-222`; `fn start_running_peer(daemon: &StartedDaemon)` does that (two callers, no string arguments). The watcher detaches differ (`detach` runs `sh -c`, `detach_argv` does not) and stay inline.
+
+## 3. Rules
+
+1. Every test keeps its name, assertions and literals. The `--list` of `cargo test --test daemon_cli` is identical to base modulo the `reset::` to `team_reset::` prefix of eight tests. Exception: `team_reset_characterizes_confirm_no_and_attached_preview` gains the `team_up` failure text on its `team up` success assertion, which had none.
+2. No new test, no changed timing, no changed Python, no `src/` change.
+
+## 4. Out of scope
+
+`daemon_lifecycle.rs`, `notice_pins.rs` (`setup_heartbeat_peers`), `screen.rs` and `main.rs` Complex Conditional (the shared 10 s poll loops), `status_reporting.rs`; the 72-line `daemon_new_session_activity_validation_rejects_invalid_requests`.
+
+## 5. Acceptance
+
+Developer, re-run by the architect: `cargo fmt --check`; `cargo clippy --all-targets -- -D warnings`; `git diff --check`; `cargo test --test daemon_cli` (91 tests, list parity as rule 1); full `cargo test`; stage, `scripts/codescene-count.sh scan --out <dir> --index`, `git restore --staged .`, `compare target/scratch/base-3j67 <dir>`. Expected: no finding added; `reset.rs` Code Duplication (lines 15, 34, 278, 455) gone; `peer_exit_watch.rs` Code Duplication gone; `team_reset_characterizes_confirm_no_and_attached_preview` under 70 lines (about 62 by estimate, not measured). Low Cohesion: `reset.rs` may keep it or move to `team_reset.rs` (a split changes the component count; the helper move to `main.rs` may not link); the report states each file's finding or its absence, and the architect accepts a file-level Low Cohesion that the split leaves only if the two files each hold one responsibility (single-session reset, team reset). Tester mutation pass: team reset refusal text, `--except`, skipped-attached line, `not reset`, `composer_session` command, `start_running_peer`; pre-declared survivors: `team_up` success assertion removed (no seam, ledger row for `detach_argv`'s assertion), `start_running_peer` running wait removed (no seam, same class as the `peer_exit_watch.rs` helper row).
+
+## 6. Claims
+
+| Claim | Where | Verified |
+| --- | --- | --- |
+| The two composers differ by one `elif` and the file name | `reset.rs:15-53` | read |
+| Six tests share `team up --detach --file` on `config/team.toml` | `reset.rs:278,370,408,455,651,738` | read |
+| `team_reset_reports_missing_and_exited_before_resetting_ready` uses `start.toml` for `up` and a different `team.toml` | `reset.rs:320-350` | read (consultant) |
+| `fake_reset_composer` serves single and team tests | `reset.rs:58,85,223,618` and team tests | read |
+| The peer setup at `peer_exit_watch.rs:99-113` and `:208-222` is token-identical | `peer_exit_watch.rs` | read (consultant) |
+| `StartedDaemon::detach`/`detach_argv` | `main.rs:151,157` | read |
