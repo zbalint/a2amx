@@ -70,3 +70,27 @@ CodeScene findings the architect expects to remain and records as accepted, not 
 ## 6. Order of operations
 
 Test-only; no file system or authorization effect beyond temp fakes. The developer leaves changes unstaged and uncommitted.
+
+## Review record
+
+Models: architect Claude Sonnet 5.5 (`claude-sonnet-5-5`); consultant Claude (a2amx-consultant, harness `claude`; its report does not state the model id); developer harness `agy`, planning and working Gemini 4 Hydrogen (Medium), no advisor; tester harness `omp`, `openai-codex/gpt-5.6-luna`.
+
+BLOCKED/amend cycles: 0.
+
+Result: `tests/slack/watch.rs` 1,344 lines to a 153-line parent plus `events.rs` (262), `reconnect.rs` (523) and `credentials.rs` (268). Test count 94 to 96 (the nine-code Large Method removed, three named tests added). Architect fresh checks on the staged tree: fmt, clippy, `git diff --cached --check`, full `cargo test --no-fail-fast` 2131 passed, 0 failed, 3 ignored. CodeScene against `base-3j75`: 616 to 616. Cleared in `watch.rs`: Large Method, Low Cohesion, all 8 Code Duplication; the parent keeps Excess Number of Function Arguments and String Heavy Function Arguments (the unchanged `message_envelope`, as §3 said). Added in the children: 10 Code Duplication findings (credentials 4, events 4, reconnect 2): the scenario openings those tests share (`http_fake`, `slack_for_watch`, `slack.watch()` and the two-connection `ws_fake` handler with the recover-and-ack tail). This is accepted, not chased: no change of mine would be clearer to read without a new helper for a two-line opening, and a `serve_one_message` helper for the recovery tail (about 8 sites in `reconnect.rs`) is a candidate follow-up, listed in `docs/cs-false-positive-candidates.md` terms as a possible real improvement, not a false positive. The finding count did not fall; the file-size goal (every file under 1,000 lines) and the named-test goal were met.
+
+Mutants: developer 6 killed (ts scale, unescape, hello first, one fatal code dropped, URL allowlist, ack send); tester 16 killed (including `connections_opened`, `next_error`, `reply_error` helper mutants, backpressure, ping, oversized fragmented, Debug and error redaction); architect: the 12-digit `ts` mutant (below) killed after the new row. Survivors: (1) `ts` ceiling `> 11` to `> 12`: a gap in committed code, the base test had the same hole; closed here by adding the row `100000000000.000000` (and the ack counts 8 to 9) in `ts_parse_rejects_bad_shapes`, mutant now killed, a tiny architect edit; (2) the backoff reset `0` to `1`: no seam, ledger row; (3) `first_event` dropping its `Watch`: unobservable, ledger row; (4) the frame size limit doubled: equivalent, the message limit rejects the same payload first.
+
+| Where found | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| Draft review | consultant (Claude) | the acceptance asked for all 12 findings to clear though `message_envelope` stays in the parent (architect miss) | the expected stays are named in §3 and §4.5 |
+| Draft review | consultant | duplicates moved into one child stay duplicates: a `first_event` helper is needed, and it must return the `Watch` or late acks are lost | `first_event` in `events.rs` returning the `Watch` |
+| Draft review | consultant | four hand-written single-connection `ws_fake` closures are `acking_server` | replaced, assertions unchanged |
+| Draft review | consultant | miscounts: 32 tests not 34, 11 external `message_envelope` callers not 12, base_config site list, `.into()` in the snippet (architect miss) | corrected before the lock |
+| Draft review | consultant | `fatal_error(http)` too narrow; `connect.rs` is really credentials | `next_error(&mut Watch)` and `credentials.rs` |
+| Tester pass | tester | the `ts` ceiling mutant survived (a hole already in the base test) | row added to the table test |
+| Tester pass | tester | SALTMDB timed out for the tester under the load of the architect's full run | evidence sent by message; owner told as FYI |
+| Architect review | architect | a stale 0-byte `.git/index.lock` (24 minutes old, no git process) blocked `git add` | removed after checking no git process ran |
+| Architect review | architect | full `cargo test` run concurrently with the tester failed in `confine_show` (`confine_default_hides_controls_home_visibility`, the 10 s daemon startup deadline at `tests/common/mod.rs:331`), unrelated to the diff; passes alone 3 of 3 and in the quiet full run | rerun with the tester idle: 2131 passed; recorded as a load flake of the startup deadline, not a pre-existing defect fix |
+
+Change tags: the three-module split by concern, `connections_opened`, `base_config`, `secret_config`, `next_error`, `first_event`, `reply_error`, `FATAL_CODES` and the nine-code split: `engineering` (each replaces a shape written 5 to 11 times or an 83-line test). No `cs-driven` change.
