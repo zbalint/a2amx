@@ -1,4 +1,5 @@
-use a2amx::wire::{Activity, StatusInfo, TeamMember};
+use a2amx::status::{self, StatusBar, TeamRegion, TeamTarget};
+use a2amx::wire::{Activity, RemoteLease, RemoteStatus, StatusInfo, TeamMember};
 
 pub fn info(address: &str) -> StatusInfo {
     StatusInfo {
@@ -48,5 +49,33 @@ pub fn team_member(id: &str, name: &str, activity: Option<Activity>, exited: boo
         exited,
         held: false,
         starting: false,
+    }
+}
+
+pub fn bar_text(name: &str, info: &StatusInfo, cols: u16) -> String {
+    visible(&status::render(
+        &StatusBar::new(name, Some(info), 2),
+        cols,
+        24,
+    ))
+}
+
+pub fn full_remote_status(address: &str) -> StatusInfo {
+    let mut status = info(address);
+    status.remote = Some(RemoteStatus {
+        lease: RemoteLease::Active,
+        gateway: true,
+    });
+    status.pending = 1;
+    status.hold = Some("human_draft".into());
+    status.confined = true;
+    status
+}
+
+pub fn region(first_col: u16, last_col: u16, target: TeamTarget) -> TeamRegion {
+    TeamRegion {
+        first_col,
+        last_col,
+        target,
     }
 }

@@ -82,3 +82,31 @@ Mutation (tester, scratch snapshot, in-process tests, no daemon, no path that re
 | Large Assertion Blocks depends on the whole file | `cs check` on slices | probed |
 | `StatusBar::new(&str, Option<&StatusInfo>, u8)`, `render(&StatusBar, u16, u16) -> Vec<u8>`, `TeamRegion { first_col: u16, last_col: u16, target }` | `src/status/bar.rs:27-40,161`, `src/status/team_line.rs:10-14` | read |
 | Only `tests/status.rs` and `tests/status_layout.rs` include `common/status_layout.rs` | `rg status_layout tests` | probed |
+
+## Review record
+
+Models: architect Claude Sonnet 5.5; consultant claude-opus-5-5 (draft review only); developer Gemini 4 Hydrogen (Medium), no advisor; tester gpt-5.6-luna (its advisor model is not exposed by the harness).
+
+BLOCKED/amend cycles: 0 spec BLOCKED and 0 amendments. The tester ran inside the exact cap the ASSIGN named (soft limit 249 at its start, applied 239, hard 315, jobs 2, test threads 2), with no stop on the process bound.
+
+| Where found | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| Draft review | consultant | The probe sentence said removing any one of three tests clears all three Large Assertion Blocks findings. The architect had generalised it from a 10-test slice; on the full file deleting the third test leaves the others flagged | Section 1 rewritten: the finding is relative to the whole file, no per-finding promise; the architect measures afterwards by rule and function |
+| Draft review | consultant | Item 3 used `find(..).is_some()`, which clippy `search_is_some` rejects under `-D warnings` | Changed to `any` |
+| Draft review | consultant | `held_working_info` was a single-caller helper, and its description of the cleared state (lines 326-329) was wrong | Helper removed; sub-tests (b) and (c) use `info(..)` with only `hold` set |
+| Draft review | consultant | A ninth `styled_bar` site at `tests/status.rs:611` was missing | Added to the site list |
+| Draft review | consultant | Region literal counts were wrong (26 at base, 21 after the deletion); a second render in 2.2.6 was stated that does not exist; spec 3hd's note not to restructure the 2.2.8 test was not carried | Counts and wording fixed; item 2.2.8 left whole |
+| Draft review | consultant | The spec was not committed at lock | Committed as `5af7b54` before the ASSIGN |
+| Pre-lock | architect | The first draft's counts were recalled (23 visible-render sites, 8 tests in `status_layout.rs`); the files have 19 and 10 sites and 11 tests | Recounted with a regex script before the consultant saw it |
+| Architect review | architect | `styled_bar` sat above the `PRE`, `BAR` and `POST` constants it uses | Moved below them (name and body unchanged); `cargo fmt --check` clean |
+| Architect review | architect | `compare` listed two "added" findings in `tests/common/status_layout.rs` (Bumpy Road Ahead and Deep Nested Complexity in `visible`) | Not new: the baseline scan has both rows (line 21) and the candidate has them at line 22 because the three new helpers sit above `visible`; `compare` lists a moved finding as added (as in spec 3j70). `visible` is unedited |
+| Architect review | architect | The developer's full-suite total (77 suites, 2123 passed) differs from the architect's (75 suites, 2089 passed, 0 failed, 3 ignored) | The architect's count is the sum of the `test result` lines of its own log; the developer's method was not recorded; both report 0 failed |
+| Tester pass | tester | The first runner had syntax, pattern and setup errors, and one base compile timed out | Corrected and rerun before any row was credited; the accepted rows come from valid runs |
+
+Surviving mutants: none. All 29 tester mutants were killed (13 in `src/status/bar.rs`, 7 in `src/status/team_line.rs`, 9 helper mutants): `bar_text` ignoring `cols` or the name, `full_remote_status` dropping each of its four fields, `region` swapping its bounds or ignoring the target, `styled_bar` ignoring the rule length. The suffix boundary mutants (`+N` off by one, region last column +1, the member region target) were killed by the retained `fit_members_suffix_boundary_is_exact`, so deleting the two duplicate 46-column tests loses no kill; the base duplicates killed the same three. No debt entry.
+
+Final checks (architect, final tree): `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings` and `git diff --check` clean; three architect mutants on the checkout restored by checksum (hint prefix range `1..=26` to `0..=26`; the gateway-off remote color; the name clip `take(15)` to `take(14)`) killed by `release_hint_respects_prefix_range_and_each_releasable_reason`, `remote_status_cells_have_locked_text_colors_and_priority` and `team_line_truncates_names_and_preserves_current_member_on_overflow`; `cargo test --test status --test status_layout` 25 and 9 pass with 22 and 9 old names unchanged, 3 removed and 3 added; full `cargo test` rc 0 (75 suites, 2089 passed, 0 failed, 3 ignored, no flake).
+
+CodeScene (`--index` scan against the 675 baseline): total 675 to 667, tests 623 to 615. `tests/status.rs`: Complex Conditional 2 to 0, Complex Method 1 to 0, Large Method 1 to 0, Large Assertion Blocks 10 to 9 (the flagged tests at 17, 83, 109, 338, 397, 532, 548, 561 and 634 stay: the rule is relative to the whole file and these are state checks, each with its own expected values); Duplicated Assertion Blocks and Low Cohesion stay. `tests/status_layout.rs`: Code Duplication 4 to 2 (at 188 and 204, `region_at_terminal_width_is_one_column` and `team_and_member_control_characters_are_sanitized`, which share a one-member setup and a render call; left as separate named behaviors), Large Method 1 to 0. No new rule and function pair.
+
+Change tags: `engineering` for `bar_text`, `full_remote_status`, `region` (each removes a repeated 4-line literal or a repeated render call), the three-way split of the hold test (three named behaviors), `styled_bar` (nine repeated byte sequences), the dot-state `from_utf8_lossy` form, the struct-update `team_member`, `team_line_text`, and the deletion of the two duplicate 46-column tests (identical to a half of `fit_members_suffix_boundary_is_exact`); no `cs-driven` change.
