@@ -93,3 +93,28 @@ The set stays a class of known neighbors plus the one terminal mode real program
 Mutation plan (tester, narrow, scratch only, same bounds, one mutant at a time): accept 25 for `h` only, `l` only, both, each killed by the amended test (name the step); the unmutated `attach_model` run (47 pass) and a 3x repeat of the amended test. Carried forward unchanged from REPORT m_13302: the other 15 mode mutants, M17-M19, M1-M7, M11-M16 (the loop body is unchanged; only the list grows by one value that the loop treats like the others).
 
 Developer checks after the edit: fmt, clippy, `git diff --check`, `cargo test --test attach_model` (47), full `cargo test`, CodeScene scan with no finding added.
+
+## Review record
+
+Models: architect Claude Sonnet 5.5; consultant claude-opus-5-5 (draft review only; amendments had no consultant review); developer Gemini 4 Hydrogen (Medium); tester gpt-5.6-luna.
+
+BLOCKED/amend cycles: 1 BLOCKED (the tester's process bound, resolved by adjudication, no spec change) and 3 amendments (Amendment 1: mode 1004; Amendment 2: the neighbors of the mouse modes as a class; Amendment 3: mode 25 for `h`).
+
+| Where found | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| Draft review | consultant | Sections 2 items 2 and 5 contradicted each other: shifted forwards were listed and excluded | One rule stated once |
+| Draft review | consultant | `vec![x; 3]` for the wheel intents does not compile: `Intent` is not `Clone` | The builder constructs each intent |
+| Draft review | consultant | Inline wheel literals would have left the Large Assertion Block finding of the old test at line 223 | One `assert_step` for all 38 sites |
+| Draft review | consultant | The flag of the wheel-intents builder was unnamed | Named `entering_scroll` |
+| Draft review | architect | The draft's rustfmt line estimates were wrong | The scan decides; estimates dropped |
+| Tester pass 1 | tester | Mutant O3 (mode 1004 accepted) survived: the architect's mutation plan listed only 1001, 1006 and 25, and the consultant did not ask what the spec does not say | Amendment 1 |
+| Tester pass 2 | tester | Mutants M17 (1005 accepted) and M18 (999 accepted) survived: a per-value fix left the neighbors of the class open | Amendment 2 pins the class in one named test |
+| Tester pass 3 | tester | Mode 25 accepted for `h` only survived: Amendment 2 claimed the old scan test pins mode 25, but it pins `ESC[?25l` only; the claim was recalled, not probed (architect miss; amendments had no consultant review) | Amendment 3 adds 25 to the list |
+| Tester pass | tester | The first matrix script, started from the checkout root, mutated `src/attach/model.rs` in the shared checkout; the tester restored it and the architect confirmed `git diff -- src` empty and the status clean | The tester derives the scratch root from the script directory; mutants only in the snapshot |
+| Tester pass | tester | After its last mutant the tester showed working for 30+ minutes with no process, until the architect asked for a status | Majel's process guidance: report when the last run ends; one check-in; build, test and wait times reported separately |
+
+Surviving mutants: none from the tester after Amendment 3. The helper mutants that only weaken an assertion in `assert_step` or `status_output` are test-code and survive by nature (review record only). One ceiling is recorded in `docs/verification-debt.md`: a far mode outside the pinned set (for example 2004) is not pinned; class no seam.
+
+Final checks (architect, final tree): fmt, clippy and `git diff --check` clean; full `cargo test` rc 0 (75 suites, 2086 passed, 0 failed, 3 ignored, no flake); `--list` 47 in `attach_model` (17 in `mouse`), the same names as before except the focus-reporting test, which Amendment 2 replaced with `modes_next_to_the_mouse_modes_are_not_mouse_modes`; CodeScene 698 to 681 (tests 646 to 629), none added; `mouse.rs` Code Duplication 2 to 0, Duplicated Assertion Blocks 1 to 0, Large Assertion Blocks 14 to 0.
+
+Change tags: `engineering` for `assert_step`, `wheel_intents`, `status_output` and the mode-class test (each removes a repeated pin the file states 38 times or pins one behavior); no `cs-driven` change.
