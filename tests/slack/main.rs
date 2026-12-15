@@ -103,3 +103,9 @@ fn field<'a>(fields: &'a [(String, String)], key: &str) -> Option<&'a str> {
         .find(|(k, _)| k == key)
         .map(|(_, v)| v.as_str())
 }
+
+fn single_request_fields(fake: &HttpFake) -> Vec<(String, String)> {
+    let requests = fake.requests.lock().unwrap();
+    assert_eq!(requests.len(), 1);
+    form_fields(&requests[0].body)
+}

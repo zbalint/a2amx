@@ -53,7 +53,13 @@ pub(super) fn open_ok(ws_url: &str) -> HttpReply {
     HttpReply::json(200, json!({"ok": true, "url": ws_url}))
 }
 
-fn message_envelope(envelope_id: &str, user: &str, channel: &str, text: &str, ts: &str) -> Value {
+pub(super) fn message_envelope(
+    envelope_id: &str,
+    user: &str,
+    channel: &str,
+    text: &str,
+    ts: &str,
+) -> Value {
     json!({
         "envelope_id": envelope_id,
         "type": "events_api",
@@ -72,17 +78,17 @@ fn message_envelope(envelope_id: &str, user: &str, channel: &str, text: &str, ts
     })
 }
 
-struct AckingServer {
+pub(super) struct AckingServer {
     ws: WsFake,
     acks: Arc<Mutex<Vec<Value>>>,
 }
 
 impl AckingServer {
-    fn ws_url(&self) -> &str {
+    pub(super) fn ws_url(&self) -> &str {
         &self.ws.url
     }
 
-    async fn wait_for_acks(&self, count: usize) {
+    pub(super) async fn wait_for_acks(&self, count: usize) {
         timeout(Duration::from_secs(2), async {
             while self.acks.lock().unwrap().len() < count {
                 tokio::time::sleep(Duration::from_millis(5)).await;
@@ -92,12 +98,12 @@ impl AckingServer {
         .unwrap();
     }
 
-    fn acks(&self) -> Vec<Value> {
+    pub(super) fn acks(&self) -> Vec<Value> {
         self.acks.lock().unwrap().clone()
     }
 }
 
-async fn acking_server(envelopes: Vec<Value>) -> AckingServer {
+pub(super) async fn acking_server(envelopes: Vec<Value>) -> AckingServer {
     let acks = Arc::new(Mutex::new(Vec::new()));
     let ack_slot = Arc::clone(&acks);
     let ws = ws_fake(1, move |_, mut socket| {

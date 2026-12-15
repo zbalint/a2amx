@@ -1,5 +1,17 @@
 use super::*;
 
+fn slack_with_max_retry_wait(fake: &HttpFake, wait: Duration) -> Slack {
+    let mut config = slack_config(fake);
+    config.max_retry_wait = wait;
+    Slack::new(config)
+}
+
+fn assert_id_cases(check: fn(&str) -> bool, cases: &[(String, bool)]) {
+    for (id, expected) in cases {
+        assert_eq!(check(id), *expected, "{id:?}");
+    }
+}
+
 #[tokio::test]
 async fn auth_test_returns_team_and_bot_user() {
     let fake = http_fake(vec![HttpReply::json(
@@ -309,10 +321,7 @@ async fn send_posts_escaped_text_with_notifications_disabled() {
         .send("C12345678", "a & <!channel> &lt; b")
         .await
         .unwrap();
-    let requests = fake.requests.lock().unwrap();
-    assert_eq!(requests.len(), 1);
-    assert_eq!(requests[0].path, "/chat.postMessage");
-    let fields = form_fields(&requests[0].body);
+    let fields = single_request_fields(&fake);
     assert_eq!(fields.len(), 7);
     assert_eq!(field(&fields, "channel"), Some("C12345678"));
     assert_eq!(
@@ -324,6 +333,7 @@ async fn send_posts_escaped_text_with_notifications_disabled() {
     assert_eq!(field(&fields, "link_names"), Some("false"));
     assert_eq!(field(&fields, "unfurl_links"), Some("false"));
     assert_eq!(field(&fields, "unfurl_media"), Some("false"));
+    assert_eq!(fake.requests.lock().unwrap()[0].path, "/chat.postMessage");
 }
 
 #[tokio::test]
@@ -358,7 +368,7 @@ async fn send_accepts_2000_characters_that_escape_to_more() {
     let text = "&<".repeat(MAX_CHAT_CHARS / 2);
     assert_eq!(text.chars().count(), MAX_CHAT_CHARS);
     slack.send("C12345678", &text).await.unwrap();
-    let fields = form_fields(&fake.requests.lock().unwrap()[0].body);
+    let fields = single_request_fields(&fake);
     assert!(field(&fields, "text").unwrap().chars().count() > MAX_CHAT_CHARS);
 }
 
@@ -385,9 +395,7 @@ async fn rate_limit_429_waits_the_retry_after_header_and_succeeds() {
         rate_limited(Some("1")),
         HttpReply::json(200, json!({"ok": true})),
     ]);
-    let mut config = slack_config(&fake);
-    config.max_retry_wait = Duration::from_secs(2);
-    let slack = Slack::new(config);
+    let slack = slack_with_max_retry_wait(&fake, Duration::from_secs(2));
     let started = Instant::now();
     slack.send("C12345678", "hi").await.unwrap();
     assert!(started.elapsed() >= Duration::from_secs(1));
@@ -400,9 +408,7 @@ async fn rate_limit_wait_is_capped_by_max_retry_wait() {
         rate_limited(Some("10")),
         HttpReply::json(200, json!({"ok": true})),
     ]);
-    let mut config = slack_config(&fake);
-    config.max_retry_wait = Duration::from_millis(20);
-    let slack = Slack::new(config);
+    let slack = slack_with_max_retry_wait(&fake, Duration::from_millis(20));
     let started = Instant::now();
     slack.send("C12345678", "hi").await.unwrap();
     assert!(started.elapsed() < Duration::from_millis(500));
@@ -419,9 +425,7 @@ async fn rate_limit_429_ignores_a_retry_after_in_the_body() {
         },
         HttpReply::json(200, json!({"ok": true})),
     ]);
-    let mut config = slack_config(&fake);
-    config.max_retry_wait = Duration::from_secs(3);
-    let slack = Slack::new(config);
+    let slack = slack_with_max_retry_wait(&fake, Duration::from_secs(3));
     let started = Instant::now();
     slack.send("C12345678", "hi").await.unwrap();
     assert!(started.elapsed() >= Duration::from_secs(2));
@@ -434,9 +438,7 @@ async fn rate_limit_429_waits_the_header_value_and_not_the_cap() {
         rate_limited(Some("1")),
         HttpReply::json(200, json!({"ok": true})),
     ]);
-    let mut config = slack_config(&fake);
-    config.max_retry_wait = Duration::from_secs(5);
-    let slack = Slack::new(config);
+    let slack = slack_with_max_retry_wait(&fake, Duration::from_secs(5));
     let started = Instant::now();
     slack.send("C12345678", "hi").await.unwrap();
     let elapsed = started.elapsed();
@@ -450,9 +452,7 @@ async fn rate_limit_429_without_a_hint_waits_at_most_the_cap() {
         rate_limited(None),
         HttpReply::json(200, json!({"ok": true})),
     ]);
-    let mut config = slack_config(&fake);
-    config.max_retry_wait = Duration::from_millis(20);
-    let slack = Slack::new(config);
+    let slack = slack_with_max_retry_wait(&fake, Duration::from_millis(20));
     let started = Instant::now();
     slack.send("C12345678", "hi").await.unwrap();
     assert!(started.elapsed() < Duration::from_millis(500));
@@ -466,9 +466,7 @@ async fn rate_limit_gives_up_after_three_retries() {
         rate_limited(None),
         rate_limited(None),
     ]);
-    let mut config = slack_config(&fake);
-    config.max_retry_wait = Duration::from_millis(10);
-    let slack = Slack::new(config);
+    let slack = slack_with_max_retry_wait(&fake, Duration::from_millis(10));
     assert_eq!(
         slack.send("C12345678", "hi").await,
         Err(SlackError::Status(429))
@@ -482,9 +480,7 @@ async fn rate_limit_infinite_retry_after_falls_back_to_one_second() {
         rate_limited(Some("inf")),
         HttpReply::json(200, json!({"ok": true})),
     ]);
-    let mut config = slack_config(&fake);
-    config.max_retry_wait = Duration::from_secs(3);
-    let slack = Slack::new(config);
+    let slack = slack_with_max_retry_wait(&fake, Duration::from_secs(3));
     let started = Instant::now();
     slack.send("C12345678", "hi").await.unwrap();
     let elapsed = started.elapsed();
@@ -552,33 +548,44 @@ async fn timeout_and_oversize_response_are_transport_errors() {
 
 #[test]
 fn valid_id_and_valid_channel_id_boundaries() {
+    let mut id_cases = Vec::new();
     for prefix in ['T', 'U', 'W'] {
-        assert!(!valid_id(&format!("{prefix}1234567"))); // 8
-        assert!(valid_id(&format!("{prefix}12345678"))); // 9
-        assert!(valid_id(&format!("{prefix}{}", "A".repeat(19)))); // 20
-        assert!(!valid_id(&format!("{prefix}{}", "A".repeat(20)))); // 21
+        id_cases.push((format!("{prefix}1234567"), false)); // 8
+        id_cases.push((format!("{prefix}12345678"), true)); // 9
+        id_cases.push((format!("{prefix}{}", "A".repeat(19)), true)); // 20
+        id_cases.push((format!("{prefix}{}", "A".repeat(20)), false)); // 21
     }
-    assert!(!valid_id("C12345678"));
-    assert!(!valid_id("t12345678"));
-    assert!(!valid_id("T1234-678"));
-    assert!(!valid_id("123456789012345678"));
+    id_cases.extend([
+        ("C12345678".into(), false),
+        ("t12345678".into(), false),
+        ("T1234-678".into(), false),
+        ("123456789012345678".into(), false),
+    ]);
+    assert_id_cases(valid_id, &id_cases);
 
-    assert!(!valid_channel_id("C1234567")); // 8
-    assert!(valid_channel_id("C12345678")); // 9
-    assert!(valid_channel_id(&format!("C{}", "9".repeat(19)))); // 20
-    assert!(!valid_channel_id(&format!("C{}", "9".repeat(20)))); // 21
-    assert!(!valid_channel_id("U12345678"));
-    assert!(!valid_channel_id("c12345678"));
-    assert!(!valid_channel_id("C1234-678"));
-    assert!(!valid_channel_id("123456789012345678"));
+    let channel_cases = [
+        ("C1234567".into(), false),              // 8
+        ("C12345678".into(), true),              // 9
+        (format!("C{}", "9".repeat(19)), true),  // 20
+        (format!("C{}", "9".repeat(20)), false), // 21
+        ("U12345678".into(), false),
+        ("c12345678".into(), false),
+        ("C1234-678".into(), false),
+        ("123456789012345678".into(), false),
+    ];
+    assert_id_cases(valid_channel_id, &channel_cases);
 }
 
 #[test]
 fn valid_ids_reject_lower_case_letters_after_the_prefix() {
-    assert!(!valid_id("T1234567a"));
-    assert!(!valid_id("T12345a67890"));
-    assert!(!valid_channel_id("C1234567a"));
-    assert!(!valid_channel_id("C12345a67890"));
+    assert_id_cases(
+        valid_id,
+        &[("T1234567a".into(), false), ("T12345a67890".into(), false)],
+    );
+    assert_id_cases(
+        valid_channel_id,
+        &[("C1234567a".into(), false), ("C12345a67890".into(), false)],
+    );
 }
 
 #[test]

@@ -1,11 +1,9 @@
-use std::time::Duration;
-
 use a2amx::chat::ChatProvider;
 use serde_json::json;
-use tokio::time::timeout;
 
+use super::watch::{acking_server, auth_ok, message_envelope, next_event, open_ok};
 use super::{channel_entry, channels_reply, field, form_fields, slack_for_http};
-use crate::common::fake_discord::{HttpReply, http_fake, next_json, send_json, ws_fake};
+use crate::common::fake_discord::{HttpReply, http_fake};
 
 #[test]
 fn provider_name_is_slack() {
@@ -160,17 +158,21 @@ async fn ensure_text_channel_rejects_invalid_and_overlong_names_without_a_reques
     assert_eq!(id, "C80000000");
 }
 
-#[tokio::test]
-async fn ensure_text_channel_error_names_the_channel_and_the_invite_hint_for_a_non_member_match() {
+async fn existing_channel_error(archived: bool, member: bool) -> String {
     let fake = http_fake(vec![channels_reply(
-        vec![channel_entry("C00000002", "team_agent", false, false)],
+        vec![channel_entry("C00000002", "team_agent", archived, member)],
         Some(""),
     )]);
     let slack = slack_for_http(&fake);
-    let error = ChatProvider::ensure_text_channel(&slack, "team", "agent")
+    ChatProvider::ensure_text_channel(&slack, "team", "agent")
         .await
         .unwrap_err()
-        .to_string();
+        .to_string()
+}
+
+#[tokio::test]
+async fn ensure_text_channel_error_names_the_channel_and_the_invite_hint_for_a_non_member_match() {
+    let error = existing_channel_error(false, false).await;
     assert!(
         error.contains("team_agent") && error.contains("/invite @a2amx"),
         "{error}"
@@ -179,15 +181,7 @@ async fn ensure_text_channel_error_names_the_channel_and_the_invite_hint_for_a_n
 
 #[tokio::test]
 async fn ensure_text_channel_error_for_an_archived_match() {
-    let fake = http_fake(vec![channels_reply(
-        vec![channel_entry("C00000003", "team_agent", true, false)],
-        Some(""),
-    )]);
-    let slack = slack_for_http(&fake);
-    let error = ChatProvider::ensure_text_channel(&slack, "team", "agent")
-        .await
-        .unwrap_err()
-        .to_string();
+    let error = existing_channel_error(true, false).await;
     assert!(
         error.contains("team_agent") && error.contains("archived"),
         "{error}"
@@ -220,40 +214,19 @@ async fn different_team_and_name_pairs_never_share_a_channel() {
 
 #[tokio::test]
 async fn send_and_watch_forward_through_the_provider_trait() {
-    let ws = ws_fake(1, |_conn, mut socket| async move {
-        send_json(&mut socket, json!({"type": "hello"})).await;
-        send_json(
-            &mut socket,
-            json!({
-                "envelope_id": "env-1",
-                "type": "events_api",
-                "accepts_response_payload": false,
-                "payload": {
-                    "type": "event_callback",
-                    "event": {
-                        "type": "message",
-                        "channel": "C12345678",
-                        "user": "U11111111",
-                        "text": "hello via trait",
-                        "ts": "1700000001.000100",
-                        "channel_type": "channel"
-                    }
-                }
-            }),
-        )
-        .await;
-        let ack = next_json(&mut socket).await.unwrap();
-        assert_eq!(ack["envelope_id"], "env-1");
-    })
+    let server = acking_server(vec![message_envelope(
+        "env-1",
+        "U11111111",
+        "C12345678",
+        "hello via trait",
+        "1700000001.000100",
+    )])
     .await;
 
     let fake = http_fake(vec![
         HttpReply::json(200, json!({"ok": true})),
-        HttpReply::json(
-            200,
-            json!({"ok": true, "team_id": "T12345678", "user_id": "UBOT12345"}),
-        ),
-        HttpReply::json(200, json!({"ok": true, "url": ws.url})),
+        auth_ok(),
+        open_ok(server.ws_url()),
     ]);
     let slack = slack_for_http(&fake);
     ChatProvider::send(&slack, "C12345678", "hi from agent")
@@ -261,13 +234,12 @@ async fn send_and_watch_forward_through_the_provider_trait() {
         .unwrap();
 
     let mut watch = ChatProvider::watch(&slack);
-    let event = timeout(Duration::from_secs(2), watch.recv())
-        .await
-        .unwrap()
-        .unwrap();
+    let event = next_event(&mut watch).await;
     assert_eq!(event.channel, "C12345678");
     assert_eq!(event.author, "U11111111");
     assert_eq!(event.text, "hello via trait");
+    server.wait_for_acks(1).await;
+    assert_eq!(server.acks(), vec![json!({"envelope_id": "env-1"})]);
 
     let requests = fake.requests.lock().unwrap();
     assert_eq!(requests[0].path, "/chat.postMessage");
