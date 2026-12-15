@@ -81,3 +81,15 @@ Ceiling, recorded in `docs/verification-debt.md` by the architect at commit: a m
 Mutation plan (tester, final round for this class, narrow, scratch only, same bounds): the 15 mutants "accept mode M for h only, for l only, for both" with M in `[999, 1001, 1004, 1005, 1006]`, each killed by the new test (name the step); plus the unmutated `attach_model` target run (47 pass) and a 3x flake run of the new test. No further mode-set mutants beyond this list.
 
 Order of side effects: none (pure model calls). Post-implementation checks: fmt, clippy, `git diff --check`, `cargo test --test attach_model` (47), full `cargo test`, CodeScene scan with no finding added.
+
+## Amendment 3: mode 25 is pinned for `h` as well
+
+Found by the tester's Amendment 2 re-pass (REPORT m_13302): adding 25 to the accepted `h` toggles in `mouse_mode_toggle` (`src/attach/model.rs`) survives the whole `attach_model` target (47 pass). The claim in Amendment 2 that the old scan test already pins 25 was true only for `ESC[?25l` (`tests/attach_model/mouse.rs`, the ignored-mode loop of `scan_session_mouse_modes_and_picker_update`); `ESC[?25h` (show cursor, which every full-screen program sends) was never pinned, on the old code or after Amendment 2. That claim was recalled, not probed: an architect miss recorded in the review record.
+
+Change, `tests/attach_model/mouse.rs` only: the list in `modes_next_to_the_mouse_modes_are_not_mouse_modes` becomes `[25, 999, 1001, 1004, 1005, 1006]`. Nothing else changes; the test count stays 47, 17 in `mouse`. The existing 25 case in the scan test stays.
+
+The set stays a class of known neighbors plus the one terminal mode real programs send (25); a mode outside the list is still the recorded ceiling of Amendment 2. This is the last amendment of the class: the tester's re-pass covered every list mode for `h`, `l` and both, and 25 was the only survivor.
+
+Mutation plan (tester, narrow, scratch only, same bounds, one mutant at a time): accept 25 for `h` only, `l` only, both, each killed by the amended test (name the step); the unmutated `attach_model` run (47 pass) and a 3x repeat of the amended test. Carried forward unchanged from REPORT m_13302: the other 15 mode mutants, M17-M19, M1-M7, M11-M16 (the loop body is unchanged; only the list grows by one value that the loop treats like the others).
+
+Developer checks after the edit: fmt, clippy, `git diff --check`, `cargo test --test attach_model` (47), full `cargo test`, CodeScene scan with no finding added.
