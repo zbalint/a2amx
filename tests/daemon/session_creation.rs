@@ -755,3 +755,64 @@ async fn cwd_environment_and_argument_boundaries_reach_the_child() {
     assert!(text(&emu).contains(dir.path().to_str().unwrap()));
     daemon.shutdown().await.unwrap();
 }
+
+#[tokio::test]
+async fn a_descriptor_without_close_on_exec_is_not_passed_to_a_session() {
+    use std::os::fd::AsRawFd;
+
+    let file = std::fs::File::open("/dev/null").unwrap();
+    let leaked = rustix::io::fcntl_dupfd_cloexec(&file, 200).unwrap();
+    rustix::io::fcntl_setfd(&leaked, rustix::io::FdFlags::empty()).unwrap();
+    let fd = leaked.as_raw_fd();
+
+    let (dir, daemon) = common::start_daemon().await;
+    let fds_file = dir.path().join("session-fds.txt");
+    let mut client = Client::connect(dir.path()).await.unwrap();
+    let result = client
+        .request(Request::NewSession(NewSession {
+            argv: vec![
+                "sh".into(),
+                "-c".into(),
+                "ls /proc/self/fd > \"$1\"".into(),
+                "argv0".into(),
+                fds_file.to_str().unwrap().into(),
+            ],
+            cols: 80,
+            rows: 24,
+            cwd: Some(dir.path().to_str().unwrap().into()),
+            env: vec![],
+            reset: vec![],
+            control_from: vec![],
+            watch: vec![],
+            name: None,
+            harness: a2amx::harness::Harness::Generic,
+            deliver: None,
+            heartbeat: None,
+            activity: None,
+            team: None,
+            role: None,
+            remote: None,
+        }))
+        .await
+        .unwrap();
+    let Response::Created { .. } = result else {
+        panic!("{result:?}");
+    };
+    eventually_sessions(&mut client, |s| s[0].exit_code == Some(0)).await;
+
+    let contents = std::fs::read_to_string(&fds_file).unwrap();
+    let listed: Vec<i32> = contents
+        .split_whitespace()
+        .map(|token| token.parse::<i32>().unwrap())
+        .collect();
+    assert!(listed.contains(&0), "expected fd 0 in {listed:?}");
+    assert!(listed.contains(&1), "expected fd 1 in {listed:?}");
+    assert!(listed.contains(&2), "expected fd 2 in {listed:?}");
+    assert!(
+        !listed.contains(&fd),
+        "leaked descriptor {fd} reached the session: {listed:?}"
+    );
+
+    drop(leaked);
+    daemon.shutdown().await.unwrap();
+}

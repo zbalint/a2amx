@@ -56,3 +56,21 @@ The 3j75 survivor above (item 3), plus: the CLOEXEC loop fallback (`/proc/self/f
 ## 7. Order of operations
 
 A test-only change: the test opens a file, starts a temp daemon, creates one session and shuts down; a failed run leaves the temp directory to the tempdir guard. The developer works in the checkout and leaves the change unstaged and uncommitted.
+
+## Review record
+
+Models: architect Claude Sonnet 5.5 (`claude-sonnet-5-5`); consultant Claude (a2amx-consultant, harness `claude`; its report does not state the model id); developer harness `agy`, planning and working Gemini 4 Hydrogen (Medium), no advisor; tester harness `omp`, `openai-codex/gpt-5.6-luna`.
+
+BLOCKED/amend cycles: 0. Process note: the tester's inherited `ulimit -u` is 306 and stays the bound (rulings of 3j74 and 3j75); the assignment's own wording contradicted itself ("do not touch ulimit" and the AGENTS.md subshell limit), the tester asked, and the architect ruled that no ulimit command runs. The tester's one attempt to set a limit failed with `Operation not permitted` and changed nothing.
+
+Result: one test added, `tests/daemon/session_creation.rs` 757 to 818 lines. Architect fresh checks on the staged tree: fmt, clippy, `git diff --check`, full `cargo test` 2129 passed, 0 failed, 3 ignored; CodeScene scan against `base-3j75`: 616 to 616, nothing added. Mutants: the spec's `Ok(())` mutant killed by the developer, the tester and the architect (`leaked descriptor 200 reached the session: [0, 1, 2, 200, 3]`); range start `3` to `201` killed; `CLOSE_RANGE_CLOEXEC` and the result check mutants killed at daemon startup (not through the new assertion). Survivors: start `3` to `4` (no seam, fd 3 unstable; the fd is fixed at 200), the `/proc/self/fd` fallback (no seam, `ENOSYS` only), and a test that re-marks its own descriptor close-on-exec (vacuity of the setup, not a production mutant).
+
+| Where found | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| Draft review | consultant (Claude) | a free-numbered leaked descriptor could collide with the shell's or `ls`'s own descriptors (3, or dash's saved descriptors from 10 up) and fail the real code falsely (architect miss: the draft used a free number) | the descriptor is dup'd to 200 or above |
+| Draft review | consultant | a builtin loop redirected with `> file` makes dash save stdout in a descriptor from 10 up; the assertion could be a substring test | `ls /proc/self/fd > FILE` and a `Vec<i32>` assertion with 0, 1, 2 present |
+| Draft review | consultant | mutation run lacked its bounds; wrong anchor `spawn.rs:231`; spec said "scratch copy" against AGENTS.md; claims table lacked the spawn path row | folded before the lock |
+| Assignment | architect | the tester assignment said both "do not touch ulimit" and "lower ulimit in a subshell" (architect miss: a template line copied without reading it against the earlier ruling) | tester asked; ruled no ulimit command |
+| Tester pass | tester | the first mutant probe tried a subshell ulimit and failed | abandoned per the ruling, not credited |
+
+Change tags: the one test is `engineering` (it closes a security-path survivor; no helper added).
