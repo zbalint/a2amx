@@ -85,3 +85,31 @@ Mutation (tester, scratch snapshot, in-process tests, no daemon, no path that re
 | No script, workflow, semgrep rule, `Cargo.toml` or `sonar-project.properties` names `tests/picker.rs`; the only mentions are the historical specs 3t, 3u and 3ag | `grep` over `docs scripts .github .semgrep Cargo.toml sonar-project.properties` | probed |
 | `tests/attach_cli/main.rs:405 mod picker;` is `tests/attach_cli/picker.rs`, unrelated | `grep` | probed |
 | A directory test target `tests/picker/main.rs` keeps the target name `picker` (as `tests/attach_model/main.rs` does) | `tests/attach_model/` layout | read |
+
+## Review record
+
+Models: architect Claude Sonnet 5.5; consultant claude-opus-5-5 (draft review only); developer Gemini 4 Hydrogen (Medium), no advisor; tester gpt-5.6-luna (its first BLOCKED message names gpt-6.1-terra; the report names gpt-5.6-luna).
+
+BLOCKED/amend cycles: 0 spec BLOCKED and 0 amendments. The tester stopped twice on its process bound (the AGENTS.md "plus 300" wording against a hard limit of 315); the architect adjudicated both times to the owner-approved real-limit rule, with no spec change.
+
+| Where found | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| Draft review | consultant | Section 1 said the 49 `Line` literals drive the Large Assertion Blocks findings. The finding counts runs of 4 or more consecutive assertions; the builders clear none (the architect had not read the run counts before writing the cause) | Section 1 rewritten; the builders kept for readability only |
+| Draft review | consultant | Section 2.4 item 4 had a selection pair to fold in `refilter_empty_selection_with_lines`; it asserts `selected_line` only | The helper left unchanged; its finding judged |
+| Draft review | consultant | The acceptance said "no finding added" although `compare` keys by path and rule and shows every moved finding as added | Matching by hand, rule plus function |
+| Draft review | consultant | Test 486 and 152 are several calls split by `set_filter_mode`, not one list; the literal count was 31, not 49 in total | Spelled out; the 49 corrected (31 header, 18 session) |
+| Draft review | consultant | The mutation plan named nothing for the escape state machine or the neighbor classes; the name-parity command and the staging status were wrong | Plan extended, one neighbors test added, command and status rewritten |
+| Pre-lock edit | architect | The first split of test 529 was written from recall; the body shows the third group needs the filter state of the second | Read the body; the split states how test (c) reaches that state |
+| Implementation | architect | The third split test's name was over 100 characters, so rustfmt moved the brace to its own line | Renamed by the architect (name only) |
+| Tester pass | tester | Refused to start: AGENTS.md "plus 300" is 325, over the hard limit 315; the ASSIGN said not to assume a number. Its advisor raised it again later and it stopped a partial run | Adjudicated twice to the soft-limit rule (soft 277, applied 270, headroom 7); the owner proposal for the wording is with Majel |
+| Tester pass | tester | The first harness regexes did not match `src/picker.rs`; recreated artifacts carried INVALID_NO_MUTATION rows, and two survivors were discarded on a harness doubt | The harness asserts that the mutation changed the source; the architect required both to be rerun; the accepted statuses come from the valid run and direct reruns |
+| Tester pass | tester | The report said a fold mutant (`named <= 2`) survived the legacy 3-team test and was killed by a "candidate split test". The killing test is unchanged from `c912573` (`tests/picker.rs:299`): the mutant is killed in both trees, no gap | Corrected by the architect (m_13353); no debt |
+| Architect review | architect | The 529 split did not clear its finding: it is now two functions with Large Assertion Blocks (281 and 297) | Recorded and judged: four behaviors under one name is the engineering reason; the runs are state checks of one behavior |
+
+Surviving mutants: one equivalent (`scroll_into_view`, `total <= height` against `<`: the equal-total path reaches the same offset; the legacy file survives the same way). One ceiling goes to `docs/verification-debt.md`: the far classes of the key tables (no seam). The helper mutants (`assert_feeds` alone, expected and order; `assert_selection` line and session; `header` key; `session` id) were all killed.
+
+Final checks (architect, final tree): fmt, clippy and `git diff --check` clean; four architect mutants on a checkout copy restored by checksum (`\n` mapped to Select; `> 3` to `>= 3`; `named <= 2` to `< 2`; the alone-ESC clear removed) all killed by the named tests; `cargo test --test picker` 35 pass with 31 old names unchanged, 1 removed, 4 added; full `cargo test` rc 0 (75 suites, 2089 passed, 0 failed, 3 ignored, no flake).
+
+CodeScene (`--index` scan against the 681 baseline): total 681 to 675, tests 629 to 623. `tests/picker.rs` 14 findings gone: Low Cohesion cleared, and 6 of the 11 Large Assertion Blocks cleared (the tests at 57, 152, 486, 765, 796 and 805; the other five remain, 529 as two flagged tests). New under `tests/picker/view.rs`: Duplicated Assertion Blocks 1 (was 1 in the old file), Excess Number of Function Arguments 1 (`picker_entry`, six arguments, the six fields of `PickerEntry`; left as specified), Large Assertion Blocks 6 (the old 252, 354, 573, 781 and the two halves of 529). None of these rule and function pairs is new apart from the 529 halves.
+
+Change tags: `engineering` for the three-way split (Low Cohesion cleared; the groups share no helper), `assert_feeds`, `assert_selection`, `header` and `session` (each removes a repeated pin or a repeated 4-line literal), the 529 split and the neighbors test (a named test per behavior; the neighbor class the 3j69 tester found); no `cs-driven` change.
