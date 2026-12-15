@@ -64,3 +64,20 @@ The test is new and named for its behavior; `scan_session_mouse_modes_and_picker
 Counts that this amendment changes: `cargo test --test attach_model -- --list` is 47 tests, 17 in `mouse` (the 16 old names unchanged plus the new one). Everything else in §2 to §5 stands. Mutation plan addition (tester): mode 1004 accepted as a mouse mode (killed by the new test, both steps; state which step kills which of two sub-mutants: 1004 accepted for `h` only, for `l` only, with the new test required to kill each), and the 16-test regression run on the amended file.
 
 Order of side effects: none (pure model calls). Post-implementation checks: fmt, clippy, `git diff --check`, `cargo test --test attach_model` (47), full `cargo test`, CodeScene scan with no finding added.
+
+## Amendment 2: the neighbors of the three mouse modes are pinned as a class
+
+Found by the tester's re-pass (REPORT m_13287, its own mutants M17 and M18): `matches!(mode, 1000 | 1002 | 1003)` at `src/attach/model.rs:807` widened to also accept 1005, or to also accept 999, survives the whole `attach_model` target. Amendment 1 pinned only 1004; the old file pinned only 1001, 1006 and 25 (all `l` forms). The accepted set is `{1000, 1002, 1003}`; a widening by one neighbor is the realistic mutation, so the near-miss class is pinned in one named test instead of one more value per round (this is the last amendment of the class; the loop guard stops a third).
+
+Change, `tests/attach_model/mouse.rs` only: `focus_reporting_toggle_is_not_a_mouse_mode` (Amendment 1) is replaced by `modes_next_to_the_mouse_modes_are_not_mouse_modes`, same place in the file, for each `mode` in `[999, 1001, 1004, 1005, 1006]` (a `for` loop over `b"..."`-free decimal modes; the escape bytes are built with `format!("\x1b[?{mode}h")` and `format!("\x1b[?{mode}l")` as `Vec<u8>`), with the two steps of Amendment 1 unchanged and each from a fresh `test_model(false, 0, false, None, t0)`:
+
+1. `on_output(ESC[?<mode>h)` equals `status_output(ESC[?<mode>h)`, then `assert_step(.., b"\x1b[<0;5;3M", vec![], t0)` (swallowed).
+2. A second fresh model: `on_output(b"\x1b[?1000h")`, then `on_output(ESC[?<mode>l)` equals `status_output(ESC[?<mode>l)` (no `MOUSE_CAPTURE` re-emit), then `assert_step(.., b"\x1b[<0;5;3M", vec![Intent::Forward(b"\x1b[<0;5;3M".to_vec())], t0)`.
+
+`scan_session_mouse_modes_and_picker_update` is not touched (its 1001, 1006 and 25 cases stay; the new test repeats 1001 and 1006 on purpose so the loop is the one place that states the neighbor set). Test count stays 47, 17 in `mouse`.
+
+Ceiling, recorded in `docs/verification-debt.md` by the architect at commit: a mutation that accepts a far mode (any value outside `[999, 1001, 1004, 1005, 1006]` and `{1000, 1002, 1003}`, e.g. 2004) is not pinned. No test can enumerate every mode; the neighbors are the realistic off-by-one and adjacent-block mutations. Class: no seam (an exhaustive pin needs a mode-set seam in `mouse_mode_toggle`, which a test-only spec does not add).
+
+Mutation plan (tester, final round for this class, narrow, scratch only, same bounds): the 15 mutants "accept mode M for h only, for l only, for both" with M in `[999, 1001, 1004, 1005, 1006]`, each killed by the new test (name the step); plus the unmutated `attach_model` target run (47 pass) and a 3x flake run of the new test. No further mode-set mutants beyond this list.
+
+Order of side effects: none (pure model calls). Post-implementation checks: fmt, clippy, `git diff --check`, `cargo test --test attach_model` (47), full `cargo test`, CodeScene scan with no finding added.
