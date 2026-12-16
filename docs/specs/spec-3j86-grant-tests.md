@@ -49,3 +49,24 @@ fmt, clippy `-D warnings`, `git diff --cached --check`, `cargo test --test grant
 | 18 tests (19 listed), 65 lines containing `assert`, row order, family boundaries | `tests/grant.rs` L12-978 | probed (`rg`, `--list`); the consultant recounts every list |
 | `skip(11)` at L757 starts at cargo (7 runtimes + harness-config, gh, git-credentials, ssh skipped) | `tests/grant.rs` L757, `src/grant.rs` table order, 30 rows | read (consultant) |
 | no other test file uses these fixtures | `rg` over `tests/` | probed |
+
+## Review record
+
+Models: architect Claude Sonnet 5.5 (`claude-sonnet-5-5`); consultant `claude-opus-5-5`; developer harness `agy`, Gemini 4 Hydrogen (Medium); tester harness `omp`, `openai-codex/gpt-5.6-luna`.
+
+BLOCKED/amend cycles: 0.
+
+Result: `tests/grant.rs` (978 lines, 9 findings) became `tests/grant/main.rs` (9 lines) plus `denial_help.rs` (109), `accepted_grants.rs` (79), `escapes.rs` (98), `rows.rs` (608, mostly the const tables), `validation.rs` (99), `render_list.rs` (128); 18 base tests became 34 own tests (35 listed with the `common` test); every assert kept once. CodeScene 550 to 541: all 9 findings of the file cleared (4 Large Assertion Blocks, 4 Large Method, 1 Low Cohesion), none added. Full suite 2178 passed, 0 failed, 3 ignored.
+
+Time: developer about 25 min; tester about 12 min (20 mutants in 245 s, warm; a first invalid setup attempt, discarded).
+
+Mutants: tester 20 on `src/grant.rs` and its renderers (sockets, env, stand-in, unhide, exposes, `team_default_ok`, `own_config`, escape removed and added, detect and create entries, closest-match threshold, repeat check, list scope column, instruction line, consent format, denial-help hidden line, last row removed, two rows swapped), all killed, no survivor; developer 4 killed; architect 2 killed (a runtime socket path, an env name).
+
+| Where found | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| Draft review | consultant | a named struct inside each test leaves three of the four row tests Large Methods (rustfmt gives a 9-line row) | module-level `const` tables of `ExpectedRow` (architect miss: the draft assumed a struct shortens a table) |
+| Draft review | consultant | the fifth test and the slice bounds lost the base's length pin | open-ended last slice and a length check in `assert_rows` |
+| Draft review | consultant | owned-string fixtures change `.last().copied()`; `Result<_, ..>` not valid in a signature; wrong claim labels and caller counts; the CodeScene residue was misstated | folded into the lock |
+| Tester pass | tester | first mutation setup invalid (target excluded, log redirect failed before the build) | discarded, rerun, no effect on the result |
+
+Change tags: all `engineering` (const tables for static expected data, one behaviour per test); no `cs-driven` change.
