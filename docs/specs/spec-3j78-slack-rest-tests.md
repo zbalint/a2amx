@@ -73,3 +73,25 @@ Findings the architect expects to remain, recorded as accepted and not chased, e
 ## 6. Order of operations
 
 Test-only; no file system or authorization effect beyond temp fakes. The developer leaves changes unstaged and uncommitted.
+
+## Review record
+
+Models: architect Claude Sonnet 5.5 (`claude-sonnet-5-5`); consultant Claude (a2amx-consultant, harness `claude`; its report does not state the model id); developer harness `agy`, planning, working and advisor Gemini 4 Hydrogen (Medium); tester harness `omp`, `openai-codex/gpt-5.6-luna`.
+
+BLOCKED/amend cycles: 0.
+
+Result: `tests/slack/rest.rs` 601 lines to a 24-line parent (`debug_output_redacts_the_token` plus the module list) and `rest/{calls,channels,send,rate_limit,identifiers}.rs` (185, 199, 79, 77, 49 lines). Tests 96 to 97 (one new, `requests_are_form_posts_with_the_bot_token_and_user_agent`). Architect fresh checks on the staged tree: fmt, clippy, `git diff --cached --check`, full `cargo test --no-fail-fast` 2132 passed, 0 failed, 3 ignored. CodeScene against `base-3j77`: 616 to 604; all 12 `rest.rs` findings cleared (Code Duplication 7, Large Assertion Blocks 4, Low Cohesion 1), none added; the shared-opening duplication §3 predicted for `calls.rs` did not appear.
+
+Mutants: developer ran its own bounded checks; tester 34 mutants, 31 killed, 1 equivalent (`retry_body`: Slack passes no body hint and the JSON numeric parse of the body is a no-op), 2 gaps (below), both closed here; architect: the two gap mutants killed after the fix, `src/slack.rs` restored by checksum. No survivor goes to `docs/verification-debt.md`.
+
+| Where found | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| Draft review | consultant (Claude) | the new request-shape test copied the `auth_test` fixture and the list-form test copied the existing-channel fixture, adding duplication §3 did not name (architect miss) | list-form asserts moved into the existing paging test; the copied-opening stay for `calls.rs` named by test |
+| Draft review | consultant | rejecting a helper for base lines 221 and 235 as a "pass-through" was false: `provider.rs:161 existing_channel_error` has the same shape and two callers (architect miss) | `ensure_after_listing_one_channel` adopted |
+| Draft review | consultant | `responses.rs` named for replies only but holds what a call sends; mixed line-number convention; staged-tree note for `scan --index`; type of the sorted-equality literal; rationale for the `send` table | renamed `calls.rs`; conventions and notes stated in the spec |
+| Tester pass | tester | gap in committed test: the unknown-code test used `Bad Code!` (space), so allowing `!` in an API code survived | `invalid!` row added (architect, tiny edit), mutant killed |
+| Tester pass | tester | gap in committed test: `debug_output_redacts_the_token` did not check each token marker | now asserts the app token is absent and exactly two `<redacted>` markers; mutant killed |
+| Tester pass | tester | three harness failures before valid mutants (wrong restore path, unescaped replacement) | reported by the tester, no mutant credited from them; rerun valid |
+| Architect review | architect | first full `cargo test --no-fail-fast` showed 1 failure (2131 passed) while the CodeScene scan ran; the failing test was not captured | rerun with the log kept and the machine quiet: 2132 passed, 0 failed; not identified, treated as a load flake of the kind recorded in 3j77 |
+
+Change tags: the five-module split, `elapsed_sending_after`, `ensure_after_listing_one_channel`, the sorted-equality asserts, the table in `send_rejects_bad_channel_ids_and_text_without_a_request`: `engineering` (each replaces a shape written 3 to 7 times or a run of seven field asserts with one exact statement of the request). No `cs-driven` change. Remaining design note: the three expected list-form pairs are written for page 1 and page 2 in `channels.rs`; page 2 could be built from page 1, left as is because it reads plainly and CodeScene scores every new file 10.00.
