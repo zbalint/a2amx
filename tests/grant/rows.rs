@@ -10,6 +10,16 @@ struct ExpectedRow {
     own_config: bool,
 }
 
+const TEAM_DEFAULT_ROW: ExpectedRow = ExpectedRow {
+    name: "",
+    sockets: &[],
+    env: &[],
+    unhides: &[],
+    stand_ins: &[],
+    team_default_ok: true,
+    own_config: false,
+};
+
 const RUNTIME_ROWS: &[ExpectedRow] = &[
     ExpectedRow {
         name: "docker",
@@ -19,19 +29,14 @@ const RUNTIME_ROWS: &[ExpectedRow] = &[
             "~/.docker/run/docker.sock",
         ],
         env: &["DOCKER_HOST", "DOCKER_CONTEXT"],
-        unhides: &[],
-        stand_ins: &[],
-        team_default_ok: true,
-        own_config: false,
+        ..TEAM_DEFAULT_ROW
     },
     ExpectedRow {
         name: "podman",
         sockets: &["/run/podman/podman.sock"],
         env: &["CONTAINER_HOST", "CONTAINER_CONNECTION"],
-        unhides: &[],
-        stand_ins: &[],
         team_default_ok: false,
-        own_config: false,
+        ..TEAM_DEFAULT_ROW
     },
     ExpectedRow {
         name: "containerd",
@@ -42,28 +47,21 @@ const RUNTIME_ROWS: &[ExpectedRow] = &[
             "/run/k3s/containerd/containerd.sock",
         ],
         env: &["CONTAINERD_ADDRESS", "BUILDKIT_HOST"],
-        unhides: &[],
-        stand_ins: &[],
         team_default_ok: false,
-        own_config: false,
+        ..TEAM_DEFAULT_ROW
     },
     ExpectedRow {
         name: "crio",
         sockets: &["/run/crio/crio.sock"],
-        env: &[],
-        unhides: &[],
-        stand_ins: &[],
         team_default_ok: false,
-        own_config: false,
+        ..TEAM_DEFAULT_ROW
     },
     ExpectedRow {
         name: "libvirt",
         sockets: &["/run/libvirt/libvirt-sock"],
         env: &["LIBVIRT_DEFAULT_URI"],
-        unhides: &[],
-        stand_ins: &[],
         team_default_ok: false,
-        own_config: false,
+        ..TEAM_DEFAULT_ROW
     },
     ExpectedRow {
         name: "lxd",
@@ -72,85 +70,56 @@ const RUNTIME_ROWS: &[ExpectedRow] = &[
             "/var/lib/lxd/unix.socket",
             "/var/lib/incus/unix.socket",
         ],
-        env: &[],
-        unhides: &[],
-        stand_ins: &[],
         team_default_ok: false,
-        own_config: false,
+        ..TEAM_DEFAULT_ROW
     },
     ExpectedRow {
         name: "snap",
         sockets: &["/run/snapd.socket", "/run/snapd-snap.socket"],
-        env: &[],
-        unhides: &[],
-        stand_ins: &[],
         team_default_ok: false,
-        own_config: false,
+        ..TEAM_DEFAULT_ROW
     },
 ];
 
 const LOCAL_LOGIN_ROWS: &[ExpectedRow] = &[
     ExpectedRow {
         name: "harness-config",
-        sockets: &[],
-        env: &[],
-        unhides: &[],
-        stand_ins: &[],
         team_default_ok: false,
         own_config: true,
+        ..TEAM_DEFAULT_ROW
     },
     ExpectedRow {
         name: "gh",
-        sockets: &[],
         env: &["GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN"],
         unhides: &["~/.config/gh"],
-        stand_ins: &[],
-        team_default_ok: true,
-        own_config: false,
+        ..TEAM_DEFAULT_ROW
     },
     ExpectedRow {
         name: "git-credentials",
-        sockets: &[],
-        env: &[],
         unhides: &["~/.git-credentials", "~/.config/git/credentials"],
-        stand_ins: &[],
-        team_default_ok: true,
-        own_config: false,
+        ..TEAM_DEFAULT_ROW
     },
     ExpectedRow {
         name: "ssh",
-        sockets: &[],
-        env: &[],
         unhides: &["~/.ssh"],
         stand_ins: &["/etc/ssh/ssh_config"],
-        team_default_ok: true,
-        own_config: false,
+        ..TEAM_DEFAULT_ROW
     },
 ];
 
 const TOOLCHAIN_ROWS: &[ExpectedRow] = &[
     ExpectedRow {
         name: "cargo",
-        sockets: &[],
-        env: &[],
         unhides: &["~/.cargo", "~/.rustup"],
-        stand_ins: &[],
-        team_default_ok: true,
-        own_config: false,
+        ..TEAM_DEFAULT_ROW
     },
     ExpectedRow {
         name: "go",
-        sockets: &[],
-        env: &[],
         unhides: &["~/go", "~/.cache/go-build"],
-        stand_ins: &[],
-        team_default_ok: true,
-        own_config: false,
+        ..TEAM_DEFAULT_ROW
     },
     ExpectedRow {
         name: "python",
-        sockets: &[],
-        env: &[],
         unhides: &[
             "~/.cache/pip",
             "~/.cache/uv",
@@ -159,161 +128,101 @@ const TOOLCHAIN_ROWS: &[ExpectedRow] = &[
             "~/.cache/virtualenv",
             "~/.local/share/pipx",
         ],
-        stand_ins: &[],
-        team_default_ok: true,
-        own_config: false,
+        ..TEAM_DEFAULT_ROW
     },
     ExpectedRow {
         name: "node",
-        sockets: &[],
-        env: &[],
         unhides: &[
             "~/.npm",
             "~/.yarn/berry",
             "~/.local/share/pnpm",
             "~/.bun/install/cache",
         ],
-        stand_ins: &[],
-        team_default_ok: true,
-        own_config: false,
+        ..TEAM_DEFAULT_ROW
     },
     ExpectedRow {
         name: "java",
-        sockets: &[],
-        env: &[],
         unhides: &["~/.m2/repository", "~/.gradle"],
-        stand_ins: &[],
-        team_default_ok: true,
-        own_config: false,
+        ..TEAM_DEFAULT_ROW
     },
     ExpectedRow {
         name: "c-cpp",
-        sockets: &[],
-        env: &[],
         unhides: &["~/.cache/ccache", "~/.ccache", "~/.conan2", "~/.cmake"],
-        stand_ins: &[],
-        team_default_ok: true,
-        own_config: false,
+        ..TEAM_DEFAULT_ROW
     },
     ExpectedRow {
         name: "semgrep",
-        sockets: &[],
-        env: &[],
         unhides: &["~/.semgrep"],
-        stand_ins: &[],
-        team_default_ok: true,
-        own_config: false,
+        ..TEAM_DEFAULT_ROW
     },
     ExpectedRow {
         name: "sonar",
-        sockets: &[],
         env: &["SONAR_TOKEN"],
         unhides: &["~/.sonar"],
-        stand_ins: &[],
-        team_default_ok: true,
-        own_config: false,
+        ..TEAM_DEFAULT_ROW
     },
 ];
 
 const CLOUD_AND_TOKEN_ROWS: &[ExpectedRow] = &[
     ExpectedRow {
         name: "aws",
-        sockets: &[],
-        env: &[],
         unhides: &["~/.aws"],
-        stand_ins: &[],
-        team_default_ok: true,
-        own_config: false,
+        ..TEAM_DEFAULT_ROW
     },
     ExpectedRow {
         name: "gcloud",
-        sockets: &[],
-        env: &[],
         unhides: &["~/.config/gcloud"],
-        stand_ins: &[],
-        team_default_ok: true,
-        own_config: false,
+        ..TEAM_DEFAULT_ROW
     },
     ExpectedRow {
         name: "azure",
-        sockets: &[],
         env: &["AZURE_CLIENT_SECRET", "ARM_CLIENT_SECRET"],
         unhides: &["~/.azure"],
-        stand_ins: &[],
-        team_default_ok: true,
-        own_config: false,
+        ..TEAM_DEFAULT_ROW
     },
     ExpectedRow {
         name: "kube",
-        sockets: &[],
-        env: &[],
         unhides: &["~/.kube"],
-        stand_ins: &[],
-        team_default_ok: true,
-        own_config: false,
+        ..TEAM_DEFAULT_ROW
     },
     ExpectedRow {
         name: "terraform",
-        sockets: &[],
-        env: &[],
         unhides: &["~/.terraform.d"],
-        stand_ins: &[],
-        team_default_ok: true,
-        own_config: false,
+        ..TEAM_DEFAULT_ROW
     },
     ExpectedRow {
         name: "npm-token",
-        sockets: &[],
         env: &["NPM_TOKEN", "NODE_AUTH_TOKEN"],
         unhides: &["~/.npmrc"],
-        stand_ins: &[],
-        team_default_ok: true,
-        own_config: false,
+        ..TEAM_DEFAULT_ROW
     },
     ExpectedRow {
         name: "pypi-token",
-        sockets: &[],
         env: &["PYPI_TOKEN", "TWINE_PASSWORD"],
         unhides: &["~/.pypirc"],
-        stand_ins: &[],
-        team_default_ok: true,
-        own_config: false,
+        ..TEAM_DEFAULT_ROW
     },
     ExpectedRow {
         name: "cargo-token",
-        sockets: &[],
         env: &["CARGO_REGISTRY_TOKEN", "CARGO_REGISTRIES_CRATES_IO_TOKEN"],
         unhides: &["~/.cargo/credentials", "~/.cargo/credentials.toml"],
-        stand_ins: &[],
-        team_default_ok: true,
-        own_config: false,
+        ..TEAM_DEFAULT_ROW
     },
     ExpectedRow {
         name: "netrc",
-        sockets: &[],
-        env: &[],
         unhides: &["~/.netrc"],
-        stand_ins: &[],
-        team_default_ok: true,
-        own_config: false,
+        ..TEAM_DEFAULT_ROW
     },
     ExpectedRow {
         name: "cache",
-        sockets: &[],
-        env: &[],
         unhides: &["~/.cache"],
-        stand_ins: &[],
-        team_default_ok: true,
-        own_config: false,
+        ..TEAM_DEFAULT_ROW
     },
     ExpectedRow {
         name: "huggingface-token",
-        sockets: &[],
         env: &["HF_TOKEN", "HUGGING_FACE_HUB_TOKEN"],
         unhides: &["~/.cache/huggingface/token"],
-        stand_ins: &[],
-        team_default_ok: true,
-        own_config: false,
+        ..TEAM_DEFAULT_ROW
     },
 ];
 

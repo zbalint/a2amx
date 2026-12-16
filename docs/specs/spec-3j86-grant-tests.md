@@ -72,7 +72,7 @@ Result: `tests/grant.rs` (978 lines, 9 findings) became `tests/grant/main.rs` (9
 
 Time: developer about 25 min; tester about 12 min (20 mutants in 245 s, warm; a first invalid setup attempt, discarded).
 
-Mutants: tester 20 on `src/grant.rs` and its renderers (sockets, env, stand-in, unhide, exposes, `team_default_ok`, `own_config`, escape removed and added, detect and create entries, closest-match threshold, repeat check, list scope column, instruction line, consent format, denial-help hidden line, last row removed, two rows swapped), all killed, no survivor; developer 4 killed; architect 2 killed (a runtime socket path, an env name).
+Mutants (original implementation): tester 20 on `src/grant.rs` and its renderers (sockets, env, stand-in, unhide, exposes, `team_default_ok`, `own_config`, escape removed and added, detect and create entries, closest-match threshold, repeat check, list scope column, instruction line, consent format, denial-help hidden line, last row removed, two rows swapped), all killed, no survivor; developer 4 killed; architect 2 killed (a runtime socket path, an env name).
 
 | Where found | By | Problem | Resolution |
 | --- | --- | --- | --- |
@@ -80,5 +80,6 @@ Mutants: tester 20 on `src/grant.rs` and its renderers (sockets, env, stand-in, 
 | Draft review | consultant | the fifth test and the slice bounds lost the base's length pin | open-ended last slice and a length check in `assert_rows` |
 | Draft review | consultant | owned-string fixtures change `.last().copied()`; `Result<_, ..>` not valid in a signature; wrong claim labels and caller counts; the CodeScene residue was misstated | folded into the lock |
 | Tester pass | tester | first mutation setup invalid (target excluded, log redirect failed before the build) | discarded, rerun, no effect on the result |
+| Sonar gate before push | architect (all reviewers missed it) | `new_duplicated_lines_density` 7.7 against 3: the const tables' repeated 10-line struct literals matched each other (`rows.rs` 88 duplicated lines) | Amendment 1 (`98b18d3`): rows state only fields that differ from `TEAM_DEFAULT_ROW`; `rows.rs` 608 to 517 lines; tester recheck: values equal, 8 more mutants killed (291 s) |
 
-Change tags: all `engineering` (const tables for static expected data, one behaviour per test); no `cs-driven` change.
+Change tags: Amendment 1 is `cs-driven` in origin (the Sonar duplication gate) but also `engineering`: a senior would state a data table's exceptions to a default, not repeat the default 30 times, and it reads shorter. All others `engineering` (const tables for static expected data, one behaviour per test); no `cs-driven` change.
