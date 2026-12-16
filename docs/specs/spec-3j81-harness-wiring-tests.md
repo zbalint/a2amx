@@ -72,3 +72,26 @@ CodeScene findings the architect expects may stay, recorded as accepted if the d
 ## 6. Order of operations
 
 Test-only; temp directories only. The developer creates `tests/messaging/harness_wiring/` and edits the parent in one step; changes stay unstaged and uncommitted.
+
+## Review record
+
+Models: architect Claude Sonnet 5.5 (`claude-sonnet-5-5`); consultant `claude-opus-5-5` (a2amx-consultant, harness `claude`); developer harness `agy`, planning, working and advisor Gemini 4 Hydrogen (Medium); tester harness `omp`, `openai-codex/gpt-5.6-luna`.
+
+BLOCKED/amend cycles: 0.
+
+Result: `tests/messaging/harness_wiring.rs` 796 lines to a 28-line parent plus `harness_wiring/argv.rs` (221), `settings.rs` (187), `settings_errors.rs` (110) and `status_line.rs` (136); 12 tests to 21 (4 removed, 13 added, as §4.2 names them); 75 assert occurrences to 62 (the prompt and error-message loops). `cargo fmt`, clippy and `git diff --cached --check` clean; `cargo test --test messaging` 62 passed. The full suite had one failure, `discord::gateway_backlog::backlog_drains_in_arrival_order` (`gateway close 4004`, `tests/discord/gateway_backlog.rs:417`), in a run that overlapped the tester's cleanup; it passed 15 of 15 alone and 10 of 10 as the whole `discord` binary, and it touches no file of this spec (a timing race in the test, which is pre-existing). CodeScene 586 to 578: the 10 findings of the file cleared; 2 Code Duplication findings added in `status_line.rs` (lines 79 and 93), accepted (the two `wire_plain` + `merged_settings` + one `contains` assert sequences of the project and global tests; a helper for them would be a single-purpose pass-through).
+
+Time: developer round about 24 min; tester round not reported by the tester.
+
+Mutants: tester 20 valid mutants of `src/harness.rs`, 19 killed, 1 survivor (the `--channel` argument of the MCP config dropped), also surviving on the base within this file; it is pinned by `tests/claude_channel.rs` (lines 578 and 663), so no ledger entry. Architect 3 mutants (hook timeout, `--channel` args, `--allowedTools` flag): 2 killed, the `--channel` one survives here as above; source restored by checksum.
+
+| Where found | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| Draft review | consultant | the added-test count said 12 and 20 while the list named 13 (architect miss: total not counted) | 13 and 21 |
+| Draft review | consultant | `wire_plain` fit 15 base calls, not 11; the calls with the exe literal quote it in asserts (architect miss: count from recall) | 15 listed by line, 9 kept as literals |
+| Draft review | consultant | the launch setup of lines 8-11 was assigned to one test but three others depend on it; the separator test had no `cwd`; the invalid-source setup appeared twice | setup copies stated, `Path::new(".")`, two named fixtures, prompt table replaced by `system_prompts` |
+| Implementation | developer | `#![allow(clippy::expect_used, clippy::unwrap_used)]` needed on the parent because the fixtures are not tests | accepted; the spec scope names the parent |
+| Tester pass | tester | the first report credited `merged_settings` with part of the assert-count drop; corrected by the tester | the loops account for all 13 |
+| Architect review | architect | one full-suite failure in an unrelated Discord test | classified as a load flake, see Result |
+
+Change tags: the four-way split, `wire_plain`, `merged_settings`, the prompt and error tables and the status line fixtures: `engineering`. No `cs-driven` change.
