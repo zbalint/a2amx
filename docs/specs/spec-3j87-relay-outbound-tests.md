@@ -81,3 +81,28 @@ Adopting `channel_named` and `write_paired_gateway` in `pairing.rs` (10 lookups)
 | a second `gateway run` spawn exists with other arguments | `tests/relay/startup_failures.rs` L331 | `rg` |
 | `Response::Accepted { id, .. }`, `Response::Status { message: MessageInfo }` (`state`, `detail: Option<String>`), `Client::request(&mut self, Request) -> anyhow::Result<Response>` | `src/wire.rs` L355, L379, L597; `src/client.rs` L129 | read (consultant) |
 | older specs cite line anchors of this file | `docs/specs/spec-3iu`, `3j58`, `3iw`, `3ey` | historical, not edited |
+
+## Review record
+
+Models: architect Claude Sonnet 5.5 (`claude-sonnet-5-5`); consultant `claude-opus-5-5`; developer harness `agy`, Gemini 4 Hydrogen (Medium); tester harness `omp`, `openai-codex/gpt-5.6-luna`.
+
+BLOCKED/amend cycles: 0.
+
+Result: `tests/relay/outbound_and_reconnect.rs` (690 lines, 9 findings) became 549 lines with 8 tests (5 kept, the end-to-end test split in 3) and 6 fixtures; `tests/relay/main.rs` +22 lines (`channel_named`, `write_paired_gateway`). 85 listed tests became 87. CodeScene 541 to 533: Complex Method 2, Large Method 6 and Low Cohesion 1 cleared; one `String Heavy Function Arguments` added at file level (score 9.68). Longest test 64 lines, `ConfinedRelay::start` 59. Full suite 2180 passed, 0 failed, 3 ignored.
+
+Time: developer about 25 min; tester about 55 min (15 mutants, the channel-order runs 5 times each for two variants, a HEAD baseline build).
+
+Mutants: tester 15 credited kills plus the channel-order runs; developer 4 killed; architect 2 (`MAX_CHAT_CHARS` 2001 killed, 1999 survived, see below). Disposition of survivors: tester's own gateway-client-drop mutant is equivalent (redundant setup); the `Gateway::channel_for` mutants depend on `HashMap` order (first-key variant: long-outbound test 5/5, other tests 0/5; last-key variant: long-outbound 2/5): unobservable by a single deterministic run, as in the base (the base had the same single multi-channel test); `MAX_CHAT_CHARS` 1999 is a gap in committed code (every test uses the constant or `<= 2000`; base too), recorded in `docs/verification-debt.md`; it is on a message-delivery path, so it needs the owner's approval to stay open.
+
+CodeScene finding left, for the owner's review: `String Heavy Function Arguments` on the fixtures `confined_agent` (name, team), `send_to_owner` (subject, message), `wait_for_message_state` (id, state, detail) and `list_messages` (session). Each string is a value the protocol types as `String` (`Request::MessageStatus { id }`, `MessageInfo.state`, session and team names, subject and body). A scratch probe replacing `wait_for_message_state` by a predicate parameter left the finding in place (9.68), so no single fixture drives it. Clearing it would need newtypes or a parameter object for agent name and team, or subject and body; a senior would not write that. Tagged `engineering` for the fixtures (they remove nine copied blocks), no `cs-driven` change.
+
+| Where found | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| Draft review | consultant | the split into single-agent runs drops the two-bound-channels routing pin (`Gateway::channel_for`) | every split test starts the same three agents (architect miss) |
+| Draft review | consultant | spec said teams `<name>-team` and one create helper; the base uses `both-team`, `send-team`, `unleased-team` and `create_confined_with_team` for the unleased agent | corrected in the lock (architect miss) |
+| Draft review | consultant | `ConfinedRelay` omitted the session `TempDir`s; lookup count was 6 not 9; `start()` hand count about 20 lines low | fields, counts and `confined_agent`, `list_messages`, `spawn_relay` reuse added (architect miss) |
+| Draft review | consultant | the trace test leaks the `gateway run` child on a late timeout | `GatewayChild` kill-on-drop guard; the child-output `eprintln!` on the early timeout is lost, named in the spec |
+| Draft review | consultant | `_` instead of `_stop` would drop the stop sender and end the relay at once | spec binds `_stop` |
+| Draft probe | architect | the base's `discord_config.token` replacement is inert (test passes without it) | dropped and recorded as a claim |
+| Tester pass | tester | first mutation runner used `--exact`, ran 0 tests | discarded, rerun; not counted |
+| Architect review | architect | `MAX_CHAT_CHARS` 1999 survives (base too) | ledger row, owner decides |

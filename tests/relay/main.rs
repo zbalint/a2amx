@@ -51,6 +51,28 @@ fn valid_gateway(home: &std::path::Path) {
     write_file(&layout.discord_token(), "bot-token\n", 0o600);
     write_file(&layout.gateway_config(), "guild_id = \"123\"\n", 0o600);
 }
+
+fn write_paired_gateway(home: &std::path::Path, config_toml: &str) {
+    valid_gateway(home);
+    write_file(&home.join("config/gateway.toml"), config_toml, 0o600);
+    write_file(
+        &home.join("state/gateway/pairing.json"),
+        r#"{"guild_id":"123","user_id":"456"}"#,
+        0o600,
+    );
+}
+
+async fn channel_named(discord: &FakeDiscord, name: &str) -> String {
+    eventually(|| async {
+        discord
+            .channels()
+            .into_iter()
+            .find(|(_, kind, channel_name, _)| *kind == 0 && channel_name == name)
+            .map(|(id, _, _, _)| id)
+    })
+    .await
+}
+
 async fn wait_for_member_checks(discord: &FakeDiscord, baseline: u64) {
     eventually(|| async { (discord.member_count_requests() >= baseline + 2).then_some(()) }).await;
 }
