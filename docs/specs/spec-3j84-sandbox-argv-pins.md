@@ -45,3 +45,24 @@ Order of side effects: none; the tests call a pure function.
 | the resolv bind is `--ro-bind <p> <p>` (L44-47) | `src/gateway_launch.rs` | read |
 | `argv.rs` is 205 lines, `sample_plan()` has `die_with_parent` true and `resolv_target` None | `tests/gateway_up/argv.rs` | read |
 | `tests/gateway_background.rs` L822-828 asserts the flag is present (any position) for the foreground launches under real bubblewrap; no other gateway test names the flag, the root tmpfs target or the resolv bind (the confine wrapper has its own `--die-with-parent` in `src/confine/` and `tests/confine/harnesses/wrap.rs`, a different function) | `rg 'die-with-parent|tmpfs|resolv' tests src`, whole `tests/` including `gateway_background.rs` | probed (a first draft said "only test of the flag"; false, found by the consultant) |
+
+## Review record
+
+Models: architect Claude Sonnet 5.5 (`claude-sonnet-5-5`); consultant `claude-opus-5-5`; developer harness `agy`, Gemini 4 Hydrogen (Medium); tester harness `omp`, `openai-codex/gpt-5.6-luna`.
+
+BLOCKED/amend cycles: 0 (one tester setup BLOCKED, adjudicated without a spec change).
+
+Result: three tests added to `tests/gateway_up/argv.rs` (+33 lines, nothing removed); 29 listed to 32; `cs check` 10.00; full suite 2162 passed, 0 failed, 3 ignored.
+
+Time: developer about 24 min; tester round about 15 min (the nine section 4 mutants took 184 s in all: first build cold 95 s, warm builds 5 to 53 s, tests 0.6 to 12 s each; one independent mutant and its base rerun made up the rest).
+
+Mutants: tester M01, M01b, M05, M05b, M05c, M05d, M18, M18b, M18c all killed, each by the intended new test; developer M01, M05, M18 killed; architect two killed (inverted `die_with_parent` condition, killed by this spec's test and the background test; root tmpfs target to `/tmp`). One tester survivor outside this spec: the `/tmp` tmpfs `--size 1073741824` changed to `1` survives in the base too; class gap, recorded in `docs/verification-debt.md` with the owner's decision named.
+
+| Where found | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| Draft review | consultant | the spec said no other test pins the flag; `tests/gateway_background.rs` `assert_bwrap_flags` checks its presence under real bubblewrap | reworded; the claim row now names the probe over all of `tests/` (architect miss: the first probe skipped that file) |
+| Draft review | consultant | a `/tmp` target changed to `/` and a swap of the two targets survive a single `--tmpfs /` assert | assert widened to the ordered targets; M05c and M05d added |
+| Tester pass | tester | session limit 306 made the AGENTS.md `ulimit` form impossible (BLOCKED) | architect: the inherited limit is stricter than the prescribed one, used with `timeout` and the process guard; the AGENTS.md sentence assumes a raisable limit |
+| Tester pass | tester | tmpfs `--size` is pinned by no test | verification-debt row, as above |
+
+Change tags: three tests: `engineering`; no `cs-driven` change.

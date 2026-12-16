@@ -156,6 +156,39 @@ fn sandbox_argv_background_omits_die_with_parent() {
 }
 
 #[test]
+fn sandbox_argv_dies_with_the_parent_when_asked() {
+    let argv = sandbox_argv(&sample_plan(), &[]);
+    assert_eq!(
+        &argv[0..3],
+        ["/usr/bin/bwrap", "--die-with-parent", "--unshare-user"]
+    );
+}
+
+#[test]
+fn sandbox_argv_mounts_tmpfs_over_the_root_then_over_tmp() {
+    let argv = sandbox_argv(&sample_plan(), &[]);
+    let targets: Vec<&str> = argv
+        .windows(2)
+        .filter(|w| w[0] == "--tmpfs")
+        .map(|w| w[1].as_str())
+        .collect();
+    assert_eq!(targets, ["/", "/tmp"]);
+}
+
+#[test]
+fn sandbox_argv_binds_the_resolv_target_read_only_when_given() {
+    let plan = LaunchPlan {
+        resolv_target: Some(PathBuf::from("/mnt/wsl/resolv.conf")),
+        ..sample_plan()
+    };
+    let argv = sandbox_argv(&plan, &[]);
+    assert!(
+        argv.windows(3)
+            .any(|w| w == ["--ro-bind", "/mnt/wsl/resolv.conf", "/mnt/wsl/resolv.conf"])
+    );
+}
+
+#[test]
 fn sandbox_keeps_inner_arguments_after_separator() {
     let layout = LaunchPlan {
         layout: a2amx::layout::Layout::new(PathBuf::from("/tmp/- state 'quoted'")),
