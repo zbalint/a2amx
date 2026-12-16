@@ -86,3 +86,32 @@ The implementation followed section 2 and the link-mount test grew from 91 to 10
 - add `async fn read_link_address(reader: &mut AsyncBufReader<tokio::process::ChildStdout>, child: &mut tokio::process::Child, which: &str, expected: &str)`: read one line with the base's 10-second timeout, `kill_and_panic` with `timed out waiting for {which} link address: {error}` on timeout, and with `{which} link address was {line:?}, expected {expected}` (the line trimmed, as the base prints `first.trim()`) when the trimmed line differs; `which` is `"initial"` for the first call and `"restarted"` for the second, so every message equals its base message;
 - the test calls it twice (`read_link_address(&mut reader, &mut child, "initial", &old_address).await;` and the `"restarted"` one with `&new_address`) in place of the base blocks L665-687 and L698-719, and keeps its own exit wait with `kill_and_panic`.
 The test count, names and asserts do not change. Section 3's forecast stands, with the new expectation that the link-mount test drops under the Large Method threshold; if it does not, it stays (one scenario with two daemon generations). Other items of section 2 are as built.
+
+## Review record
+
+Models: architect Claude Sonnet 5.5 (`claude-sonnet-5-5`); consultant `claude-opus-5-5` (a2amx-consultant, harness `claude`); developer harness `agy`, planning, working and advisor Gemini 4 Hydrogen (Medium); tester harness `omp`, `openai-codex/gpt-5.6-luna`.
+
+BLOCKED/amend cycles: 0 BLOCKED; 1 amendment, found by the architect's review (Amendment 1).
+
+Result: `tests/gateway_up.rs` (908 lines, 10 findings) became `tests/gateway_up/main.rs` (72 lines) plus `argv.rs` (205), `sandbox.rs` (303), `gateway_template.rs` (98) and `launch_refusals.rs` (193); 23 own tests to 28 (2 removed, 7 added), 29 listed with the `common::` test; 50 `assert*` macros in the base and 50 in the split. CodeScene 568 to 558: the file's 10 findings cleared, none added; `cs check` 10.00 on all five files.
+
+Time: developer round about 25 min plus the Amendment 1 round (not timed); tester round about 50 min (14:50Z to about 15:40Z by its plan), of which the 29-mutant pass on the split took 433 s (first build cold 91 s, later builds 6 to 22 s, tests about 1 s each) and the full 29-mutant rerun on the base 669 s. The base rerun of every mutant was not asked for (the assignment asked for survivors only).
+
+Mutants: tester 29 on `src/gateway_launch.rs`, `src/commands/gateway.rs` and the `gateway token` command, 25 killed, 4 survivors, each rerun on the base and surviving there too:
+- M01 omit `--die-with-parent` when set: gap (no test asserts the flag when it is true);
+- M05 tmpfs root target `/` to `/tmp`: gap (the root target is asserted by no test);
+- M18 omit the resolv bind: gap, expected by section 3;
+- M28 bypass the command-level empty-token check: equivalent (`relay_files::write_token` also rejects an empty token).
+Developer 5 (4 killed, the resolv survivor); architect 3 killed (`--remount-ro` to `--remount-rw`, the pairing check, the Slack warning condition). The three gaps are on a confinement path, so they are not left open: they are closed by a tests-only hardening spec, locked and assigned next (it needs the owner's approval to stay open otherwise, per the verification standard).
+
+Full `cargo test --no-fail-fast`: 2159 passed, 0 failed, 3 ignored.
+
+| Where found | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| Draft review | consultant | no home stated for an import two children use; wrong `LaunchPlan` field count and "at most one field" claim; `prepare` range 131-155 reached a re-exec function; warning condition is L140; the pair-only test now runs on a fresh root; the Slack root is built in full once; `binds` has 3 callers | folded into the lock (7 findings) |
+| Architect review | architect | the spec's `kill_and_panic` shape made the link-mount test longer (91 to 101 lines; `rustfmt` wraps each call over six lines) and left two read-and-compare blocks: a spec-driven change that did not read better | Amendment 1: `read_link_address` with two callers; the test is 52 lines (architect and consultant miss: the shape was not tried in `rustfmt` form before the lock) |
+| Implementation | developer | `argv.rs` omits `use super::*;` because it uses nothing from `main.rs` and `-D warnings` rejects an unused glob import | accepted, same as `tests/confine/harness_prepare.rs` |
+| Tester pass | tester | the first mutation pass was invalid (runner naming mismatch, a malformed mutant, a fixed `ulimit`) and reported M01 from it before rerunning | the tester said so, rebuilt from a clean checkout and reran; only the valid rows count |
+| Architect review | architect | three gaps in committed code found by the mutation pass (M01, M05, M18) | tests-only hardening spec, next |
+
+Change tags: the directory target, the four modules, `sample_plan`, `binds`, `write_private`, `run_gateway_token`, `slack_home`, `gateway_run`, `read_link_address`, the split of the two long tests: `engineering`. `kill_and_panic` as first specified: `cs-driven` and not clearer, replaced by `read_link_address` (it stays for its three sites).
