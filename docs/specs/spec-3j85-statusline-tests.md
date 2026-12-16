@@ -52,3 +52,26 @@ fmt, clippy `-D warnings`, `git diff --cached --check`, `cargo test --test statu
 ## 6. Out of scope
 
 `src/`; `run_statusline_file` and the L648 test keep their `env_clear` without `keep_coverage_env` (a coverage loss that already exists, follow-up); sharing `tests/messaging/harness_wiring.rs` `wire_plain` with these tests (a `common` move).
+
+## Review record
+
+Models: architect Claude Sonnet 5.5 (`claude-sonnet-5-5`); consultant `claude-opus-5-5`; developer harness `agy`, Gemini 4 Hydrogen (Medium); tester harness `omp`, `openai-codex/gpt-5.6-luna`.
+
+BLOCKED/amend cycles: 0.
+
+Result: `tests/statusline.rs` (662 lines, 9 findings) became `tests/statusline/main.rs` (104 lines), `daemon_reports.rs` (224), `composed_command.rs` (141), `cli_modes.rs` (130); 15 own tests, 16 listed, names identical after the module prefix; 60 `assert` macros before and after. CodeScene 558 to 550: the file's 9 findings cleared, one added (String Heavy Function Arguments on `run_statusline` in `daemon_reports.rs`). Full suite 2162 passed, 0 failed, 3 ignored.
+
+Accepted finding: `run_statusline(address, token, input, args)` takes a token, a byte slice and an argument slice; the strings are the data a subprocess call is made of, and a wrapper type would only move them. Tagged `engineering`; recorded rather than contorted.
+
+Time: developer about 26 min; tester about 10 min of mutation wall (round 1: 609 s with 19 mutants; per-mutant build 5 to 17 s warm, one cold 92 s; the `--wrong` report-flag mutant H1 ran into its 240 s timeout because one test of the target waits on a hung daemon; it was killed by assertion failures before that).
+
+Mutants: tester 19 (S1 to S14, H1 to H5, S9 and S10 corrected after no-op regexes), all killed, no survivor, no base rerun; developer 4 killed; architect 2 killed (`7d` and `5h` label text).
+
+| Where found | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| Draft review | consultant | `env_clear` in the shared runner would drop `LLVM_PROFILE_FILE`, so the `agy` branch would leave the coverage report while every test passes | `keep_coverage_env` named in section 2.2 (architect miss: the draft called it a harmless behaviour change) |
+| Draft review | consultant | unstated import rule; "three `without_*` tests" (six mode tests); wrong users of `payload`; the TempDir lifetime claim marked as a probe although a read settles it | folded into the lock |
+| Tester pass | tester | first regexes for two mutants were no-ops | rerun with exact mutants, both killed |
+| Architect review | architect | `run_statusline` adds one String Heavy Arguments finding | accepted, above |
+
+Change tags: all `engineering`; no `cs-driven` change.
