@@ -56,3 +56,26 @@ Same checks as 3j81 §4: fmt, clippy, `git diff --check`, `cargo test --test mes
 ## Amendment 1 (BLOCKED round 1)
 
 The developer found that the `claude_ready` call-site list of section 2 adds up to 16, not 18 (9 lines + 4 frames in kept tests + 3 edge-guard calls), and that the composer test has 12 `ready` asserts, not 13. Both counts are corrected in section 2 and were probed against `tests/messaging/claude_readiness.rs` (16 listed lines are string-frame `harness::ready(` calls; 12 `harness::ready(` calls in lines 243-362; 41 in the file). `claude_readiness_accepts_the_non_breaking_space_after_the_glyph` keeps its byte-frame call (L121). No other rule changes; the 18 came from the consultant's review arithmetic and the architect did not recount (architect miss).
+
+## Review record
+
+Models: architect Claude Sonnet 5.5 (`claude-sonnet-5-5`); consultant `claude-opus-5-5` (a2amx-consultant, harness `claude`); developer harness `agy`, planning, working and advisor Gemini 4 Hydrogen (Medium); tester harness `omp`, `openai-codex/gpt-5.6-luna`.
+
+BLOCKED/amend cycles: 1 (Amendment 1; the tester's BLOCKED was not a contradiction, see the table).
+
+Result: `tests/messaging/claude_readiness.rs` 584 lines to a 25-line parent (`screen_from`, `f1_bytes`, `claude_ready`, `composer_is_empty`) plus `claude_readiness/paste_view.rs` (67), `ready.rs` (173) and `composer_empty.rs` (264); 17 tests to 29 (2 removed, 14 added). Two edge-guard cases were dropped as byte-identical duplicates, verified by the architect and the tester: `nbsp_after_glyph` (same frame and assertion as `claude_readiness_accepts_the_non_breaking_space_after_the_glyph`) and `rule_only_above` (same as frame f5 of `claude_readiness_rejects_each_non_ready_fixture`). CodeScene 578 to 568: the file's 10 findings cleared, none added. `cs check` 10.00 on all four files.
+
+Time: developer round about 26 min including the BLOCKED cycle; tester round about 91 min (12:27 to 13:58), including its false BLOCKED.
+
+Mutants: tester 20 of 20 killed on `src/harness.rs` (no survivor); developer 4 of 4 killed; architect 4 killed (NBSP dropped at the glyph check, composer cursor column 2 to 3, blank-row start column 2 to 3, `Esc to cancel` marker renamed). The last is killed by `tests/harness_infer.rs` (`needs_input_requires_both_claude_dialog_markers_on_one_row`) and survives in the readiness tests, base file included (one frame carries both markers); no ledger entry, since another test pins it.
+
+Full `cargo test --no-fail-fast`: 2153 passed, 1 failed, 3 ignored. The failure, `confine::session_tokens_cannot_confine_and_admin_confine_rejects_invalid_targets` (`reset gate rejected step 1 of 1: screen not ready`, `tests/daemon/confine.rs:200`), is in a binary this change does not touch; it passed 10 of 10 alone. Recorded as a load-sensitive flake; no full-suite rerun was done after it.
+
+| Where found | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| Draft review | consultant | edge-guard test cases that duplicate existing tests, a test with no home, names that hid `ready` plus `composer_empty` asserts, fixture named like a module, base sha not pinned | folded into the lock (F1 to F9) |
+| Implementation | developer | `claude_ready` replaces 16 calls, not 18; the composer test has 12 `ready` asserts, not 13 | Amendment 1 (`58a7024`); the consultant's list summed to 16 and the architect did not recount (architect and consultant miss) |
+| Tester pass | tester | BLOCKED claiming `nbsp_after_glyph` is not a duplicate: it compared the wrong kept test (the hidden-cursor one) | architect compared the two frames byte for byte; the tester re-checked with the right pair and agreed (tester miss) |
+| Architect review | architect | one full-suite failure in an unrelated daemon test | classified as a load flake, see Result |
+
+Change tags: the three-way split, the two fixtures and the split of the two grab-bag tests: `engineering`. No `cs-driven` change.
