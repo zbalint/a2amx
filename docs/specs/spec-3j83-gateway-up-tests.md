@@ -78,3 +78,11 @@ Order of side effects: unchanged. Each test makes its own temp root, spawns the 
 | `prepare` is L131-152; the Slack warning condition is `if !pair_only` at `src/commands/gateway.rs` L140 | `sed -n` | read |
 | each import is used where §2 puts it (`symlink` only `launch_refusals`; `FileTypeExt`, `UnixListener`, tokio readers only `sandbox`; `LaunchPlan`, `sandbox_argv`, `PathBuf` in `argv` and `sandbox`; `Stdio` in `gateway_template` and `sandbox`) | `rg` per import over the base | read (consultant) |
 | the 10 asserts of base L51-111 and the 6 of L771-823 each land in one new test | walk by hand | read (consultant) |
+
+## Amendment 1 (architect review of the developer's first result)
+
+The implementation followed section 2 and the link-mount test grew from 91 to 101 lines: `rustfmt` wraps each `kill_and_panic(..)` call over six lines, and the two read-and-compare blocks stay. That is a change that does not read better, so the `sandbox.rs` item of section 2 is replaced by:
+- keep `async fn kill_and_panic(child: &mut tokio::process::Child, message: String) -> !` (it now has 3 sites: two inside the new fixture and the exit wait of the base L720-728);
+- add `async fn read_link_address(reader: &mut AsyncBufReader<tokio::process::ChildStdout>, child: &mut tokio::process::Child, which: &str, expected: &str)`: read one line with the base's 10-second timeout, `kill_and_panic` with `timed out waiting for {which} link address: {error}` on timeout, and with `{which} link address was {line:?}, expected {expected}` (the line trimmed, as the base prints `first.trim()`) when the trimmed line differs; `which` is `"initial"` for the first call and `"restarted"` for the second, so every message equals its base message;
+- the test calls it twice (`read_link_address(&mut reader, &mut child, "initial", &old_address).await;` and the `"restarted"` one with `&new_address`) in place of the base blocks L665-687 and L698-719, and keeps its own exit wait with `kill_and_panic`.
+The test count, names and asserts do not change. Section 3's forecast stands, with the new expectation that the link-mount test drops under the Large Method threshold; if it does not, it stays (one scenario with two daemon generations). Other items of section 2 are as built.
