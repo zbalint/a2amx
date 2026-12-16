@@ -35,7 +35,7 @@ Rewrites (each pins the same behavior, stated once):
 - `remote_status_renders_active_gateway_cell`, `remote_status_cells_have_locked_text_colors_and_priority`, `confined_status_shows_dim_confined_tag`, `auto_confined_status_shows_mode_tag`: render through `bar_bytes`. The first keeps its JSON payload.
 - `remote_status_shrinks_before_confined_after_hint_and_pending`: the three `(2..=120).any(..)` asserts go through one closure local to the test, `let some_width = |why: &str, matches: &dyn Fn(&str) -> bool| assert!((2..=120).any(|cols| matches(&bar_text("agent-plan", &status, cols))), "{why}")` (three callers, no module-level helper).
 - `activity_dot_states_cover_starting_resetting_and_precedence` (337): the first two cases (starting, resetting) become a table of `(starting, color, visible prefix)` driven through `bar_bytes` and `visible` (`contains(color)` and `starts_with(prefix)` as at base); the waiting case keeps its own `contains` and its exact `assert_eq!` on the padded string after the loop, not weakened to `starts_with`.
-- `styled_bar_bytes_restore_cursor_and_foreground` (396) becomes three named tests in `styling_and_edges.rs`: `a_bar_with_no_info_is_the_bold_name_and_padding` (B1), `a_working_session_and_a_held_one_are_styling_and_edges` (B2, B3), `activity_dot_and_quota_spans_restore_the_foreground` (B4: the two loops).
+- `styled_bar_bytes_restore_cursor_and_foreground` (396) becomes three named tests in `styling_and_edges.rs`: `a_bar_with_no_info_is_the_bold_name_and_padding` (B1), `a_working_session_and_a_held_one_are_exact_bytes` (B2, B3), `activity_dot_and_quota_spans_restore_the_foreground` (B4: the two loops).
 - The exact-byte worked examples keep their asserts as written, not folded into tables (each pins its own contract): `separator_reserves_a_row_only_above_three_rows` (531), `team_rule_draws_clears_and_skips_narrow_terminals` (547), `team_line_matches_the_locked_worked_example`, `team_line_clears_empty_members_and_rejects_narrow_columns`, `confined_status_shows_dim_confined_tag` and its auto twin.
 
 No assert is removed or loosened except the duplicate test above; the `.expect("utf8 status")` calls stay where a test needs a `String`.
@@ -73,3 +73,28 @@ CodeScene findings the architect expects to stay, recorded as accepted: Large As
 ## 6. Order of operations
 
 Test-only; no file system or authorization effect. The developer deletes `tests/status.rs` and creates `tests/status/` before building (Cargo cannot hold both). Changes stay unstaged and uncommitted.
+
+## Review record
+
+Models: architect Claude Sonnet 5.5 (`claude-sonnet-5-5`); consultant Claude (a2amx-consultant, harness `claude`; its report does not state the model id); developer harness `agy`, planning, working and advisor Gemini 4 Hydrogen (Medium); tester harness `omp`, `openai-codex/gpt-5.6-luna`.
+
+BLOCKED/amend cycles: 0.
+
+Result: `tests/status.rs` (644 lines, 25 tests) became `tests/status/main.rs` (25 lines) plus `remote`, `bar_details`, `hold`, `styling_and_edges`, `team_line` (105, 152, 90, 129, 136 lines); 26 tests (the duplicate `remote_status_drops_pending_before_remote_cell` removed, the 396 test split in three). CodeScene 604 to 595: all 9 Large Assertion Blocks, the Low Cohesion and the file's Duplicated Assertion Blocks of `tests/status.rs` cleared; the Duplicated Assertion Blocks moved to two files (`styling_and_edges.rs` and `team_line.rs`, score 9.68 each), where the repeated shape is two `assert_eq!` of exact `styled_bar` bytes: recorded as accepted, each is a distinct worked example (§3 expected the move to `bar_details.rs`; it went to these two). Full suite 2133 passed, 0 failed, 3 ignored.
+
+Time: developer round about 23 min, tester round about 15 min.
+
+Mutants: tester 49 expressions, 39 killed at once, 5 no-effect edits rerun and killed, 5 provisional survivors of which 3 killed after correct targeting, 2 gaps (weekly quota boundary 15, `fit_members` suffix estimate), both present in the base and entered in `docs/verification-debt.md`; developer 4 mutants killed; architect 3 (team name limit 16 to 17, release hint text, ellipsis character) killed by `team_line` and `hold` tests, `src/status/team_line.rs` and `src/status/bar.rs` restored by checksum.
+
+| Where found | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| Draft review | consultant | `--list` after the move shows module-prefixed names, and the 396 split removes a name too, so the stated comparison could not pass | comparison strips the prefix and names two removed, three added |
+| Draft review | consultant | the spec said the render call is written 18 times and `.expect("utf8 status")` 5 times; probed 25 (14 helper-shaped, 2 variable-prefix, 9 `None`) and 4 (architect miss: claim from recall) | claims table corrected, 14 replaced |
+| Draft review | consultant | width 64 "five present" would have added an `a@h` assert the base does not have (architect miss) | "four present" |
+| Draft review | consultant | `assert_parts` had one caller and two byte-example tables were cs-driven, against the Engineering standard (architect miss) | helper dropped, tables dropped, a local closure kept for the three-caller test, more expected stays listed |
+| Draft review | consultant | the activity table could not express the waiting case's exact `assert_eq!` | table covers two cases, the waiting case keeps its exact assert |
+| Draft review | consultant | `exact_bytes.rs` named for a technique | `styling_and_edges.rs` |
+| Lock | architect | my global replace of `exact_bytes` also rewrote a test name, so the locked spec named `a_working_session_and_a_held_one_are_styling_and_edges` (architect miss) | developer built the spec's name; the architect restored `..._are_exact_bytes` in the test and the spec in this commit |
+| Tester pass | tester | two gaps, both in the base tests (above) | entered in `docs/verification-debt.md` |
+
+Change tags: the six-module split, `bar_bytes` (14 copies), the local closure, the activity table, the 396 split: `engineering`. No `cs-driven` change.
