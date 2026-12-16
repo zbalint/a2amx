@@ -74,3 +74,28 @@ CodeScene findings the architect expects may stay, recorded as accepted if the d
 ## 6. Order of operations
 
 Test support only; no file system or authorization effect beyond loopback sockets in the tests. The developer creates `tests/common/fake_discord/` and edits the parent in one step; changes stay unstaged and uncommitted.
+
+## Review record
+
+Models: architect Claude Sonnet 5.5 (`claude-sonnet-5-5`); consultant `claude-opus-5-5` (a2amx-consultant, harness `claude`); developer harness `agy`, planning, working and advisor Gemini 4 Hydrogen (Medium); tester harness `omp`, `openai-codex/gpt-5.6-luna`.
+
+BLOCKED/amend cycles: 0.
+
+Result: `tests/common/fake_discord.rs` 719 lines to a 43-line parent plus `fake_discord/http.rs` (228), `ws.rs` (108) and `guild.rs` (467); no caller changed. Full suite 2133 passed, 0 failed, 3 ignored; the test lists of `discord`, `relay`, `slack`, `gateway_background` equal base. CodeScene 595 to 586: the 12 findings of the file cleared, 3 remain in the new files and are accepted: Bumpy Road in `pump` (`guild.rs:371`, the gateway `select!` protocol loop), Complex Conditional in `pump` (`guild.rs:391`, the heartbeat check written inline as the spec decided) and Bumpy Road in `serve_until_stopped` (`http.rs:67`, the stop check plus the nonblocking accept match). `unused_imports` was added to the parent's allow line, as spec §4.2 provides.
+
+Time: developer round about 26 min; tester round about 2 h by its own report (25 independent mutants, with a first runner and a contaminated batch discarded).
+
+Mutants: tester 25 independent, 10 killed, 14 survivors that survive identically on the base (entered in `docs/verification-debt.md` as no seam), 1 timeout (stop check, no assertion, also on the base). Developer reported two mutants as killed that the tester and the architect found to survive: the `429` reason phrase (the clients ignore it) and the generation guard of `GatewaySlots::release` (no test races a reconnect); the architect reran both on the final tree and both pass the suites, so the developer's "killed" was wrong (probably another failure of its mutant run) and is recorded as a developer miss. Both are base behavior, so no split loss. `src/` untouched; the sources were restored by checksum after the architect's mutants.
+
+| Where found | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| Draft review | consultant | the scan with `--index` and "the developer leaves changes unstaged" contradicted each other (architect miss) | architect stages and scans, as in 3j79 |
+| Draft review | consultant | the closure for `http_fake` could be folded with the guild server's `None` rule, shifting scripted replies (architect miss: failure paths of the two loops not listed) | both rules stated |
+| Draft review | consultant | the gateway pump could be spawned per connection, changing `Drop` and generation behavior (architect miss) | inline, one connection at a time, generation after ready stated |
+| Draft review | consultant | claims table: `omp_smoke` does not use the fake, 10 caller files not about 25, 36 binaries compile the in-file test (architect miss: from recall) | rows corrected, `omp_smoke` named as the unused re-export check |
+| Draft review | consultant | possible `unused_imports` on the re-exports; file named `gateway.rs` holds the whole guild; visibility of the shared helpers; `read_head` check order and `parse_head` rules; `write_reply` write pattern; one-caller `is_heartbeat` helper and `GatewaySlots` without methods | `guild.rs`, `pub(super)`, rules spelled out, helper dropped, `register`/`release` required |
+| Implementation | developer | `cargo clippy --test omp_smoke` warned `unused_imports` on the re-exports | `unused_imports` added to the parent's allow, as §4.2 provides |
+| Tester pass | developer | two mutants reported killed that survive (above) | recorded; not a split loss |
+| Tester pass | tester | 14 survivors and 1 timeout present on the base | `docs/verification-debt.md` |
+
+Change tags: the three-way split, `serve_until_stopped`, `write_reply`, `read_head`/`parse_head`/`read_body`, `handshake`/`pump`/`serve_gateway`, `GatewaySlots` and the per-route `FakeState` methods: `engineering`. No `cs-driven` change.
