@@ -50,6 +50,18 @@ fmt, clippy `-D warnings`, `git diff --cached --check`, `cargo test --test grant
 | `skip(11)` at L757 starts at cargo (7 runtimes + harness-config, gh, git-credentials, ssh skipped) | `tests/grant.rs` L757, `src/grant.rs` table order, 30 rows | read (consultant) |
 | no other test file uses these fixtures | `rg` over `tests/` | probed |
 
+## Amendment 1 (Sonar duplication gate, after the implementation)
+
+Finding: `scripts/prepush-sonar.sh` failed the gate on the final tree: `new_duplicated_lines_density` 7.7 against a limit of 3. The only duplicated file is `tests/grant/rows.rs` (88 lines in 7 blocks, 14.4%), all inside the four const tables: every row is a 10-line struct literal of the same token shape (`sockets: &[]`, `env: &[]`, `stand_ins: &[]`, `team_default_ok: true`, `own_config: false` repeated), so three consecutive rows match three others. The tables are data; the repeated default fields are the duplication.
+
+Decision: rows state only the fields that differ from the common row, through struct update from one module-level default.
+- Add in `tests/grant/rows.rs` after `struct ExpectedRow`: `const TEAM_DEFAULT_ROW: ExpectedRow = ExpectedRow { name: "", sockets: &[], env: &[], unhides: &[], stand_ins: &[], team_default_ok: true, own_config: false };` (probed: struct update from a const inside a const initializer compiles on the pinned toolchain).
+- Every row of the four tables is written as `ExpectedRow { name: "..", <only the fields that differ from TEAM_DEFAULT_ROW>, ..TEAM_DEFAULT_ROW }`, fields in the struct's declaration order. A row that equals the default but for its name is one line. A field is omitted only when its value equals the default (`&[]`, `&[]`, `&[]`, `&[]`, `true`, `false`); a `team_default_ok: false` or `own_config: true` row says so.
+- Values, names and row order are unchanged: `assert_rows` and the fifth test compare each row against `grant::all()` (and the fifth against the names in order), so a wrong omitted field fails the existing tests. No assertion, helper, test name or other file changes.
+- Scope of this amendment: `tests/grant/rows.rs` only (the const tables and the one new const).
+
+Expected effect: the tables shrink from about 300 lines to about 120 and no long run of rows shares one token shape. The judge is the Sonar gate (`scripts/prepush-sonar.sh`), run on the final tree; a hand count is not available before it (the duplicated lines and the new-code denominator come from the scan).
+
 ## Review record
 
 Models: architect Claude Sonnet 5.5 (`claude-sonnet-5-5`); consultant `claude-opus-5-5`; developer harness `agy`, Gemini 4 Hydrogen (Medium); tester harness `omp`, `openai-codex/gpt-5.6-luna`.
