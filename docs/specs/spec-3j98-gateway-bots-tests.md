@@ -58,3 +58,30 @@ Behaviour preserved: every assertion and literal. Declared changes: the two spli
 | `bot_notice` windows are keyed by (bot, channel) | `src/gateway.rs` L189-207 | read |
 | `Gateway::new(` 6, `start_confined_daemon_with_limits(` 4, `bot_event(` 15 and `human_event(` 5 (lines matching, each includes the definition), `.inbound_bot(` 14 (13 on `daemon_gateway`, 1 on `fake_client`), `Tagged {` 10, `Deliver` 2 (the import and one dead line) | `tests/gateway_bots.rs` | probed `rg -c` |
 | `pair` must follow the team's agents (lease code refused for a team with no remote member) | `src/daemon/remote.rs` L162-209 | read (consultant and 3j97) |
+
+## Review record
+
+Models: architect Claude Sonnet 5.5 (`claude-sonnet-5-5`); consultant `claude-opus-5-5`; developer harness `agy`, Gemini 4 Hydrogen (Medium); tester harness `omp`, `openai-codex/gpt-5.6-luna`.
+
+BLOCKED/amend cycles: 0. Fix requests after the implementation: 0.
+
+Result: `tests/gateway_bots.rs` (435 to 415 lines; 5 tests to 7): CodeScene 465 to 463. Cleared: three Large Methods. Added: String Heavy Function Arguments at L1.
+
+String Heavy disposition, on merit: the file-local helpers (`tagged(user_id, text)`, `bot_event`, `human_event`, `Stack::agent`, `paired_conversation`) take channel, bot, team and user names, which are domain strings; a parameter object would add a type for no reader benefit. Recorded for the owner's review, not cleared; same reasoning as 3j97 and `has_bind` in 3j93. `bot_event` (five arguments, an Excess Number of Function Arguments finding that predates this spec) is unchanged and recorded, not cleared.
+
+Time: developer about 12 min; tester about 25 min (cold builds of up to 180 s).
+
+Mutants: developer 6 scratch mutants, 3 killed (`bot_notice` interval, bot key, channel key), 3 reported surviving (`inbound_bot` bot guard, `record_id`, control-channel return). Tester 10 mutants killed (bot request field, notice control guard, bot key, channel key, interval compare, notice insertion, unbound line, bot rate mapping, non-rate mapping, fallback line) plus a `record_id` message-id shift. Two survivors reproduce, both also on the base file (6/6 pass): the `inbound_bot` bot guard (`unwrap_or("")`) and the control-channel return (`false &&`). The developer's `record_id` survivor did not reproduce: my own mutant (`if false && !self.record_id(..)`) is killed by `inbound_ignores_bot_events_without_consuming_id_and_redelivery_does_not_spend_window`; the developer's mutation was applied wrongly or not recorded (the tester asked for it and the developer did not supply it). Ledger row for the two survivors: no test calls `inbound_bot` with a non-bot event or sends a control-channel event that reaches the daemon (a gap on the message-delivery path, pre-existing; the owner decides whether it stays open).
+
+| Where found | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| Draft review | consultant | MED: the setups of the two split tests were not stated (the unbound test needs no agent, pairing or bind) | stated in section 2 (architect miss) |
+| Draft review | consultant | MED: the dedup and bound tests would repeat the same ten-line setup (3j97 lesson) | `paired_conversation` added to the target shape (architect miss) |
+| Draft review | consultant | MED: the new bound-test name ended in a stray `_bot` and claimed "per channel" it no longer pinned | renamed (architect miss) |
+| Draft review | consultant | LOW: `Tagged` literals counted 9, are 10; `bot_notice` anchor L189-205; the control-channel test lacked the agent call; the fallback test now runs without `bwrap` undeclared; a claim marked read from 3j97 | all corrected |
+| Implementation | developer | full `cargo test` failed once in `tests/codescene_count` (`scan_killed_by_term_removes_its_work_directory_and_its_cs_child`, left 1 right 2); standalone it passed 41/41 | architect ran the whole suite twice: the first run failed once in `tests/attach_cli` (`client_file_prefix_reaches_attached_session`, a screen-size wait timeout under load; it passed standalone twice), the second `cargo test --no-fail-fast` finished rc 0; both failures are timing flakes outside this diff |
+| Implementation | developer | reported a `record_id` survivor that does not reproduce | architect mutant killed it; the developer's mutation was misapplied or unrecorded |
+| Tester pass | tester | overwrote `src/gateway.rs` in the shared checkout with a wrong relative `cp` while cleaning up a mutant, then restored it by checksum | architect confirmed `git status` shows only `tests/gateway_bots.rs` and `src/gateway.rs` matches HEAD |
+| Tester pass | tester | two survivors (bot guard, control-channel return), also on the base | ledger row (gap, delivery path) |
+
+Change tags: `Stack`, `Conversation`, `paired_conversation`, `tagged` and the two constants, the two splits: engineering (each removes a setup repeated 4 to 6 times or gives a long test one behaviour). No cs-driven change.
