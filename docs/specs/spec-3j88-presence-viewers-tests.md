@@ -66,3 +66,24 @@ Adopting `poll_until` in `main.rs` L88 and `away_notice.rs` (4 loops); any `src/
 | `session_held` appears only in viewers.rs | `rg` over tests/ | probed (consultant) |
 | `AsyncFnMut` usable on the pinned toolchain | `rust-toolchain.toml` 1.98.1 | probed: a scratch program with `poll_until(async || c.get().await >= 2)` over a `&mut` receiver compiles with `rustc --edition 2024` and returns `true` |
 | `session_held` call sites | viewers.rs L243, L253, L266, L286 | read |
+
+## Review record
+
+Models: architect Claude Sonnet 5.5 (`claude-sonnet-5-5`); consultant `claude-opus-5-5`; developer harness `agy`, Gemini 4 Hydrogen (Medium); tester harness `omp`, `openai-codex/gpt-5.6-luna`.
+
+BLOCKED/amend cycles: 0.
+
+Result: `tests/presence/viewers.rs` (341 lines, 6 findings) became 253 lines with the same 4 tests and 5 fixtures (`create_cat_session`, `session_summary`, `screen_text`, `viewer_flags`, `attach_viewer`); `tests/presence/main.rs` +10 lines (`poll_until`). 29 listed tests unchanged. CodeScene 533 to 527: Large Method 3, Complex Method 2 and Bumpy Road Ahead 1 cleared on `viewers.rs`, nothing added (architect's staged compare). The three long tests are 57, 39 and 35 lines. Full suite 2180 passed, 0 failed, 3 ignored (developer, 17m29s).
+
+Time: developer about 26 min; tester about 12 min (15 mutants plus the base reruns, 244 s of mutation runs).
+
+Mutants: developer 4 killed (viewer input ignore, viewer Release ignore, hold on interactive input, attach slot clear on drop); tester 15 run, 11 killed, 4 survived (all test-side helper gaps, below), none in production code; architect reran 3 of the survivors on the base files (loop bound 1, `top_rows: 1`, screen join `""`): all survive there too, so the gaps are inherited, not introduced. The tester's `viewer_flags` tuple-order swap was not run (inversion mutants of the same fields were killed). Survivors are in `docs/verification-debt.md`, classed gap, none on a security or delivery path.
+
+| Where found | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| Draft review | consultant | spec said the viewer attach arguments differ per test; only literals differ, so a 4-parameter `attach_viewer` removes three identical 11-line blocks | fixture added (architect miss) |
+| Draft review | consultant | test 1 hand count 62 was about 69 (attach 11 lines, wrapped asserts) | binding form for the loops and the fixture, counts corrected (architect miss) |
+| Draft review | consultant | `SessionSummary` anchor was `src/wire.rs` L327, the struct is at L496; the import place was unnamed; `poll_until` last-sleep wording ambiguous | corrected in the lock (architect miss) |
+| Tester pass | tester | first mutation run without `cd` into the scratch copy was invalid; one all-viewer run flaked on the resize assertion | discarded and rerun, not counted; three reruns of the viewer tests passed |
+
+CodeScene: no finding left. Every change is tagged `engineering`: the fixtures remove text repeated three to five times and the loop helper removes five copies of one polling idiom; none exists only to clear a threshold.

@@ -157,6 +157,16 @@ async fn receive_data(attachment: &mut Attachment) {
     assert!(received, "viewer attachment closed");
 }
 
+async fn poll_until(mut check: impl AsyncFnMut() -> bool) -> bool {
+    for _ in 0..100 {
+        if check().await {
+            return true;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    false
+}
+
 mod away_notice;
 mod owner_presence;
 mod presence_clock;
