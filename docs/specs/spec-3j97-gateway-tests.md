@@ -58,3 +58,29 @@ Behaviour preserved: every assertion and literal. Declared changes: the dedup an
 | `NeedChannel { id: String, agent: GatewayAgent }`; message ids are `String` | `src/gateway.rs` L45 | read by the consultant |
 | outbound tests share agent creation, sender, `SendMessage` and `NeedChannel` | L660-L857 | read |
 | `Stack` field order `fixture, admin, daemon, dir` drops the daemon before the state directory; `Daemon::shutdown(mut self)` consumes it | `src/daemon/lifecycle.rs` L164, L244 | read by the consultant |
+
+## Review record
+
+Models: architect Claude Sonnet 5.5 (`claude-sonnet-5-5`); consultant `claude-opus-5-5`; developer harness `agy`, Gemini 4 Hydrogen (Medium); tester harness `omp`, `openai-codex/gpt-5.6-luna`.
+
+BLOCKED/amend cycles: 0. One fix request after the first implementation (m_13923, see the table).
+
+Result: `tests/gateway.rs` (930 to 847 lines; 15 tests to 19): CodeScene 471 to 465, one finding added. Cleared: four Large Methods and three Code Duplication findings. Added: String Heavy Function Arguments at L1.
+
+String Heavy disposition, on merit: the file-local helpers (`event(channel, id, author, text)`, which existed before, `outbound_agent`, `send_to_human`, `expect_held`, `second_message_is_refused`) take channel, agent, team and address names, which are domain strings; a parameter object or an enum for them would add a type for no reader benefit. Recorded for the owner's review, not cleared; same reasoning as `has_bind` in 3j93.
+
+Time: developer about 15 min plus a 10 min fix round; tester about 12 min.
+
+Mutants: developer 4 scratch mutants, all killed. Tester 15 mutants on `src/gateway.rs` and the remote listing: 13 gateway mutants killed (author check, dedup equality, the five refusal lines, `NeedChannel` lookup, give-up sent flag, state file mode, control binding, bot filter, near-miss code), the exit and lease mutants killed, 2 survive (also on the base): removing `!session.confined()` from the agents listing, and defaulting an absent remote mode to `Both`. Both are unobservable under current admission: an unconfined request carrying a remote mode is refused before it can be listed (`session_request::validate_confinement_preconditions`), and leases hold only remote-enabled members. Ledger row. Architect mutant: `src/gateway.rs` L135 `event.bot.is_some() ||` removed, killed by `gateway_ignores_a_bot_event_even_from_the_paired_author`, restored.
+
+| Where found | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| Draft review | consultant | HIGH: the spec said 16 tests, the file has 15 | corrected, acceptance 19 (architect miss) |
+| Draft review | consultant | HIGH: `gateway_persists_before_reporting_daemon_unreachable` shuts the daemon down mid-test, so `Stack::shutdown(self)` would drop its state directory | the test stays on its raw gate (architect miss) |
+| Draft review | consultant | HIGH: `Conversation::new` hard-coded the owner `owner`, but the dedup and bot tests use `paired-owner` | owner argument added |
+| Draft review | consultant | MED: `pair` must run after the team's agents exist (daemon refuses a lease code for a team with no remote member); message ids are `String` and the held agent type is `GatewayAgent`; `Stack` field order dropped the state directory first; helper call counts overstated (pairing 11 in 9 tests, not 10 of 16); `say` with four strings and `create_remote_agents` as one 70-line helper would move the findings | all folded (architect misses: counts, drop order, id types) |
+| Architect review | architect | the first implementation left two new Code Duplication pairs (rate/queue tests, dedup tests) | fix request m_13923: `second_message_is_refused`, `paired_dedup_target`, `messages_to`; the pairs cleared |
+| Architect review | architect | a CodeScene candidate directory reused from the first compare would have shown stale findings | removed before the second scan (same lesson as 3j96) |
+| Tester pass | tester | two remote-listing survivors, both also on the base | ledger row (unobservable) |
+
+Change tags: `Stack`, `Conversation`, the outbound helpers, the two splits and the shared bodies: engineering (each removes a setup repeated 8 to 11 times or gives a long test one behaviour). No cs-driven change.
