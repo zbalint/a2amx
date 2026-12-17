@@ -54,3 +54,27 @@ Hand counts (rustfmt form, consultant): each three-block test about 18 to 25 lin
 | `Response::Error {` 13 times, `Response::Failed {` 3 times | file | probed (`rg -c`: 13, 3) |
 | `AsyncFnOnce(&mut Client) -> anyhow::Result<T>` accepts the method calls (`c.kill(..).await` returns `anyhow::Result<()>`) | `src/client/requests.rs` | to read; scratch probe of `failure_text` |
 | `exchange(` is used only in this file | `rg -ln` over tests | probed |
+
+## Review record
+
+Models: architect Claude Sonnet 5.5 (`claude-sonnet-5-5`); consultant `claude-opus-5-5`; developer harness `agy`, Gemini 4 Hydrogen (Medium); tester harness `omp`, `openai-codex/gpt-5.6-luna`.
+
+BLOCKED/amend cycles: 0.
+
+Result: `tests/client_requests.rs` (654 lines, 8 findings) lost all 8: Complex Method on `spawn_fake` (cc 12) and seven Code Duplication findings; CodeScene 519 to 511, none added (file score 9.07 to 10.00). Fixtures `serve_one`, `UNEXPECTED_CREATED`, `error_reply`, `created_reply`, `failure_text`, `assert_error_and_unexpected`; the same 16 tests with their names, requests, replies and asserted values. `&F: AsyncFnOnce` for `F: AsyncFn` compiled first try. The spec had warned the duplication findings might stay; they did not.
+
+Time: developer about 12 min; tester about 15 min (13 production and 7 fixture mutants).
+
+Mutants: tester 13 production and 5 fixture mutants killed; developer 4 killed; architect 2 (`screen` error text changed, `issue_lease_code` team replaced): both killed. Survivors, both in test fixtures: the second exchange of `assert_error_and_unexpected` deleted (survives; base survives the same way) and `exchange` not awaiting the server task (equivalent); ledger row in `docs/verification-debt.md`. No `issue_lease_code` `Failed` test (stated in the spec as a gap).
+
+| Where found | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| Draft review | consultant | the file has 16 tests, not 17 (the spec said 17 in three places) | corrected (architect miss) |
+| Draft review | consultant | `assert_eq!(failure_text(..).await, ..)` with a call that has arguments formats into an unreadable chain under rustfmt | call sites use `let text = failure_text(..).await; assert_eq!(text, ..)` (architect miss) |
+| Draft review | consultant | the seven tests would keep a shared three-block shape; the spec promised a clear | risk stated up front, `assert_error_and_unexpected` added; all seven cleared |
+| Draft review | consultant | the `Failed` fixture sentence contradicted itself; the hello check cannot be a bare `?`; the recorded push must stay if-let | rewritten with the traps spelled out (architect miss) |
+| Draft review | consultant | `shutdown` error and unexpected calls use `shutdown(true)` and `shutdown(false)`; merging them changes an argument | `shutdown` keeps `failure_text` |
+| Tester pass | tester | first mutation run lacked `cd` into the scratch snapshot | discarded and rerun, not counted |
+| Architect review | architect | after the amend commit I first locked the draft with an edit script that had aborted on a wrong anchor; the stale draft was committed | amended before any push; no effect on the record |
+
+Change tags: all fixtures and the `serve_one` split: engineering (they remove text repeated 9 to 13 times or make the fake daemon read straight through). No cs-driven change.

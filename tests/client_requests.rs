@@ -14,6 +14,32 @@ use a2amx::wire::{
 };
 use tokio::net::TcpListener;
 
+async fn serve_one(
+    listener: TcpListener,
+    replies: Vec<Response>,
+    recorded: Arc<Mutex<Vec<Request>>>,
+) -> Option<()> {
+    let (mut stream, _) = listener.accept().await.ok()?;
+    let hello_bytes = common::fake_recv_frame(&mut stream).await.ok().flatten()?;
+    let Request::Hello { .. } = serde_json::from_slice::<Request>(&hello_bytes).ok()? else {
+        return None;
+    };
+    let ok_bytes = serde_json::to_vec(&Response::Ok).ok()?;
+    common::fake_send_frame(&mut stream, &ok_bytes).await.ok()?;
+    for reply in replies {
+        let req_bytes = common::fake_recv_frame(&mut stream).await.ok().flatten()?;
+        let req = serde_json::from_slice::<Request>(&req_bytes).ok()?;
+        if let Ok(mut guard) = recorded.lock() {
+            guard.push(req);
+        }
+        let resp_bytes = serde_json::to_vec(&reply).ok()?;
+        common::fake_send_frame(&mut stream, &resp_bytes)
+            .await
+            .ok()?;
+    }
+    Some(())
+}
+
 async fn spawn_fake(
     replies: Vec<Response>,
 ) -> anyhow::Result<(
@@ -26,44 +52,7 @@ async fn spawn_fake(
     let recorded = Arc::new(Mutex::new(Vec::new()));
     let recorded_task = Arc::clone(&recorded);
     let handle = tokio::spawn(async move {
-        let Ok((mut stream, _)) = listener.accept().await else {
-            return;
-        };
-        let Some(hello_bytes) = common::fake_recv_frame(&mut stream).await.ok().flatten() else {
-            return;
-        };
-        let Ok(Request::Hello { .. }) = serde_json::from_slice(&hello_bytes) else {
-            return;
-        };
-        let Ok(ok_bytes) = serde_json::to_vec(&Response::Ok) else {
-            return;
-        };
-        if common::fake_send_frame(&mut stream, &ok_bytes)
-            .await
-            .is_err()
-        {
-            return;
-        }
-        for reply in replies {
-            let Some(req_bytes) = common::fake_recv_frame(&mut stream).await.ok().flatten() else {
-                break;
-            };
-            let Ok(req) = serde_json::from_slice::<Request>(&req_bytes) else {
-                break;
-            };
-            if let Ok(mut guard) = recorded_task.lock() {
-                guard.push(req);
-            }
-            let Ok(resp_bytes) = serde_json::to_vec(&reply) else {
-                break;
-            };
-            if common::fake_send_frame(&mut stream, &resp_bytes)
-                .await
-                .is_err()
-            {
-                break;
-            }
-        }
+        serve_one(listener, replies, recorded_task).await;
     });
     Ok((addr, recorded, handle))
 }
@@ -80,6 +69,38 @@ async fn exchange<T>(
     handle.await.unwrap();
     let requests = recorded.lock().unwrap().clone();
     (result, requests)
+}
+
+const UNEXPECTED_CREATED: &str = "unexpected daemon response: Created { session: \"x\" }";
+
+fn error_reply(message: &str) -> Response {
+    Response::Error {
+        message: message.to_owned(),
+    }
+}
+
+fn created_reply() -> Response {
+    Response::Created {
+        session: "x".into(),
+    }
+}
+
+async fn failure_text<T: std::fmt::Debug>(
+    reply: Response,
+    call: impl AsyncFnOnce(&mut Client) -> anyhow::Result<T>,
+) -> String {
+    exchange(reply, call).await.0.unwrap_err().to_string()
+}
+
+async fn assert_error_and_unexpected<T: std::fmt::Debug>(
+    error: &str,
+    call: impl AsyncFn(&mut Client) -> anyhow::Result<T>,
+) {
+    assert_eq!(failure_text(error_reply(error), &call).await, error);
+    assert_eq!(
+        failure_text(created_reply(), &call).await,
+        UNEXPECTED_CREATED
+    );
 }
 
 fn sample_explain() -> ExplainInfo {
@@ -128,26 +149,7 @@ async fn sessions_success_error_and_unexpected() {
     assert_eq!(res.unwrap(), vec![]);
     assert_eq!(req, vec![Request::List]);
 
-    let (res, _) = exchange(
-        Response::Error {
-            message: "boom".into(),
-        },
-        async |c| c.sessions().await,
-    )
-    .await;
-    assert_eq!(res.unwrap_err().to_string(), "boom");
-
-    let (res, _) = exchange(
-        Response::Created {
-            session: "x".into(),
-        },
-        async |c| c.sessions().await,
-    )
-    .await;
-    assert_eq!(
-        res.unwrap_err().to_string(),
-        "unexpected daemon response: Created { session: \"x\" }"
-    );
+    assert_error_and_unexpected("boom", async |c| c.sessions().await).await;
 }
 
 #[tokio::test]
@@ -162,26 +164,10 @@ async fn kill_success_error_and_unexpected() {
         }]
     );
 
-    let (res, _) = exchange(
-        Response::Error {
-            message: "no such session".into(),
-        },
-        async |c| c.kill("s1".into(), false).await,
-    )
+    assert_error_and_unexpected("no such session", async |c| {
+        c.kill("s1".into(), false).await
+    })
     .await;
-    assert_eq!(res.unwrap_err().to_string(), "no such session");
-
-    let (res, _) = exchange(
-        Response::Created {
-            session: "x".into(),
-        },
-        async |c| c.kill("s1".into(), false).await,
-    )
-    .await;
-    assert_eq!(
-        res.unwrap_err().to_string(),
-        "unexpected daemon response: Created { session: \"x\" }"
-    );
 }
 
 #[tokio::test]
@@ -195,7 +181,7 @@ async fn reset_success_failed_error_and_unexpected() {
         }]
     );
 
-    let (res, _) = exchange(
+    let text = failure_text(
         Response::Failed {
             code: "draft_present".into(),
             message: "draft".into(),
@@ -203,28 +189,13 @@ async fn reset_success_failed_error_and_unexpected() {
         async |c| c.reset("s1").await,
     )
     .await;
-    assert_eq!(res.unwrap_err().to_string(), "draft_present: draft");
+    assert_eq!(text, "draft_present: draft");
 
-    let (res, _) = exchange(
-        Response::Error {
-            message: "boom".into(),
-        },
-        async |c| c.reset("s1").await,
-    )
-    .await;
-    assert_eq!(res.unwrap_err().to_string(), "boom");
+    let text = failure_text(error_reply("boom"), async |c| c.reset("s1").await).await;
+    assert_eq!(text, "boom");
 
-    let (res, _) = exchange(
-        Response::Created {
-            session: "x".into(),
-        },
-        async |c| c.reset("s1").await,
-    )
-    .await;
-    assert_eq!(
-        res.unwrap_err().to_string(),
-        "unexpected daemon response: Created { session: \"x\" }"
-    );
+    let text = failure_text(created_reply(), async |c| c.reset("s1").await).await;
+    assert_eq!(text, UNEXPECTED_CREATED);
 }
 
 #[tokio::test]
@@ -233,26 +204,11 @@ async fn shutdown_success_error_and_unexpected() {
     res.unwrap();
     assert_eq!(req, vec![Request::Shutdown { now: false }]);
 
-    let (res, _) = exchange(
-        Response::Error {
-            message: "denied".into(),
-        },
-        async |c| c.shutdown(true).await,
-    )
-    .await;
-    assert_eq!(res.unwrap_err().to_string(), "denied");
+    let text = failure_text(error_reply("denied"), async |c| c.shutdown(true).await).await;
+    assert_eq!(text, "denied");
 
-    let (res, _) = exchange(
-        Response::Created {
-            session: "x".into(),
-        },
-        async |c| c.shutdown(false).await,
-    )
-    .await;
-    assert_eq!(
-        res.unwrap_err().to_string(),
-        "unexpected daemon response: Created { session: \"x\" }"
-    );
+    let text = failure_text(created_reply(), async |c| c.shutdown(false).await).await;
+    assert_eq!(text, UNEXPECTED_CREATED);
 }
 
 #[tokio::test]
@@ -267,20 +223,11 @@ async fn version_success_old_daemon_and_unexpected() {
     assert_eq!(res.unwrap(), Some("1.2".into()));
     assert_eq!(req, vec![Request::Version]);
 
-    let (res, _) = exchange(
-        Response::Error {
-            message: "old".into(),
-        },
-        async |c| c.version().await,
-    )
-    .await;
+    let (res, _) = exchange(error_reply("old"), async |c| c.version().await).await;
     assert_eq!(res.unwrap(), None);
 
-    let (res, _) = exchange(Response::Ok, async |c| c.version().await).await;
-    assert_eq!(
-        res.unwrap_err().to_string(),
-        "unexpected daemon response: Ok"
-    );
+    let text = failure_text(Response::Ok, async |c| c.version().await).await;
+    assert_eq!(text, "unexpected daemon response: Ok");
 }
 
 #[tokio::test]
@@ -298,26 +245,7 @@ async fn explain_success_error_and_unexpected() {
         }]
     );
 
-    let (res, _) = exchange(
-        Response::Error {
-            message: "missing".into(),
-        },
-        async |c| c.explain("s1".into()).await,
-    )
-    .await;
-    assert_eq!(res.unwrap_err().to_string(), "missing");
-
-    let (res, _) = exchange(
-        Response::Created {
-            session: "x".into(),
-        },
-        async |c| c.explain("s1".into()).await,
-    )
-    .await;
-    assert_eq!(
-        res.unwrap_err().to_string(),
-        "unexpected daemon response: Created { session: \"x\" }"
-    );
+    assert_error_and_unexpected("missing", async |c| c.explain("s1".into()).await).await;
 }
 
 #[tokio::test]
@@ -337,26 +265,7 @@ async fn screen_success_error_and_unexpected() {
         }]
     );
 
-    let (res, _) = exchange(
-        Response::Error {
-            message: "missing".into(),
-        },
-        async |c| c.screen("s1".into()).await,
-    )
-    .await;
-    assert_eq!(res.unwrap_err().to_string(), "missing");
-
-    let (res, _) = exchange(
-        Response::Created {
-            session: "x".into(),
-        },
-        async |c| c.screen("s1".into()).await,
-    )
-    .await;
-    assert_eq!(
-        res.unwrap_err().to_string(),
-        "unexpected daemon response: Created { session: \"x\" }"
-    );
+    assert_error_and_unexpected("missing", async |c| c.screen("s1".into()).await).await;
 }
 
 #[tokio::test]
@@ -378,7 +287,7 @@ async fn messages_success_failed_error_and_unexpected() {
         }]
     );
 
-    let (res, _) = exchange(
+    let text = failure_text(
         Response::Failed {
             code: "c".into(),
             message: "m".into(),
@@ -386,28 +295,13 @@ async fn messages_success_failed_error_and_unexpected() {
         async |c| c.messages(None, Some("undeliverable".into())).await,
     )
     .await;
-    assert_eq!(res.unwrap_err().to_string(), "m");
+    assert_eq!(text, "m");
 
-    let (res, _) = exchange(
-        Response::Error {
-            message: "e".into(),
-        },
-        async |c| c.messages(None, None).await,
-    )
-    .await;
-    assert_eq!(res.unwrap_err().to_string(), "e");
+    let text = failure_text(error_reply("e"), async |c| c.messages(None, None).await).await;
+    assert_eq!(text, "e");
 
-    let (res, _) = exchange(
-        Response::Created {
-            session: "x".into(),
-        },
-        async |c| c.messages(None, None).await,
-    )
-    .await;
-    assert_eq!(
-        res.unwrap_err().to_string(),
-        "unexpected daemon response: Created { session: \"x\" }"
-    );
+    let text = failure_text(created_reply(), async |c| c.messages(None, None).await).await;
+    assert_eq!(text, UNEXPECTED_CREATED);
 }
 
 #[tokio::test]
@@ -416,7 +310,7 @@ async fn cancel_message_success_failed_error_and_unexpected() {
     res.unwrap();
     assert_eq!(req, vec![Request::CancelMessage { id: "m1".into() }]);
 
-    let (res, _) = exchange(
+    let text = failure_text(
         Response::Failed {
             code: "c".into(),
             message: "gone".into(),
@@ -424,28 +318,19 @@ async fn cancel_message_success_failed_error_and_unexpected() {
         async |c| c.cancel_message("m1".into()).await,
     )
     .await;
-    assert_eq!(res.unwrap_err().to_string(), "gone");
+    assert_eq!(text, "gone");
 
-    let (res, _) = exchange(
-        Response::Error {
-            message: "e".into(),
-        },
-        async |c| c.cancel_message("m1".into()).await,
-    )
+    let text = failure_text(error_reply("e"), async |c| {
+        c.cancel_message("m1".into()).await
+    })
     .await;
-    assert_eq!(res.unwrap_err().to_string(), "e");
+    assert_eq!(text, "e");
 
-    let (res, _) = exchange(
-        Response::Created {
-            session: "x".into(),
-        },
-        async |c| c.cancel_message("m1".into()).await,
-    )
+    let text = failure_text(created_reply(), async |c| {
+        c.cancel_message("m1".into()).await
+    })
     .await;
-    assert_eq!(
-        res.unwrap_err().to_string(),
-        "unexpected daemon response: Created { session: \"x\" }"
-    );
+    assert_eq!(text, UNEXPECTED_CREATED);
 }
 
 #[tokio::test]
@@ -469,26 +354,7 @@ async fn issue_lease_code_success_error_and_unexpected() {
     );
     assert_eq!(req, vec![Request::IssueLeaseCode { team: "t1".into() }]);
 
-    let (res, _) = exchange(
-        Response::Error {
-            message: "no remote".into(),
-        },
-        async |c| c.issue_lease_code("t1".into()).await,
-    )
-    .await;
-    assert_eq!(res.unwrap_err().to_string(), "no remote");
-
-    let (res, _) = exchange(
-        Response::Created {
-            session: "x".into(),
-        },
-        async |c| c.issue_lease_code("t1".into()).await,
-    )
-    .await;
-    assert_eq!(
-        res.unwrap_err().to_string(),
-        "unexpected daemon response: Created { session: \"x\" }"
-    );
+    assert_error_and_unexpected("no remote", async |c| c.issue_lease_code("t1".into()).await).await;
 }
 
 fn new_session() -> NewSession {
@@ -590,10 +456,8 @@ async fn create_session_confined_success_wraps_all_fields() {
 
 #[tokio::test]
 async fn create_session_confined_version_skew_maps_error() {
-    let (res, _) = exchange(
-        Response::Error {
-            message: "invalid control request: unknown variant".into(),
-        },
+    let text = failure_text(
+        error_reply("invalid control request: unknown variant"),
         async |c| {
             c.create_session(new_session(), Some(ConfineRequest::default()))
                 .await
@@ -601,48 +465,35 @@ async fn create_session_confined_version_skew_maps_error() {
     )
     .await;
     assert_eq!(
-        res.unwrap_err().to_string(),
+        text,
         "the running daemon does not support --confine; restart it"
     );
 }
 
 #[tokio::test]
 async fn create_session_unconfined_version_skew_keeps_daemon_error() {
-    let (res, _) = exchange(
-        Response::Error {
-            message: "invalid control request: unknown variant".into(),
-        },
+    let text = failure_text(
+        error_reply("invalid control request: unknown variant"),
         async |c| c.create_session(new_session(), None).await,
     )
     .await;
-    assert_eq!(
-        res.unwrap_err().to_string(),
-        "invalid control request: unknown variant"
-    );
+    assert_eq!(text, "invalid control request: unknown variant");
 }
 
 #[tokio::test]
 async fn create_session_other_error_and_unexpected_reply() {
-    let (res, _) = exchange(
-        Response::Error {
-            message: "other".into(),
-        },
-        async |c| {
-            c.create_session(new_session(), Some(ConfineRequest::default()))
-                .await
-        },
-    )
+    let text = failure_text(error_reply("other"), async |c| {
+        c.create_session(new_session(), Some(ConfineRequest::default()))
+            .await
+    })
     .await;
-    assert_eq!(res.unwrap_err().to_string(), "other");
+    assert_eq!(text, "other");
 
-    let (res, _) = exchange(Response::Ok, async |c| {
+    let text = failure_text(Response::Ok, async |c| {
         c.create_session(new_session(), None).await
     })
     .await;
-    assert_eq!(
-        res.unwrap_err().to_string(),
-        "unexpected daemon response: Ok"
-    );
+    assert_eq!(text, "unexpected daemon response: Ok");
 }
 
 #[tokio::test]
