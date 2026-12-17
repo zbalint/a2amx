@@ -57,3 +57,25 @@ Behaviour preserved: every assertion, literal and id; the only arrangement chang
 | `main.rs` imports no `TempDir`, `Daemon`, `MessageInfo` | `tests/broker/main.rs` L6-17 | read |
 | `new_agent` waits until the session is running (token file) | `tests/common/mod.rs` | consultant read; developer confirms by running the cancel test |
 | ListMessages also repeats in other broker files (12 in the directory) | `rg` | probed |
+
+## Review record
+
+Models: architect Claude Sonnet 5.5 (`claude-sonnet-5-5`); consultant `claude-opus-5-5`; developer harness `agy`, Gemini 4 Hydrogen (Medium); tester harness `omp`, `openai-codex/gpt-5.6-luna`.
+
+BLOCKED/amend cycles: 0.
+
+Result: `tests/broker/limits_and_lifecycle.rs` (691 to 411 lines, 8 findings) lost 6: three Large Methods, Bumpy Road Ahead, Low Cohesion and Overall Function Size; CodeScene 503 to 497, none added. Two Code Duplication findings remain on `stored_limit_and_rate_limit_are_independent` and `rate_limit_does_not_cross_sender_sessions`: the tests are parallel on purpose (three hold sessions and two `send_held` calls, then one limit assertion each); sharing that setup would hide what each pins, so it is left for the owner's review as a possible false positive, not cleared. Fixtures `start_with_limits`, `list_messages`, `send_held`, `restart_with_one_pending`, two script consts, `Limits` struct updates, `common::new_session` struct updates; two tests split into four. 80 tests in the broker binary.
+
+Time: developer about 12 min; tester about 20 min (22 mutants, six base reruns).
+
+Mutants: developer 6 killed, 1 equivalent survivor; tester 18 killed, 5 survivors (22 mutants); architect 1 (`stty raw -echo;` dropped from `RAW_INPUT_SCRIPT`): killed by `limit_edge_exact_body_is_delivered_and_submitted`. Survivors, besides the `0..=max` mutant below: the cancel-twice error text (equivalent: the state prints as `cancelled`), `AUTOINCREMENT` removal (unobservable in the restart scenario), `max_stored_messages: 100` removed from the first test (unobservable: `queue_full` comes from the pending limit; the base passes too), and the rate window 60 to 61 seconds (no seam: the window ages in wall-clock time; same on the base; message-admission path, ledger row in `docs/verification-debt.md`). The tester's `0..=max` mutant in `next_eligible_human` is human-bound delivery code these tests do not reach; it was not a mutant of this diff's scope.
+
+| Where found | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| Draft review | consultant | HIGH: three `Limits` fields are non-default per literal (`max_stored_messages` 100, `max_pending_per_recipient` 100); the draft's example would have raised a stored limit to 10 000 unseen | all three literals spelled out in the spec (architect miss) |
+| Draft review | consultant | counts wrong: 10 tests not 9, four new tests, 24 session calls not 26 | corrected (architect miss) |
+| Draft review | consultant | `spawn_exit_recipient` had two callers each discarding half its result | helper dropped; cancel test uses `hold_session`, exit test inlines (architect miss) |
+| Draft review | consultant | imports for `TempDir`, `Daemon`, `MessageInfo` missing; comma after base struct does not compile; `_` bindings decide line counts; `start_with_limits` fits three callers | all folded into section 2 (architect miss) |
+| Tester pass | tester | first mutation attempt inherited `CARGO_TARGET_DIR` of another task; results discarded and rerun | corrected runner; no change to the diff |
+
+Change tags: all fixtures and splits: engineering (each removes text repeated 3 to 24 times or gives a long test one behaviour). No cs-driven change.
