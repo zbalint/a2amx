@@ -58,3 +58,28 @@ Behaviour preserved: every assertion and literal of the four tests. Declared cha
 | the base first test never attaches before the away step and drops the attachment after the present step | `tests/gateway_away_tags.rs` L69-127 | read |
 | `owner_away` is computed when the gateway fetches the message, per sender session, and a plain attach counts presence before `attach` returns, so each new test is independent and the attach may precede the send | `src/daemon/admission.rs` L352, `src/daemon.rs` L160-174, `src/daemon/attach.rs` L426-427, `src/messaging.rs` L239-250 | read (consultant) |
 | `Client::attach` takes `self` | `src/client.rs` L155-156 | read (consultant) |
+
+## Review record
+
+Models: architect Claude Sonnet 5.5 (`claude-sonnet-5-5`); consultant `claude-opus-5-5`; developer harness `agy`, Gemini 4 Hydrogen (Medium); tester harness `omp`, `openai-codex/gpt-5.6-luna`.
+
+BLOCKED/amend cycles: 0. Fix requests after the implementation: 0.
+
+Result: `tests/gateway_away_tags.rs` (361 to 322 lines; 4 tests to 6): CodeScene 463 to 465 (net +2). Cleared: the Large Method at L17. Added: three Code Duplication findings at L190, L220 and L253 (the feature-off, send-only and bot-reply tests).
+
+Duplication disposition, on merit, recorded for the owner's review and not cleared: the three tests share the skeleton "one paired agent, one gateway, one bound channel, one send, one `expect_sent`", and differ in exactly what each pins (agent mode, allowed bots, away-tag configuration, recipient `HUMAN_SESSION` or `bot:majel`, channel, expected tags). The developer tried a five-argument `Stack::paired_agent` helper: it cleared one pair but added Excess Number of Function Arguments and String Heavy Function Arguments and lowered the file score (9.38 to 8.81), so it was reverted. A table over the three would hide each test's name and literals, the thing the tests pin. This is a change that trades a Large Method for three duplication findings; it is clearer to read (each test is 29 to 39 lines instead of one 148-line test) but the metric is worse, so it is flagged here for Zoli, not claimed as a CodeScene win.
+
+Time: developer about 15 min; tester about 55 min (the first mutation run ran from the shared checkout's target directory and was discarded; the corrected run used an isolated scratch directory).
+
+Mutants: developer 4 gateway mutants, all killed. Tester 9 mutants killed (enable flag, owner tag, bot-tag loop, bot-tag order, bot-reply recipient exclusion, `sender_receives`, tag vector in the outbound, `owner_cause(..).is_none()`, the presence count of a plain attach); no survivors. Architect mutant: `src/gateway.rs` L321 bot-tag extend removed, killed by the away and long-message tests, restored. Known gap, pre-existing and not pinned here: the grace period after a detach.
+
+| Where found | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| Draft review | consultant | MED: the present test needs a fresh `Client::connect` for the attach (`Client::attach` takes `self`) and an explicit drop before shutdown | stated in the spec (architect miss) |
+| Draft review | consultant | MED: the feature-off test must pair after its agent (without a lease the gateway sees no eligible recipient) | stated in the spec (architect miss) |
+| Draft review | consultant | MED: the away and attached tests would repeat a ten-line setup | `AwayFixture` added (architect miss) |
+| Draft review | consultant | LOW: `expect_sent` takes `&Outbound`; the declared-change wording about the attach order was wrong; presence claims rows missing; the grace mutant needed classifying | all folded |
+| Implementation | developer | after the split, three short tests still read as duplicates to CodeScene; the helper that removed one pair added argument findings | reverted to the spec shape, finding recorded above |
+| Tester pass | tester | the first mutation run built from the shared checkout's target directory (a mutated scratch source was not compiled) | discarded, rerun from an isolated scratch directory; no survivor credited from the first run |
+
+Change tags: `Stack`, `AwayFixture`, `send_to_human`, `expect_sent` and the split of the first test: engineering (each removes a setup repeated 4 to 6 times or gives a long test one behaviour). No cs-driven change; the three duplication findings are the cost of keeping one behaviour per test.
