@@ -70,3 +70,28 @@ Behaviour preserved: every assertion and literal (the one declared change: the w
 | `windows(3)` 5 sites, `windows(2)` 6, `with_bwrap` 6 | file | probed by the consultant |
 | the conflict and per-key hide checks do not read `/etc/ssh/ssh_config` | `src/confine/builder.rs` L428-438, `src/grant.rs` L64 | read by the consultant |
 | `tests/confine/harnesses.rs` L8 defines a private `plan_for` (sibling module, no clash) | file | read by the consultant |
+
+## Review record
+
+Models: architect Claude Sonnet 5.5 (`claude-sonnet-5-5`); consultant `claude-opus-5-5`; developer harness `agy`, Gemini 4 Hydrogen (Medium); tester harness `omp`, `openai-codex/gpt-5.6-luna`.
+
+BLOCKED/amend cycles: 0 (the tester's BLOCKED on the "none added" CodeScene bar was adjudicated by the architect without a spec amendment; see the `has_bind` row).
+
+Result: `tests/confine/grants_links_and_env.rs` (761 lines, 14 tests to 18 tests): CodeScene 497 to 490. Cleared: three Large Methods, Complex Method, three Code Duplication, Low Cohesion (8). Added: one `String Heavy Function Arguments` on `has_bind(argv, flag, from, to)` (see below).
+
+Disposition of the added finding, decided on merit: `has_bind` is a three-line predicate over a `bwrap` argument window `[flag, from, to]` with six call sites; the three strings are three different domain values (bind flag, source path, target path), not a bag. Alternatives (a `Bind` struct built at each call, or a `[&str; 3]`) would add a type or noise at six sites to satisfy the rule. A senior would write it as is, so it is recorded for the owner's review, not cleared (same family as the 3j85 and 3j87 cases).
+
+Time: developer about 25 min (spec read to REPORT); tester about 30 min including a full suite run of 840 s and about 776 s of mutation.
+
+Mutants: developer 5 of 5 killed; tester 19 killed in the main pass plus the symlink-class, per-grant environment (all 19 grants) and SSH/AWS unrelated-hide passes, all killed; survivors: `gh_alias` symlink target (unobservable: no assertion reads the target, only the rejection; rerun on the base file also passes) and the first state-alias mutant, mis-targeted by the tester (`state_dir()`), rerun correctly and killed. Architect 1 (`--bind` to `--ro-bind` at `src/confine/wrap.rs` L70): killed by `ssh_grant_unhides_home_ssh_and_stands_in_host_config` and `ssh_grant_operator_unhide_and_write_override_the_host_config_hide`, restored by sha256. No `src/confine` mutant survived.
+
+| Where found | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| Draft review | consultant | `plan_for` called universal but the home-ancestor test plans against a modified host | that test keeps inline `confine::plan(.., &host)` (architect miss) |
+| Draft review | consultant | `Plan` import missing from the spec | `use a2amx::confine::Plan;` added (architect miss) |
+| Draft review | consultant | the whole-directory and per-key hide checks never read `/etc/ssh/ssh_config`, so only the override test needs the skip gate | split made unconditional for those checks, declared as a change (architect miss) |
+| Draft review | consultant | counts wrong (`windows(3)` 5 sites not 7; failing-plan blocks 9 not 10; gh alias setup 7 sites; `plan_failure` 8 sites); `plan_for` name already used in `tests/confine/harnesses.rs`; `GH_ALIAS_ERROR` const; discarded `create_grant_paths` results | corrected, helper named `expect_plan` (architect miss) |
+| Tester pass | tester | new `String Heavy Function Arguments` violates the locked "none added" wording | adjudicated on merit, recorded for the owner; no code change |
+| Tester pass | tester | first `state` alias mutant targeted the wrong function and survived | tester error, rerun correctly and killed |
+
+Change tags: consts, fixtures and splits: engineering (each removes text repeated 5 to 29 times or gives a long test one behaviour). No cs-driven change.
