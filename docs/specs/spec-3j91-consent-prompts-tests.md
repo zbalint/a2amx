@@ -58,3 +58,26 @@ Behaviour preserved: every assertion, expected string and timeout. Order of effe
 ## Amendment 1 (BLOCKED by the developer, adjudicated by the architect)
 
 The locked text said the `which bwrap` symlink directory is dead setup and deleted it. That claim was wrong: `common::start_daemon_in` sets the daemon's `bwrap_path` to `<state>/bwrap-path`, and `src/daemon/launch.rs` L118-121 resolves bubblewrap there, so a test that starts a confined session through the in-process daemon needs `bwrap` symlinked into that directory. Only `yes_is_one_run_only` starts such a session (the refusal and legacy dry-run tests never launch bwrap; the PTY tests use `spawn_daemon_process`, which passes `PATH`). Decision: the symlink setup stays, written inline in `yes_is_one_run_only` (the `which bwrap` lookup, `create_dir_all`, `symlink`, as in the base L8-22); no helper, since there is one caller. `in_process_daemon` and the daemon-as-local rule are unchanged. Acceptance is unchanged: `yes_is_one_run_only` must pass with no `skipping` line.
+
+## Review record
+
+Models: architect Claude Sonnet 5.5 (`claude-sonnet-5-5`); consultant `claude-opus-5-5`; developer harness `agy`, Gemini 4 Hydrogen (Medium); tester harness `omp`, `openai-codex/gpt-5.6-luna`.
+
+BLOCKED/amend cycles: 1 (developer, Amendment 1).
+
+Result: `tests/auto_confine/consent_prompts.rs` (600 lines, 8 findings) lost all 8: two Large Methods, four Code Duplication, Low Cohesion and Overall Function Size; CodeScene 511 to 503, none added, file score 10.00. Fixtures `Dirs`, `in_process_daemon`, `bubblewrap_missing`, `accepted_entry`, `wait_for_consent`, `accept`, `count_lines`, `refuses` and five consts; the refusal test became three, the persist test two (the second project is seeded), 9 tests became 12 (40 in the `auto_confine` binary). The Low Cohesion finding cleared because every test now shares `Dirs`.
+
+Time: developer about 22 min (with the BLOCKED round); tester about 40 min (19 mutants, two base reruns).
+
+Mutants: tester 14 killed (header, entry order, mode assertion, prefixes, seed, prompt text, `n` for `y`, `--yes` removed, sorted branch, writer mode, dedupe, subtraction, consent text); developer 8 killed; architect 1 (`assert_ne` to `assert_eq` in `refuses`): killed by `pty_no_and_eof_refuse_without_starting_or_writing`. Survivors (gaps, none on a security or delivery path; ledger row in `docs/verification-debt.md`): `--detach` dropped, `HOME`/`XDG_RUNTIME_DIR` swapped (both also survive on base), refusal `list` assertion removed, legacy seed emptied, `write_team` without `cwd`; `src/omp.rs` initial mode is equivalent.
+
+| Where found | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| Draft review | consultant | a `Sandbox` struct owning the daemon drops `state` before the daemon (15 s kill wait per test) and fits only half the file | `Dirs` fixture, daemon a local declared after it (architect miss) |
+| Draft review | consultant | free `fn accepted` collides with a local of that name; grants as a quoted string | `accepted_entry(project, &[&str])` (architect miss) |
+| Draft review | consultant | dry-run helper defined under two names with five arguments; split-test skip texts unnamed; second PTY run replaceable by a seeded entry (I suspected not) | one `Dirs::dry_run`, parent texts reused, seeded entry with the three lost observations recorded (architect miss) |
+| Draft review | consultant | prompt wait, accept and line-count steps repeated and not in the draft; long literals; no-skip check; order of effects | added helpers, consts and acceptance lines (architect miss) |
+| Implementation | developer | BLOCKED: the which-bwrap symlink dir is not dead; `common::start_daemon_in` passes it to the daemon, so `yes_is_one_run_only` fails without it | Amendment 1: symlink kept inline in that test (architect and consultant miss: only `src` was probed, not `tests/common`) |
+| Tester pass | tester | BLOCKED: the gate on `legacy_auto_grants_file_is_ignored_by_dry_run` read as a violation of "dry-run tests are not gated" | adjudicated: the three base dry-run tests stay ungated, a split keeps its parent's gate; no spec change (tester misread; spec wording ambiguous) |
+
+Change tags: all fixtures and splits: engineering (each removes text repeated 4 to 6 times or gives a long test one behaviour). No cs-driven change.
