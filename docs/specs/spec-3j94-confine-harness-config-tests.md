@@ -57,3 +57,31 @@ Behaviour preserved: every assertion and literal. Order of effects per test: fix
 | `ensure_data_dirs` reads the data directory list only; `hooks` is not named in `harness_data.rs` | `src/confine/harness_data.rs` L346-358 | read, `rg '"hooks"'` |
 | `Fixture::new` uses `tempfile::tempdir()` (system temp), the probe tests use `tempdir_in(CARGO_TARGET_TMPDIR)` | `tests/confine/main.rs` L40, base L161 and L536 | read |
 | the private `plan_for` and `canon` in `tests/confine/harnesses.rs` belong to another module; new names avoid them | `tests/confine/harnesses.rs` L8-17 | read |
+
+## Review record
+
+Models: architect Claude Sonnet 5.5 (`claude-sonnet-5-5`); consultant `claude-opus-5-5`; developer harness `agy`, Gemini 4 Hydrogen (Medium); tester harness `omp`, `openai-codex/gpt-5.6-luna`.
+
+BLOCKED/amend cycles: 0. One architect design amendment after the lock (fix request m_13857, see the table): `WriteProbe` carries the resolved bubblewrap path and a `what` text, `new(data_dirs, what) -> Result<Option<Self>>` resolves bubblewrap last and `run(&self, plan, script)` takes three arguments; this replaces the spec's associated `bwrap` function and its five-argument `run`.
+
+Result: `tests/confine/harness_config.rs` (732 lines, 13 tests to 19): CodeScene 490 to 485, none added. Cleared: four Large Methods and the Complex Method. Low Cohesion remains (see the disposition). The developer's advisory score went 6.93 to 8.81.
+
+Low Cohesion disposition, on merit: the file is 19 behaviour tests of one feature (the harness-config grant and its default for each harness) plus six small fixtures that serve all of them; a split by harness would repeat the fixtures or move them to `main.rs` (out of scope) and would only satisfy the gate. Precedent: row 6 of `docs/cs-false-positive-candidates.md`. Recorded for the owner, not cleared.
+
+Time: developer about 25 min plus a 4 min fix round; tester about 30 min plus a 5 min base-rerun round.
+
+Mutants: developer 3 scratch mutants, all survived (see below); tester 11 valid mutants: 6 killed (Codex removed from the auto grant, operator root filter disabled, harness root not added, data paths not removed, overlay coverage ignored, `bind_position` flag ignored), 5 survived (m05, m07, m08, m10, m11); the WriteProbe skip-path mutant was invalid (stale build), not credited. Survivors, classified:
+- m05 (`src/confine/builder.rs` `check_grant_conflicts`, the two checks swapped): survives on the base test file too (17/17). The two checks give the identical text for the same hide, so only a request that fails both with different texts could tell them apart; no test builds one. Class: gap on a security path (error priority only), pre-existing, ledger row, owner approves whether it may stay open.
+- m07 (`self.overlay_parents.clear()` removed in `Plan::without_overlays`) and m08 (`file.exists()` inverted in `unsaved_harness_files`): survive the `harness_config` filter on the new and the base file, but the architect's own runs of the whole `confine` binary killed both (m07: `overlay_symlinked_agent::notice_text_is_pinned_after_the_overlays_are_dropped`; m08: four `overlay_symlinked_agent` tests). Not gaps. The tester's grep note that no test pins them was wrong (the pins are in sibling files); the tester's targeted filter was too narrow.
+- m10 (`WriteProbe` data directories not created): unobservable, `ensure_data_dirs` creates them; also survives on the base. m11 (`hooks` symlink removed): unobservable, no assertion reads it; also survives on the base. Both ledger rows.
+- Architect mutants: `overlay_parents.clear()` removed and `file.exists()` inverted, both killed by the whole `confine` binary and restored by sha256.
+
+| Where found | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| Draft review | consultant | MED: `plan_as` replaced 18 calls, but three of the 20 `confine::plan(` calls use the probe's local `cwd` and `host` with `?`; the real number on a `Fixture` is 15 | corrected; the three stay inline (architect miss, same family as 3j93) |
+| Draft review | consultant | MED: `canonical_home` replaced 13 calls, the real number is 10 (three canonicalize a path created in the test) | corrected (architect miss) |
+| Draft review | consultant | folded calls change the expect and context texts; skip text must keep `{error:#}`; the `hooks` fixture needs its `external-hooks` directory and a way to reach the temp root; plain-plan test fixture unstated; helper style (`plan_on_path` returning `Result`) differed from `plan_as` | all folded into the spec (architect misses) |
+| Implementation | architect | `WriteProbe::run` took five arguments (`self`, plan, bwrap, script, what), CodeScene Excess Number of Function Arguments; the bubblewrap path always travels with the probe | amendment: bwrap and `what` held by the probe, `run` takes plan and script; engineering, not only cs-driven (state that travels together lives in one type) |
+| Tester pass | tester | targeted filter `harness_config` classed m07 and m08 as gaps; the whole `confine` binary kills both | architect reran them, killed; no gap |
+
+Change tags: consts, fixtures and splits: engineering (each removes text repeated 5 to 20 times or gives a long test one behaviour). `WriteProbe` argument change: engineering (see above). No cs-driven change.
