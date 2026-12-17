@@ -58,3 +58,26 @@ Behaviour preserved: every assertion and literal. Declared changes: the extra_en
 | `Case::start_with(configure)` is the precedent for a `configure` closure | `tests/codex/main.rs` L82 | read |
 | `FakeCodex::{bind, set_threads, auto_enter, connections}` public | `tests/common/fake_codex.rs` | read |
 | `tests/codex/main.rs` imports `Client`, `Deliver`, `Harness`, `Daemon`, `NewSession`, `Request`, `Response`, `PathBuf`, `Duration`, `symlink`, `PermissionsExt`, `TempDir`, `SocketAddr`, `FakeCodex` | `tests/codex/main.rs` L6-20 | read |
+
+## Review record
+
+Models: architect Claude Sonnet 5.5 (`claude-sonnet-5-5`); consultant `claude-opus-5-5`; developer harness `agy`, Gemini 4 Hydrogen (Medium); tester harness `omp`, `openai-codex/gpt-5.6-luna`.
+
+BLOCKED/amend cycles: 0.
+
+Result: `tests/codex/confined_socket.rs` (6 tests to 10): CodeScene 485 to 478, none added. Cleared: five Large Methods, the Complex Method and Low Cohesion. The developer's advisory score is 10.00.
+
+Time: developer about 12 min, no fix round; tester about 40 min (mutation runs on the full `codex` binary take 40 to 145 s each).
+
+Mutants: developer 3 fixture mutants, all killed (`codex_request` drops `extra_env`, `wait_for_app_link` a no-op, `ConfinedCodex` skips `configure`). Tester 14 mutants: 11 killed (hash-link and host socket-directory `NOFOLLOW` removed, the elsewhere prefix, socket-directory mode 0700 to 0755, stale-link removal, guest read-only directory made writable, environment scrub removed, pid-namespace flag removed, delivery ticket removed, `wait_for_app_link` inverted, `configure` ignored), 3 survive. Two survivors are in `src/codex/rpc.rs` (security path, pre-existing, the base six-test file survives them too): the `!name.contains('/')` guard removed, and `name.len() <= 80` changed to `<= 81`. In both the rejection still happens downstream (`openat` of a name that does not exist), because the fixtures give the link no target to reach; a test that placed a real socket where a slash or an 81-character name would resolve would kill them. Recorded as gaps in `docs/verification-debt.md` for the owner's decision (AGENTS.md: a gap on a security path needs the owner's approval to stay open). The third survivor is `codex_request` with `extra_env` reversed: the keys are distinct and the shell script reads them by name, so the order is equivalent. Architect mutant: `src/codex/launch.rs` L221 socket-directory mode `0o700` to `0o755`, killed by `confined_codex_replaces_stale_links_in_a_private_socket_dir`, restored by sha256.
+
+| Where found | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| Draft review | consultant | HIGH: `ConfinedCodex::start_with` cannot serve the guest-mutation test: its `FAKE_SESSION_DIR` is a path under the daemon's state directory that a static `extra_env` cannot carry, and it asserts on `socket_dir` | the guest-mutation test stays on the plain helpers (architect miss: fixture env assumption) |
+| Draft review | consultant | MED: session id `s2` depends on the `sender` agent taking `s1`; the spec did not say the stale-link test keeps it | stated for every test that names `s2` |
+| Draft review | consultant | MED: the spec called the host-substituted env order `FAKE_CONFINED` then `A2AMX_NO_AUTHORIZE_PEERS`, reversed from the base while claiming every literal preserved | base order per test stated (architect miss) |
+| Draft review | consultant | MED: the filter `confined_` also matches `app_server_launch::unconfined_app_server_does_not_inherit_daemon_environment` | filter `confined_socket::` |
+| Draft review | consultant | LOW: `NewSession {` count is 6 (the plan-failure literal differs); app.sock wait anchors wrong; field order changes drop order; hostile split names and the sender agent unstated | claims table corrected, fields reordered, names stated (architect misses in counts and anchors) |
+| Tester pass | tester | two `src/codex/rpc.rs` survivors (slash guard, 80-byte bound), both also surviving on the base file | ledger rows; owner decides whether they may stay open |
+
+Change tags: the six helpers and the `ConfinedCodex` fixture, and the splits: engineering (each removes text repeated 5 times or gives a long test one behaviour). No cs-driven change.
