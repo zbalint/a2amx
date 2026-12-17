@@ -1,29 +1,68 @@
 use super::*;
+use a2amx::wire::AgentSummary;
 
-#[tokio::test]
-async fn session_tokens_roles_permissions_and_child_identity() {
-    let (dir, daemon) = common::start_daemon().await;
-    let admin_token = std::fs::read_to_string(dir.path().join("run/admin.token"))
+const TOKEN_PROBE_SCRIPT: &str =
+    "printf '%s\\n%s\\n' \"$A2AMX_TOKEN\" \"$A2AMX_ADDR\" > \"$OUT\"; sleep 30";
+const HOLD_EXPLANATION: &str = "The recipient session only holds messages; a person must deliver by hand or restart it with automatic delivery.";
+const READY_RECIPIENT_SCRIPT: &str = "printf '\\033[?2004h'; printf '%s\\n%s\\n' \"$A2AMX_TOKEN\" \"$A2AMX_ADDR\" > \"$OUT\"; sleep 30";
+const PROBE_SCRIPT: &str =
+    "printf '%s\\n%s\\n' \"${A2AMX_SESSION-unset}\" \"${A2AMX_ROLE-unset}\" > \"$OUT\"; sleep 30";
+const CONFINED_SCRIPT: &str =
+    "printf '%s\\n%s\\n' \"${A2AMX_SESSION-unset}\" \"${A2AMX_ROLE-unset}\" > probe.out; sleep 30";
+
+fn admin_token(dir: &Path) -> String {
+    std::fs::read_to_string(dir.join("run/admin.token"))
         .unwrap()
         .trim()
-        .to_owned();
+        .to_owned()
+}
+
+fn is_idle_generic(agent: &AgentSummary, address: &str) -> bool {
+    agent.address == address
+        && agent.state == "running"
+        && !agent.attached
+        && agent.harness == Harness::Generic
+        && agent.cwd.is_none()
+}
+
+async fn agents(client: &mut Client) -> Vec<AgentSummary> {
+    match client.request(Request::ListAgents).await.unwrap() {
+        Response::Agents { agents, .. } => agents,
+        response => panic!("unexpected response: {response:?}"),
+    }
+}
+
+fn env_probe(out_path: &Path) -> NewSession {
+    NewSession {
+        env: vec![("OUT".into(), out_path.to_string_lossy().into_owned())],
+        ..common::new_session(None, &["sh", "-c", PROBE_SCRIPT])
+    }
+}
+
+fn created_id(response: Response) -> String {
+    match response {
+        Response::Created { session } => session,
+        other => panic!("unexpected response: {other:?}"),
+    }
+}
+
+async fn probe_output(path: &Path) -> String {
+    common::eventually(|| async {
+        let content = std::fs::read_to_string(path).ok()?;
+        (content.matches('\n').count() >= 2).then_some(content)
+    })
+    .await
+}
+
+#[tokio::test]
+async fn session_tokens_are_distinct_and_a_supplied_token_is_replaced() {
+    let (dir, daemon) = common::start_daemon().await;
+    let admin_token = admin_token(dir.path());
     let mut admin = Client::connect(dir.path()).await.unwrap();
-    let (sender_id, sender_token, mut sender) = session(
-        &mut admin,
-        dir.path(),
-        Some("agent-plan"),
-        Harness::Generic,
-        Deliver::Hold,
-    )
-    .await;
-    let (recipient_id, recipient_token, recipient) = session(
-        &mut admin,
-        dir.path(),
-        Some("agent-review"),
-        Harness::Generic,
-        Deliver::Hold,
-    )
-    .await;
+    let (sender_id, sender_token, _sender) =
+        hold_session(&mut admin, dir.path(), Some("agent-plan")).await;
+    let (recipient_id, recipient_token, _recipient) =
+        hold_session(&mut admin, dir.path(), Some("agent-review")).await;
     assert!(sender_token != recipient_token);
     assert!(sender_token != admin_token);
     assert!(recipient_token != admin_token);
@@ -36,14 +75,6 @@ async fn session_tokens_roles_permissions_and_child_identity() {
     let supplied_token = "client-supplied-token";
     let override_response = admin
         .request(Request::NewSession(NewSession {
-            argv: vec![
-                "sh".into(),
-                "-c".into(),
-                "printf '%s\\n%s\\n' \"$A2AMX_TOKEN\" \"$A2AMX_ADDR\" > \"$OUT\"; sleep 30".into(),
-            ],
-            cols: 40,
-            rows: 10,
-            cwd: None,
             env: vec![
                 (
                     "OUT".into(),
@@ -51,17 +82,7 @@ async fn session_tokens_roles_permissions_and_child_identity() {
                 ),
                 ("A2AMX_TOKEN".into(), supplied_token.into()),
             ],
-            reset: vec![],
-            control_from: vec![],
-            watch: vec![],
-            name: Some("override".into()),
-            harness: Harness::Generic,
-            deliver: Some(Deliver::Hold),
-            heartbeat: None,
-            activity: None,
-            team: None,
-            role: None,
-            remote: None,
+            ..common::new_session(Some("override"), &["sh", "-c", TOKEN_PROBE_SCRIPT])
         }))
         .await
         .unwrap();
@@ -77,6 +98,15 @@ async fn session_tokens_roles_permissions_and_child_identity() {
     assert!(child_token != supplied_token);
     assert!(child_token != sender_token);
     assert!(child_token != recipient_token);
+    daemon.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn session_token_is_refused_for_admin_and_session_requests() {
+    let (dir, daemon) = common::start_daemon().await;
+    let mut admin = Client::connect(dir.path()).await.unwrap();
+    let (sender_id, sender_token, mut sender) =
+        hold_session(&mut admin, dir.path(), Some("agent-plan")).await;
 
     let unknown = Client::connect_addr(daemon.addrs()[0], &"0".repeat(64)).await;
     assert!(unknown.is_err());
@@ -92,24 +122,7 @@ async fn session_tokens_roles_permissions_and_child_identity() {
         },
         Request::Shutdown { now: true },
         Request::List,
-        Request::NewSession(NewSession {
-            argv: vec!["sh".into()],
-            cols: 40,
-            rows: 10,
-            cwd: None,
-            env: vec![],
-            reset: vec![],
-            control_from: vec![],
-            watch: vec![],
-            name: None,
-            harness: Harness::Generic,
-            deliver: Some(Deliver::Hold),
-            heartbeat: None,
-            activity: None,
-            team: None,
-            role: None,
-            remote: None,
-        }),
+        Request::NewSession(common::new_session(None, &["sh"])),
         Request::Attach {
             session: sender_id.clone(),
             force: false,
@@ -137,6 +150,13 @@ async fn session_tokens_roles_permissions_and_child_identity() {
             "not permitted for a session token"
         );
     }
+    daemon.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn admin_token_is_refused_for_send_message_and_report_quota() {
+    let (dir, daemon) = common::start_daemon().await;
+    let mut admin = Client::connect(dir.path()).await.unwrap();
     assert_eq!(
         error_message(
             admin
@@ -162,7 +182,18 @@ async fn session_tokens_roles_permissions_and_child_identity() {
         ),
         "report_quota needs a session token"
     );
+    daemon.shutdown().await.unwrap();
+}
 
+#[tokio::test]
+async fn message_status_does_not_echo_any_token() {
+    let (dir, daemon) = common::start_daemon().await;
+    let admin_token = admin_token(dir.path());
+    let mut admin = Client::connect(dir.path()).await.unwrap();
+    let (_sender_id, sender_token, mut sender) =
+        hold_session(&mut admin, dir.path(), Some("agent-plan")).await;
+    let (_recipient_id, recipient_token, recipient) =
+        hold_session(&mut admin, dir.path(), Some("agent-review")).await;
     accepted(
         send(&mut sender, "agent-review@host-a", "subject", "message").await,
         "m_1",
@@ -177,93 +208,60 @@ async fn session_tokens_roles_permissions_and_child_identity() {
 }
 
 #[tokio::test]
-async fn naming_addresses_and_role_expires_after_exit() {
+async fn named_and_unnamed_sessions_are_listed_with_their_addresses() {
     let (dir, daemon) = common::start_daemon().await;
     let mut admin = Client::connect(dir.path()).await.unwrap();
-    let (named_id, named_token, mut named) = session(
-        &mut admin,
-        dir.path(),
-        Some("agent-plan"),
-        Harness::Generic,
-        Deliver::Hold,
-    )
-    .await;
-    let (unnamed_id, _unnamed_token, mut unnamed) = session(
-        &mut admin,
-        dir.path(),
-        None,
-        Harness::Generic,
-        Deliver::Hold,
-    )
-    .await;
+    let (named_id, _named_token, _named) =
+        hold_session(&mut admin, dir.path(), Some("agent-plan")).await;
+    let (unnamed_id, _unnamed_token, _unnamed) = hold_session(&mut admin, dir.path(), None).await;
     assert_eq!(named_id, "s1");
     assert_eq!(unnamed_id, "s2");
-    let agents = match admin.request(Request::ListAgents).await.unwrap() {
-        Response::Agents { agents, .. } => agents,
-        response => panic!("unexpected response: {response:?}"),
-    };
-    assert!(agents.iter().any(|agent| {
-        agent.address == "agent-plan@host-a"
-            && agent.state == "running"
-            && !agent.attached
-            && agent.harness == Harness::Generic
-            && agent.cwd.is_none()
-    }));
-    assert!(agents.iter().any(|agent| {
-        agent.address == "s2@host-a"
-            && agent.state == "running"
-            && !agent.attached
-            && agent.harness == Harness::Generic
-            && agent.cwd.is_none()
-    }));
+    let agents = agents(&mut admin).await;
+    assert!(
+        agents
+            .iter()
+            .any(|agent| is_idle_generic(agent, "agent-plan@host-a"))
+    );
+    assert!(
+        agents
+            .iter()
+            .any(|agent| is_idle_generic(agent, "s2@host-a"))
+    );
+    daemon.shutdown().await.unwrap();
+}
 
+#[tokio::test]
+async fn invalid_and_duplicate_names_are_refused() {
+    let (dir, daemon) = common::start_daemon().await;
+    let mut admin = Client::connect(dir.path()).await.unwrap();
+    let _named = hold_session(&mut admin, dir.path(), Some("agent-plan")).await;
     for name in ["s12", "Agent", &"a".repeat(64)] {
         let response = admin
-            .request(Request::NewSession(NewSession {
-                argv: vec!["sh".into()],
-                cols: 40,
-                rows: 10,
-                cwd: None,
-                env: vec![],
-                reset: vec![],
-                control_from: vec![],
-                watch: vec![],
-                name: Some(name.to_owned()),
-                harness: Harness::Generic,
-                deliver: Some(Deliver::Hold),
-                heartbeat: None,
-                activity: None,
-                team: None,
-                role: None,
-                remote: None,
-            }))
+            .request(Request::NewSession(common::new_session(
+                Some(name),
+                &["sh"],
+            )))
             .await
             .unwrap();
         assert!(matches!(response, Response::Error { .. }));
     }
     let duplicate = admin
-        .request(Request::NewSession(NewSession {
-            argv: vec!["sh".into()],
-            cols: 40,
-            rows: 10,
-            cwd: None,
-            env: vec![],
-            reset: vec![],
-            control_from: vec![],
-            watch: vec![],
-            name: Some("agent-plan".into()),
-            harness: Harness::Generic,
-            deliver: Some(Deliver::Hold),
-            heartbeat: None,
-            activity: None,
-            team: None,
-            role: None,
-            remote: None,
-        }))
+        .request(Request::NewSession(common::new_session(
+            Some("agent-plan"),
+            &["sh"],
+        )))
         .await
         .unwrap();
     assert!(error_message(duplicate).contains("already in use"));
+    daemon.shutdown().await.unwrap();
+}
 
+#[tokio::test]
+async fn killed_session_disappears_and_its_token_stops_working() {
+    let (dir, daemon) = common::start_daemon().await;
+    let mut admin = Client::connect(dir.path()).await.unwrap();
+    let (named_id, named_token, mut named) =
+        hold_session(&mut admin, dir.path(), Some("agent-plan")).await;
     assert_eq!(
         admin
             .request(Request::Kill {
@@ -289,25 +287,21 @@ async fn naming_addresses_and_role_expires_after_exit() {
         named.request(Request::ListAgents).await,
         Err(_) | Ok(Response::Error { .. })
     ));
+    daemon.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn exited_session_stays_listed_and_its_name_stays_taken() {
+    let (dir, daemon) = common::start_daemon().await;
+    let mut admin = Client::connect(dir.path()).await.unwrap();
+    let _named = hold_session(&mut admin, dir.path(), Some("agent-plan")).await;
+    let (_unnamed_id, _unnamed_token, mut unnamed) =
+        hold_session(&mut admin, dir.path(), None).await;
     let natural = admin
-        .request(Request::NewSession(NewSession {
-            argv: vec!["sh".into(), "-c".into(), "exit 0".into()],
-            cols: 40,
-            rows: 10,
-            cwd: None,
-            env: vec![],
-            reset: vec![],
-            control_from: vec![],
-            watch: vec![],
-            name: Some("natural".into()),
-            harness: Harness::Generic,
-            deliver: Some(Deliver::Hold),
-            heartbeat: None,
-            activity: None,
-            team: None,
-            role: None,
-            remote: None,
-        }))
+        .request(Request::NewSession(common::new_session(
+            Some("natural"),
+            &["sh", "-c", "exit 0"],
+        )))
         .await
         .unwrap();
     assert!(matches!(natural, Response::Created { .. }));
@@ -317,10 +311,7 @@ async fn naming_addresses_and_role_expires_after_exit() {
             .any(|agent| agent.address == "natural@host-a" && agent.state == "exited")
     })
     .await;
-    let role_agents = match unnamed.request(Request::ListAgents).await.unwrap() {
-        Response::Agents { agents, .. } => agents,
-        response => panic!("unexpected response: {response:?}"),
-    };
+    let role_agents = agents(&mut unnamed).await;
     assert!(role_agents.iter().any(|agent| {
         agent.address == "natural@host-a"
             && agent.state == "exited"
@@ -331,24 +322,10 @@ async fn naming_addresses_and_role_expires_after_exit() {
         agent.address == "s2@host-a" && agent.state == "running" && !agent.attached
     }));
     let duplicate_after_natural = admin
-        .request(Request::NewSession(NewSession {
-            argv: vec!["sh".into()],
-            cols: 40,
-            rows: 10,
-            cwd: None,
-            env: vec![],
-            reset: vec![],
-            control_from: vec![],
-            watch: vec![],
-            name: Some("natural".into()),
-            harness: Harness::Generic,
-            deliver: Some(Deliver::Hold),
-            heartbeat: None,
-            activity: None,
-            team: None,
-            role: None,
-            remote: None,
-        }))
+        .request(Request::NewSession(common::new_session(
+            Some("natural"),
+            &["sh"],
+        )))
         .await
         .unwrap();
     assert!(error_message(duplicate_after_natural).contains("already in use"));
@@ -361,29 +338,15 @@ async fn list_agents_reports_harness_and_spawn_directory() {
     let mut admin = Client::connect(dir.path()).await.unwrap();
     let response = admin
         .request(Request::NewSession(NewSession {
-            argv: vec!["sh".into(), "-c".into(), "cd / && sleep 30".into()],
-            cols: 40,
-            rows: 10,
             cwd: Some("/tmp".into()),
-            env: vec![],
-            reset: vec![],
-            control_from: vec![],
-            watch: vec![],
-            name: Some("agent-omp".into()),
             harness: Harness::Omp,
             deliver: Some(Deliver::Auto),
-            heartbeat: None,
-            activity: None,
-            team: None,
-            role: None,
-            remote: None,
+            ..common::new_session(Some("agent-omp"), &["sh", "-c", "cd / && sleep 30"])
         }))
         .await
         .unwrap();
     assert!(matches!(response, Response::Created { .. }));
-    let Response::Agents { agents, .. } = admin.request(Request::ListAgents).await.unwrap() else {
-        panic!("list_agents failed");
-    };
+    let agents = agents(&mut admin).await;
     let agent = agents
         .iter()
         .find(|agent| agent.address == "agent-omp@host-a")
@@ -397,30 +360,12 @@ async fn list_agents_reports_harness_and_spawn_directory() {
 async fn message_status_visibility_and_hold_reason() {
     let (dir, daemon) = common::start_daemon().await;
     let mut admin = Client::connect(dir.path()).await.unwrap();
-    let (_sender_id, _sender_token, mut sender) = session(
-        &mut admin,
-        dir.path(),
-        Some("sender"),
-        Harness::Generic,
-        Deliver::Hold,
-    )
-    .await;
-    let (_other_id, _other_token, mut other) = session(
-        &mut admin,
-        dir.path(),
-        Some("other"),
-        Harness::Generic,
-        Deliver::Hold,
-    )
-    .await;
-    let (_recipient_id, _recipient_token, _recipient) = session(
-        &mut admin,
-        dir.path(),
-        Some("recipient"),
-        Harness::Generic,
-        Deliver::Hold,
-    )
-    .await;
+    let (_sender_id, _sender_token, mut sender) =
+        hold_session(&mut admin, dir.path(), Some("sender")).await;
+    let (_other_id, _other_token, mut other) =
+        hold_session(&mut admin, dir.path(), Some("other")).await;
+    let (_recipient_id, _recipient_token, _recipient) =
+        hold_session(&mut admin, dir.path(), Some("recipient")).await;
     accepted(
         send(&mut sender, "recipient@host-a", "subject", "body").await,
         "m_1",
@@ -435,12 +380,7 @@ async fn message_status_visibility_and_hold_reason() {
     assert_eq!(message.to, "recipient@host-a");
     assert_eq!(message.state, "pending");
     assert_eq!(message.hold_reason.as_deref(), Some("deliver_hold"));
-    assert_eq!(
-        message.hold_explanation.as_deref(),
-        Some(
-            "The recipient session only holds messages; a person must deliver by hand or restart it with automatic delivery."
-        )
-    );
+    assert_eq!(message.hold_explanation.as_deref(), Some(HOLD_EXPLANATION));
     let accepted_at = message.accepted_at.expect("accepted_at is present");
     let updated_at = message.updated_at.expect("updated_at is present");
     assert!(accepted_at > 0);
@@ -478,32 +418,14 @@ async fn message_status_visibility_and_hold_reason() {
 async fn ready_recipient(admin: &mut Client, dir: &Path) -> (String, String, SocketAddr) {
     let out = tempfile::NamedTempFile::new_in(dir).unwrap();
     let response = admin
-        .request(Request::NewSession(NewSession { argv: vec![
-            "sh".into(),
-            "-c".into(),
-            "printf '\\033[?2004h'; printf '%s\\n%s\\n' \"$A2AMX_TOKEN\" \"$A2AMX_ADDR\" > \"$OUT\"; sleep 30".into(),
-        ],
-        cols: 40,
-        rows: 10,
-        cwd: None,
-        env: vec![("OUT".into(), out.path().to_string_lossy().into_owned())],
-        reset: vec![],
-        control_from: vec![],
-        watch: vec![],
-        name: Some("recipient".into()),
-        harness: Harness::Generic,
-        deliver: Some(Deliver::Auto),
-        heartbeat: None,
-        activity: None,
-        team: None,
-        role: None,
-        remote: None, }))
+        .request(Request::NewSession(NewSession {
+            env: vec![("OUT".into(), out.path().to_string_lossy().into_owned())],
+            deliver: Some(Deliver::Auto),
+            ..common::new_session(Some("recipient"), &["sh", "-c", READY_RECIPIENT_SCRIPT])
+        }))
         .await
         .unwrap();
-    let session = match response {
-        Response::Created { session } => session,
-        response => panic!("unexpected response: {response:?}"),
-    };
+    let session = created_id(response);
     let (token, address) = common::eventually(|| async {
         let contents = std::fs::read_to_string(out.path()).ok()?;
         let mut lines = contents.lines();
@@ -520,14 +442,8 @@ async fn observed_evidence_is_submission_observed_for_a_generic_recipient_and_af
     let dir = tempfile::tempdir().unwrap();
     let daemon = common::start_daemon_in(dir.path(), Some("host-a"), Limits::default()).await;
     let mut admin = Client::connect(dir.path()).await.unwrap();
-    let (_sender_id, _sender_token, mut sender) = session(
-        &mut admin,
-        dir.path(),
-        Some("sender"),
-        Harness::Generic,
-        Deliver::Hold,
-    )
-    .await;
+    let (_sender_id, _sender_token, mut sender) =
+        hold_session(&mut admin, dir.path(), Some("sender")).await;
     let (_recipient, recipient_token, recipient_addr) =
         ready_recipient(&mut admin, dir.path()).await;
     let mut recipient_client = Client::connect_addr(recipient_addr, &recipient_token)
@@ -569,62 +485,21 @@ async fn observed_evidence_is_submission_observed_for_a_generic_recipient_and_af
     restarted.shutdown().await.unwrap();
 }
 
-async fn spawn_env_probe(
-    client: &mut Client,
-    out_path: &Path,
-    name: Option<&str>,
-    role: Option<&str>,
-    extra_env: Vec<(String, String)>,
-) -> String {
-    let mut env = vec![("OUT".into(), out_path.to_string_lossy().into_owned())];
-    env.extend(extra_env);
-    let response = client
-        .request(Request::NewSession(NewSession { argv: vec![
-            "sh".into(),
-            "-c".into(),
-            "printf '%s\\n%s\\n' \"${A2AMX_SESSION-unset}\" \"${A2AMX_ROLE-unset}\" > \"$OUT\"; sleep 30".into(),
-        ],
-        cols: 40,
-        rows: 10,
-        cwd: None,
-        env,
-        reset: vec![],
-        control_from: vec![],
-        watch: vec![],
-        name: name.map(str::to_owned),
-        harness: Harness::Generic,
-        deliver: Some(Deliver::Hold),
-        heartbeat: None,
-        activity: None,
-        team: None,
-        role: role.map(str::to_owned),
-        remote: None, }))
-        .await
-        .unwrap();
-    match response {
-        Response::Created { session } => session,
-        other => panic!("unexpected response: {other:?}"),
-    }
-}
-
 #[tokio::test]
 async fn session_identity_env_named_with_role() {
     let (dir, daemon) = common::start_daemon().await;
     let mut admin = Client::connect(dir.path()).await.unwrap();
     let out = tempfile::NamedTempFile::new_in(dir.path()).unwrap();
-    spawn_env_probe(
-        &mut admin,
-        out.path(),
-        Some("agent-impl"),
-        Some("developer"),
-        vec![],
-    )
-    .await;
-    let text = common::eventually(|| async {
-        let content = std::fs::read_to_string(out.path()).ok()?;
-        (content.matches('\n').count() >= 2).then_some(content)
-    })
-    .await;
+    let response = admin
+        .request(Request::NewSession(NewSession {
+            name: Some("agent-impl".into()),
+            role: Some("developer".into()),
+            ..env_probe(out.path())
+        }))
+        .await
+        .unwrap();
+    created_id(response);
+    let text = probe_output(out.path()).await;
     assert_eq!(text, "agent-impl@host-a\ndeveloper\n");
     daemon.shutdown().await.unwrap();
 }
@@ -634,12 +509,12 @@ async fn session_identity_env_unnamed_without_role() {
     let (dir, daemon) = common::start_daemon().await;
     let mut admin = Client::connect(dir.path()).await.unwrap();
     let out = tempfile::NamedTempFile::new_in(dir.path()).unwrap();
-    let id = spawn_env_probe(&mut admin, out.path(), None, None, vec![]).await;
-    let text = common::eventually(|| async {
-        let content = std::fs::read_to_string(out.path()).ok()?;
-        (content.matches('\n').count() >= 2).then_some(content)
-    })
-    .await;
+    let response = admin
+        .request(Request::NewSession(env_probe(out.path())))
+        .await
+        .unwrap();
+    let id = created_id(response);
+    let text = probe_output(out.path()).await;
     assert_eq!(text, format!("{id}@host-a\n\n"));
     daemon.shutdown().await.unwrap();
 }
@@ -649,22 +524,15 @@ async fn session_identity_env_overrides_request_env() {
     let (dir, daemon) = common::start_daemon().await;
     let mut admin = Client::connect(dir.path()).await.unwrap();
     let out = tempfile::NamedTempFile::new_in(dir.path()).unwrap();
-    spawn_env_probe(
-        &mut admin,
-        out.path(),
-        Some("real-name"),
-        None,
-        vec![
-            ("A2AMX_SESSION".into(), "leak".into()),
-            ("A2AMX_ROLE".into(), "leak".into()),
-        ],
-    )
-    .await;
-    let text = common::eventually(|| async {
-        let content = std::fs::read_to_string(out.path()).ok()?;
-        (content.matches('\n').count() >= 2).then_some(content)
-    })
-    .await;
+    let mut probe = env_probe(out.path());
+    probe.name = Some("real-name".into());
+    probe.env.extend([
+        ("A2AMX_SESSION".into(), "leak".into()),
+        ("A2AMX_ROLE".into(), "leak".into()),
+    ]);
+    let response = admin.request(Request::NewSession(probe)).await.unwrap();
+    created_id(response);
+    let text = probe_output(out.path()).await;
     assert_eq!(text, "real-name@host-a\n\n");
     daemon.shutdown().await.unwrap();
 }
@@ -683,12 +551,15 @@ async fn session_identity_env_ignores_daemon_ambient_role() {
     let mut admin = Client::connect(state.path()).await.unwrap();
     let out = tempfile::tempdir().unwrap();
     let out_file = out.path().join("probe.out");
-    spawn_env_probe(&mut admin, &out_file, Some("unroled"), None, vec![]).await;
-    let text = common::eventually(|| async {
-        let content = std::fs::read_to_string(&out_file).ok()?;
-        (content.matches('\n').count() >= 2).then_some(content)
-    })
-    .await;
+    let response = admin
+        .request(Request::NewSession(NewSession {
+            name: Some("unroled".into()),
+            ..env_probe(&out_file)
+        }))
+        .await
+        .unwrap();
+    created_id(response);
+    let text = probe_output(&out_file).await;
     let role_line = text.split('\n').nth(1).expect("role line");
     assert_eq!(role_line, "");
 }
@@ -703,36 +574,18 @@ async fn session_identity_env_confined_session() {
     let mut admin = Client::connect(dir.path()).await.unwrap();
     let response = admin
         .request(Request::Confine {
-            confine: a2amx::wire::ConfineRequest::default(),
-            request: Box::new(Request::NewSession(NewSession { argv: vec![
-                "sh".into(),
-                "-c".into(),
-                "printf '%s\\n%s\\n' \"${A2AMX_SESSION-unset}\" \"${A2AMX_ROLE-unset}\" > probe.out; sleep 30".into(),
-            ],
-            cols: 40,
-            rows: 10,
-            cwd: Some(work.path().to_string_lossy().into_owned()),
-            env: vec![],
-            reset: vec![],
-            control_from: vec![],
-            watch: vec![],
-            name: Some("confined-impl".into()),
-            harness: Harness::Generic,
-            deliver: Some(Deliver::Hold),
-            heartbeat: None,
-            activity: None,
-            team: None,
-            role: Some("tester".into()),
-            remote: None, })),
+            confine: Default::default(),
+            request: Box::new(Request::NewSession(NewSession {
+                cwd: Some(work.path().to_string_lossy().into_owned()),
+                name: Some("confined-impl".into()),
+                role: Some("tester".into()),
+                ..common::new_session(None, &["sh", "-c", CONFINED_SCRIPT])
+            })),
         })
         .await
         .unwrap();
     assert!(matches!(response, Response::Created { .. }));
-    let text = common::eventually(|| async {
-        let content = std::fs::read_to_string(&out).ok()?;
-        (content.matches('\n').count() >= 2).then_some(content)
-    })
-    .await;
+    let text = probe_output(&out).await;
     assert_eq!(text, "confined-impl@host-a\ntester\n");
     daemon.shutdown().await.unwrap();
 }

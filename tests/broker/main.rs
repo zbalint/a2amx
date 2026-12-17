@@ -66,6 +66,14 @@ async fn session(
     (id, token, client)
 }
 
+async fn hold_session(
+    admin: &mut Client,
+    dir: &Path,
+    name: Option<&str>,
+) -> (String, String, Client) {
+    session(admin, dir, name, Harness::Generic, Deliver::Hold).await
+}
+
 async fn screen_session(admin: &mut Client, dir: &Path) -> (String, Client) {
     let output = NamedTempFile::new_in(dir).expect("credential capture path");
     let response = admin

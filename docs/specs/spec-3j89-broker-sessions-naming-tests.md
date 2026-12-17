@@ -80,3 +80,29 @@ Consultant hand counts (rustfmt form): token-distinct about 53, refused-request 
 | `common` has `dead_code` allowed, so an unused pub fn is no warning | `tests/common/mod.rs` L4 | read |
 | none of the 10 test names is referenced outside the file | `rg` over tests, src, docs (non-spec) | probed (only `apply_session_identity_env` in src, unrelated) |
 | `spawn_env_probe` has 4 callers (L615, L637, L652, L686); the confined test (L697) builds its own `Confine` request with a relative `probe.out` | file | read (consultant) |
+
+## Review record
+
+Models: architect Claude Sonnet 5.5 (`claude-sonnet-5-5`); consultant `claude-opus-5-5`; developer harness `agy`, Gemini 4 Hydrogen (Medium); tester harness `omp`, `openai-codex/gpt-5.6-luna`.
+
+BLOCKED/amend cycles: 0.
+
+Result: `tests/broker/sessions_and_naming.rs` (738 lines, 9 findings) became 591 lines with 16 tests (10 before: two long tests became 4 each) and 7 fixtures (`admin_token`, `is_idle_generic`, `agents`, `env_probe`, `created_id`, `probe_output`, plus the script consts); `tests/common/mod.rs` gained `new_session` (the old literal, `new_session_request_with_remote` wraps it); `tests/broker/main.rs` gained `hold_session`. Broker list 72 to 78. CodeScene 527 to 519 (architect's staged compare): Code Duplication 3, Complex Method 1, Excess Number of Function Arguments 1 and Large Method 3 cleared, none added. Full suite 2186 passed, 0 failed, 3 ignored (developer); the tester's own full run hit its 600 s limit after all tests up to the codex group passed, so the pre-push gate's run is the second full run.
+
+Time: developer about 27 min; tester about 35 min (16 production and 8 fixture mutants plus base reruns).
+
+Mutants: tester 24 credited kills across production and fixtures; developer 4 killed; architect 1 (`!agent.attached` inverted in `is_idle_generic`: killed by `named_and_unnamed_sessions_are_listed_with_their_addresses`). Survivors (`common::new_session` delivery, harness, cols and rows; the `probe_output` threshold) also survive against the base literals; a token-echo mutant cannot be written (no token field in `MessageInfo`). One ledger row in `docs/verification-debt.md`, no security or delivery path.
+
+CodeScene finding left, Low Cohesion on `sessions_and_naming.rs` (file score 6.36 to 8.81): sixteen independent behaviour tests for session identity, naming and message status share no state, the known shape of `docs/cs-false-positive-candidates.md` row 6. A module split (identity-env tests into their own file) would be a real topic split but needs a `mod` line in `main.rs` and is optional; it is not done because it would exist to clear the finding. Owner review welcome.
+
+| Where found | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| Draft review | consultant | the listed test would still be Complex Method (cc 9: every `&&` in a closure counts) | `is_idle_generic` shared predicate (architect miss) |
+| Draft review | consultant | `spawn_env_probe` has 4 callers, not 5; the confined test builds its own `Confine` request with a relative `probe.out` | confined test keeps its script, cwd and `Confine` wrapper (architect miss) |
+| Draft review | consultant | counts wrong (8 `hold_session` callers, 11 refused requests, seven checks at L27-33); split tests' dependencies unstated | corrected and spelled out per test (architect miss) |
+| Draft review | consultant | struct update cannot append to `env`; a long script literal makes rustfmt skip the expression; the two token tests share a Sonar-CPD-sized prologue | `probe.env.extend`, `const` scripts, `admin_token` (architect miss) |
+| Draft review | consultant | `hold_session` as a file-local pass-through | placed in `main.rs` beside `session`, adopted here only; others follow up |
+| Tester pass | tester | first token mutant timed out (wrong target path); a `Version` and `Attach` refusal mutant was a no-op; scratch `launch.rs` was left unrestored once | discarded and rerun, not counted |
+| Architect review | architect | tester's own full suite did not finish in 600 s | developer's full run and the pre-push gate cover it |
+
+Change tags: `common::new_session`, `hold_session`, the split tests, `is_idle_generic`, `agents`, `env_probe`, `created_id`, `probe_output`, `admin_token`: engineering (each removes text repeated 3 to 10 times or isolates one behavior). No cs-driven change.

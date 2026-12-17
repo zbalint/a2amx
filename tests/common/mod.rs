@@ -25,12 +25,8 @@ pub fn new_session_request(name: Option<&str>, argv: &[&str]) -> Request {
     new_session_request_with_remote(name, argv, None)
 }
 
-pub fn new_session_request_with_remote(
-    name: Option<&str>,
-    argv: &[&str],
-    remote: Option<RemoteMode>,
-) -> Request {
-    Request::NewSession(NewSession {
+pub fn new_session(name: Option<&str>, argv: &[&str]) -> NewSession {
+    NewSession {
         argv: argv.iter().map(|argument| (*argument).to_owned()).collect(),
         cols: 40,
         rows: 10,
@@ -46,7 +42,18 @@ pub fn new_session_request_with_remote(
         deliver: Some(Deliver::Hold),
         team: None,
         role: None,
+        remote: None,
+    }
+}
+
+pub fn new_session_request_with_remote(
+    name: Option<&str>,
+    argv: &[&str],
+    remote: Option<RemoteMode>,
+) -> Request {
+    Request::NewSession(NewSession {
         remote,
+        ..new_session(name, argv)
     })
 }
 
