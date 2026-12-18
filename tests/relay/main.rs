@@ -123,9 +123,9 @@ async fn fatal_close_ws() -> common::fake_discord::WsFake {
     .await
 }
 
-fn spawn_relay(
+fn spawn_relay_with<P: a2amx::chat::ChatProvider>(
     home: &std::path::Path,
-    discord: &FakeDiscord,
+    chat: P,
 ) -> (
     tokio::sync::oneshot::Sender<()>,
     tokio::task::JoinHandle<anyhow::Result<()>>,
@@ -134,7 +134,7 @@ fn spawn_relay(
     let loaded = relay_files::load(home).unwrap();
     let task = tokio::spawn(run(
         loaded,
-        Discord::new(discord.discord_config()),
+        chat,
         Io {
             stop: Box::pin(async move {
                 let _ = stop_rx.await;
@@ -143,6 +143,16 @@ fn spawn_relay(
         },
     ));
     (stop_tx, task)
+}
+
+fn spawn_relay(
+    home: &std::path::Path,
+    discord: &FakeDiscord,
+) -> (
+    tokio::sync::oneshot::Sender<()>,
+    tokio::task::JoinHandle<anyhow::Result<()>>,
+) {
+    spawn_relay_with(home, Discord::new(discord.discord_config()))
 }
 
 // A relay that spins (a mutant that drops the watch-error bail busy-loops on the sticky
@@ -185,8 +195,12 @@ struct LeasedAgent {
     token: String,
 }
 
-async fn start_leased_agent(team: &str, agent_name: &str) -> Option<LeasedAgent> {
-    let (home, daemon) = common::start_confined_daemon().await?;
+async fn start_leased_agent(
+    team: &str,
+    agent_name: &str,
+    limits: a2amx::messaging::Limits,
+) -> Option<LeasedAgent> {
+    let (home, daemon) = common::start_confined_daemon_with_limits(limits).await?;
     let mut admin = a2amx::client::Client::connect(home.path()).await.unwrap();
     let fixture = tempdir().unwrap();
     let (_session, token) = common::create_confined_with_token(
@@ -209,6 +223,51 @@ async fn start_leased_agent(team: &str, agent_name: &str) -> Option<LeasedAgent>
         gateway,
         token,
     })
+}
+
+async fn send_accepted(
+    client: &mut a2amx::client::Client,
+    to: &str,
+    subject: &str,
+    message: &str,
+) -> String {
+    match client
+        .request(Request::SendMessage {
+            to: to.into(),
+            subject: subject.into(),
+            message: message.into(),
+        })
+        .await
+        .unwrap()
+    {
+        Response::Accepted { id, .. } => id,
+        other => panic!("unexpected send response: {other:?}"),
+    }
+}
+
+async fn wait_for_message_state(
+    client: &mut a2amx::client::Client,
+    id: &str,
+    state: &str,
+    detail: Option<&str>,
+) {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    loop {
+        if let Response::Status { message } = client
+            .request(Request::MessageStatus { id: id.to_owned() })
+            .await
+            .unwrap()
+            && message.state == state
+            && detail.is_none_or(|text| message.detail.as_deref() == Some(text))
+        {
+            return;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "timed out waiting for message {id} to reach state {state}"
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
 }
 
 mod bot_reply;

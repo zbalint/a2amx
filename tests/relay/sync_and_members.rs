@@ -25,7 +25,8 @@ impl AgentRelay {
 }
 
 async fn start_agent_relay() -> Option<AgentRelay> {
-    let agent = start_leased_agent("q-team", "q-pause").await?;
+    let agent =
+        start_leased_agent("q-team", "q-pause", a2amx::messaging::Limits::default()).await?;
     let discord = FakeDiscord::new("123", 2).await;
     write_paired_gateway(
         agent.home.path(),
@@ -282,18 +283,13 @@ async fn member_pause_holds_a_pending_agent_message_until_resume() {
         a2amx::client::Client::connect_addr(relay.agent.daemon.addrs()[0], &relay.agent.token)
             .await
             .unwrap();
-    let q_id = match q_client
-        .request(Request::SendMessage {
-            to: "human:owner".into(),
-            subject: "Paused note".into(),
-            message: "held during pause".into(),
-        })
-        .await
-        .unwrap()
-    {
-        Response::Accepted { id, .. } => id,
-        response => panic!("unexpected human send response: {response:?}"),
-    };
+    let q_id = send_accepted(
+        &mut q_client,
+        "human:owner",
+        "Paused note",
+        "held during pause",
+    )
+    .await;
     let pump_checks = relay.discord.member_count_requests();
     wait_for_member_checks(&relay.discord, pump_checks).await;
     assert!(

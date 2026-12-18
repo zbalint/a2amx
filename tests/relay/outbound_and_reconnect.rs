@@ -20,47 +20,6 @@ async fn confined_agent(
     (fixture, session, token)
 }
 
-async fn send_to_owner(client: &mut a2amx::client::Client, subject: &str, message: &str) -> String {
-    match client
-        .request(Request::SendMessage {
-            to: "human:owner".into(),
-            subject: subject.into(),
-            message: message.into(),
-        })
-        .await
-        .unwrap()
-    {
-        Response::Accepted { id, .. } => id,
-        response => panic!("unexpected send response: {response:?}"),
-    }
-}
-
-async fn wait_for_message_state(
-    client: &mut a2amx::client::Client,
-    id: &str,
-    state: &str,
-    detail: Option<&str>,
-) {
-    tokio::time::timeout(std::time::Duration::from_secs(10), async {
-        loop {
-            if matches!(
-                client
-                    .request(Request::MessageStatus { id: id.to_owned() })
-                    .await
-                    .unwrap(),
-                Response::Status { message }
-                    if message.state == state
-                        && detail.is_none_or(|text| message.detail.as_deref() == Some(text))
-            ) {
-                break;
-            }
-            tokio::task::yield_now().await;
-        }
-    })
-    .await
-    .unwrap();
-}
-
 async fn list_messages(
     admin: &mut a2amx::client::Client,
     session: &str,
@@ -208,7 +167,13 @@ async fn failed_outbound_post_reports_undeliverable() {
     let mut agent = a2amx::client::Client::connect_addr(daemon.addrs()[0], &token)
         .await
         .unwrap();
-    let outbound_id = send_to_owner(&mut agent, "Will fail", "the gateway cannot post this").await;
+    let outbound_id = send_accepted(
+        &mut agent,
+        "human:owner",
+        "Will fail",
+        "the gateway cannot post this",
+    )
+    .await;
     wait_for_message_state(
         &mut agent,
         &outbound_id,
@@ -248,8 +213,9 @@ async fn failed_channel_creation_reports_undeliverable() {
     let mut agent = a2amx::client::Client::connect_addr(daemon.addrs()[0], &token)
         .await
         .unwrap();
-    let outbound_id = send_to_owner(
+    let outbound_id = send_accepted(
         &mut agent,
+        "human:owner",
         "Missing channel",
         "the gateway cannot create its channel",
     )
@@ -505,7 +471,7 @@ async fn long_outbound_is_split_under_the_post_limit_and_submitted() {
             .await
             .unwrap();
     let long_body = "x".repeat(4500);
-    let outbound_id = send_to_owner(&mut sender, "Long", &long_body).await;
+    let outbound_id = send_accepted(&mut sender, "human:owner", "Long", &long_body).await;
     eventually(|| async { (relay.discord.posts(&relay.send.channel).len() >= 3).then_some(()) })
         .await;
     let posts = relay.discord.posts(&relay.send.channel);

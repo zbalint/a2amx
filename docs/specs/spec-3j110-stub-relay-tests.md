@@ -61,3 +61,25 @@ The `String Heavy` / `Low Cohesion` rows elsewhere, `tests/human_inbound/bot_rep
 - `rg -n "fn wait_for_state|fn send_to_owner|fn send_long" tests/relay` shows nothing; `rg -n "fn wait_for_message_state|fn send_accepted|fn spawn_relay_with" tests/relay` shows one hit each in `main.rs`.
 - `rg -n "Response::Accepted \{ id" tests/relay` shows one hit (in `send_accepted`).
 - CodeScene staged compare against `base-3j109`: the four rows above cleared, nothing added.
+
+## Review record
+
+Models: architect Claude Sonnet 5.5 (`claude-sonnet-5-5`); consultant `claude-opus-5-5`; developer harness `agy`, Gemini 4 Hydrogen (Medium); tester harness `omp`, `openai-codex/gpt-5.6-luna`.
+
+BLOCKED/amend cycles: 0. Fix requests after the implementation: 0.
+
+Result: six test files, +233 / -395 lines. `tests/relay/main.rs` 223 to 282 (`spawn_relay_with`, `send_accepted`, `wait_for_message_state`, `start_leased_agent` takes `Limits`), `provider_seam.rs` 742 to 673, `bot_reply.rs` 319 to 215, `outbound_and_reconnect.rs` 515, `startup_failures.rs` 332, `sync_and_members.rs` 382. CodeScene 434 to 429 (staged compare against `base-3j109`): Large Method x2 on `bot_reply.rs`, Complex Method and Large Method on `provider_seam.rs`, String Heavy Function Arguments on `outbound_and_reconnect.rs`; nothing added.
+
+Time: developer about 35 min; tester about 25 min.
+
+Mutants: developer M1-M8, M5 survived. Tester M1-M8 on the candidate and the base, all isolated under `ulimit -u 306`: M1-M4 and M6-M8 killed on both; M5 (detail filter ignored) survived on both (ledger row, gap in a test helper); the `EnsureCategory` wait dropped survived (ledger row, unobservable); `send_accepted` body, `tagged_sends` reversed order killed. Architect: the paired human's unreachable post removed (`src/relay.rs:295`), killed by six tests in four files; file restored by sha256. Architect full run: rc 101 only on the two `attach_cli` attach tests (`client_file_prefix_reaches_attached_session`, `custom_prefix_and_sigwinch_resize_reach_attached_session`, the first a known flake), `cargo test --test attach_cli` alone then passed 64 of 64; every other suite passed.
+
+| Where found | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| Draft review | consultant | HIGH: `send_to_owner` and `wait_for_message_state` already existed in `outbound_and_reconnect.rs`; the draft's `send_accepted` and status poll duplicated them and claim 7 ("no existing helper") was false | helpers generalised into `main.rs`; scope widened to `outbound_and_reconnect.rs`, `startup_failures.rs`, `sync_and_members.rs` |
+| Draft review | consultant | HIGH: the draft's scope said `sync_and_members.rs` was untouched while the `start_leased_agent` change edits its caller; one acceptance grep could not pass (4 hits, not 1) | scope and counts corrected |
+| Draft review | consultant | HIGH: `spawn_stub_relay` would repeat `spawn_relay` (13 lines, Sonar duplication risk) | one generic `spawn_relay_with`; `spawn_relay` adapts it |
+| Draft review | consultant | MEDIUM: the burst test rebuilds `SeamFixture::start`; `SeamFixture` repeats `write_paired_gateway`; `send_long` would be a one-line pass-through; `tagged_sends` should replace the other filters | folded: burst on `SeamFixture`, `write_paired_gateway`, `send_long` deleted, `tagged_sends` reused |
+| Tester pass | tester | M5 survived on the candidate and the base | ledger row |
+
+Change tags: all `engineering`; each removal of a copy is what a senior would do with the second copy in sight. The architect's draft missed the existing helpers because it searched `tests/relay` for `Accepted` but not for the helper names (`fn send_`, `fn wait_for_`, `fn spawn_`); the consultant found them.

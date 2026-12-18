@@ -177,18 +177,8 @@ async fn a_failed_sync_tick_marks_relay_broken_and_reconnects() {
         create_team_agent(home.path(), &daemon, "pre-sync", "pre-sync-team").await;
     // Queue the outbound message before starting the relay so idle_tick's first t=0
     // tick is guaranteed to see and pump it rather than firing before SendMessage.
-    let outbound_id = match pre_agent
-        .request(Request::SendMessage {
-            to: "human:owner".into(),
-            subject: "Pre".into(),
-            message: "consume idle tick".into(),
-        })
-        .await
-        .unwrap()
-    {
-        Response::Accepted { id, .. } => id,
-        other => panic!("unexpected send response: {other:?}"),
-    };
+    let outbound_id =
+        send_accepted(&mut pre_agent, "human:owner", "Pre", "consume idle tick").await;
     let (stop_tx, task) = spawn_relay(home.path(), &discord);
     let control = wait_for_channel(&discord, "control").await;
     let pre_channel = wait_for_channel(&discord, "pre-sync").await;

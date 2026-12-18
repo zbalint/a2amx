@@ -73,6 +73,20 @@ impl StubProvider {
         self.calls.lock().unwrap().clone()
     }
 
+    pub(super) fn tagged_sends(&self) -> Vec<(String, Vec<String>, String)> {
+        self.calls()
+            .into_iter()
+            .filter_map(|call| match call {
+                Call::SendTagged {
+                    channel,
+                    user_ids,
+                    text,
+                } => Some((channel, user_ids, text)),
+                _ => None,
+            })
+            .collect()
+    }
+
     pub(super) fn set_member_count(&self, count: u64) {
         self.member_count.store(count, Ordering::SeqCst);
     }
@@ -215,6 +229,19 @@ fn pairing_io(
     }
 }
 
+pub(super) async fn wait_for_agent_channel(stub: &StubProvider, team: &str, agent_name: &str) {
+    eventually(|| async {
+        let calls = stub.calls();
+        (calls.contains(&Call::EnsureCategory(team.into()))
+            && calls.contains(&Call::EnsureTextChannel {
+                category: format!("cat:{team}"),
+                name: agent_name.into(),
+            }))
+        .then_some(())
+    })
+    .await;
+}
+
 struct SeamFixture {
     _home: tempfile::TempDir,
     _fixture: tempfile::TempDir,
@@ -228,56 +255,30 @@ struct SeamFixture {
 }
 
 impl SeamFixture {
-    async fn start(team: &str, agent_name: &str, fail_send_on: Option<usize>) -> Option<Self> {
+    async fn start(
+        team: &str,
+        agent_name: &str,
+        fail_send_on: Option<usize>,
+        limits: a2amx::messaging::Limits,
+    ) -> Option<Self> {
         let LeasedAgent {
             home,
             fixture,
             daemon,
             token,
             ..
-        } = start_leased_agent(team, agent_name).await?;
-        valid_gateway(home.path());
-        write_file(
-            &home.path().join("config/gateway.toml"),
-            "guild_id = \"123\"\nsync = \"10ms\"\nidle = \"10ms\"\nmember_check = \"50ms\"\nreconnect = \"50ms\"\n",
-            0o600,
-        );
-        relay_files::write_pairing(
+        } = start_leased_agent(team, agent_name, limits).await?;
+        write_paired_gateway(
             home.path(),
-            a2amx::config::Provider::Discord,
-            &relay_files::Pairing {
-                workspace_id: "123".into(),
-                user_id: "456".into(),
-            },
-        )
-        .unwrap();
-        let loaded = relay_files::load(home.path()).unwrap();
+            "guild_id = \"123\"\nsync = \"10ms\"\nidle = \"10ms\"\nmember_check = \"50ms\"\nreconnect = \"50ms\"\n",
+        );
         let (stub, tx) = StubProvider::new("Stubchat", true);
         let stub = match fail_send_on {
             Some(nth) => stub.fail_send_on(nth),
             None => stub,
         };
-        let (stop_tx, stop_rx) = oneshot::channel();
-        let task = tokio::spawn(run(
-            loaded,
-            stub.clone(),
-            Io {
-                stop: Box::pin(async move {
-                    let _ = stop_rx.await;
-                }),
-                pair: None,
-            },
-        ));
-        eventually(|| async {
-            let calls = stub.calls();
-            (calls.contains(&Call::EnsureCategory(team.into()))
-                && calls.contains(&Call::EnsureTextChannel {
-                    category: format!("cat:{team}"),
-                    name: agent_name.into(),
-                }))
-            .then_some(())
-        })
-        .await;
+        let (stop_tx, task) = spawn_relay_with(home.path(), stub.clone());
+        wait_for_agent_channel(&stub, team, agent_name).await;
         let agent = a2amx::client::Client::connect_addr(daemon.addrs()[0], &token)
             .await
             .unwrap();
@@ -292,43 +293,6 @@ impl SeamFixture {
             stop_tx,
             task,
         })
-    }
-
-    async fn send_long(&mut self, subject: &str, body_len: usize) -> String {
-        match self
-            .agent
-            .request(Request::SendMessage {
-                to: "human:owner".into(),
-                subject: subject.into(),
-                message: "a".repeat(body_len),
-            })
-            .await
-            .unwrap()
-        {
-            Response::Accepted { id, .. } => id,
-            response => panic!("unexpected send response: {response:?}"),
-        }
-    }
-
-    async fn wait_for_state(&mut self, outbound_id: &str, expected: &str) {
-        tokio::time::timeout(std::time::Duration::from_secs(10), async {
-            loop {
-                if matches!(
-                    self.agent
-                        .request(Request::MessageStatus {
-                            id: outbound_id.to_owned(),
-                        })
-                        .await
-                        .unwrap(),
-                    Response::Status { message } if message.state == expected
-                ) {
-                    break;
-                }
-                tokio::task::yield_now().await;
-            }
-        })
-        .await
-        .unwrap();
     }
 
     fn sent_to_channel(&self) -> Vec<String> {
@@ -431,17 +395,25 @@ async fn pairing_asks_the_provider_whether_the_author_is_a_user_id() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn relay_syncs_channels_and_sends_through_the_provider() {
-    let Some(mut seam) = SeamFixture::start("seam-team", "seam-agent", None).await else {
+    let Some(mut seam) = SeamFixture::start(
+        "seam-team",
+        "seam-agent",
+        None,
+        a2amx::messaging::Limits::default(),
+    )
+    .await
+    else {
         return;
     };
-    let outbound_id = seam.send_long("Seam", 2050).await;
+    let outbound_id =
+        send_accepted(&mut seam.agent, "human:owner", "Seam", &"a".repeat(2050)).await;
 
     eventually(|| async {
         let sent = seam.sent_to_channel();
         (sent.len() >= 3).then_some(sent)
     })
     .await;
-    seam.wait_for_state(&outbound_id, "submitted").await;
+    wait_for_message_state(&mut seam.agent, &outbound_id, "submitted", None).await;
 
     let sent_to_agent = seam.sent_to_channel();
     assert_eq!(
@@ -555,13 +527,25 @@ async fn pairing_reports_a_provider_watch_failure_by_name() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_failing_later_piece_marks_the_message_undeliverable_and_stops_sending() {
-    let Some(mut seam) = SeamFixture::start("seam-fail-team", "seam-fail-agent", Some(2)).await
+    let Some(mut seam) = SeamFixture::start(
+        "seam-fail-team",
+        "seam-fail-agent",
+        Some(2),
+        a2amx::messaging::Limits::default(),
+    )
+    .await
     else {
         return;
     };
-    let outbound_id = seam.send_long("Seam fail", 2050).await;
+    let outbound_id = send_accepted(
+        &mut seam.agent,
+        "human:owner",
+        "Seam fail",
+        &"a".repeat(2050),
+    )
+    .await;
 
-    seam.wait_for_state(&outbound_id, "undeliverable").await;
+    wait_for_message_state(&mut seam.agent, &outbound_id, "undeliverable", None).await;
     assert_eq!(seam.sent_to_channel().len(), 1);
     seam.finish().await;
 }
@@ -569,7 +553,14 @@ async fn a_failing_later_piece_marks_the_message_undeliverable_and_stops_sending
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn bot_event_while_daemon_broken_posts_one_tagged_unreachable_line_and_human_stays_untagged()
 {
-    let Some(seam) = SeamFixture::start("seam-broken-team", "seam-broken-agent", None).await else {
+    let Some(seam) = SeamFixture::start(
+        "seam-broken-team",
+        "seam-broken-agent",
+        None,
+        a2amx::messaging::Limits::default(),
+    )
+    .await
+    else {
         return;
     };
     let channel = "chan:cat:seam-broken-team:seam-broken-agent".to_owned();
@@ -600,33 +591,20 @@ async fn bot_event_while_daemon_broken_posts_one_tagged_unreachable_line_and_hum
 
     eventually(|| async {
         let calls = stub.calls();
-        let has_tagged = calls.iter().any(|call| {
-            matches!(
-                call,
-                Call::SendTagged {
-                    channel: c,
-                    user_ids,
-                    text,
-                } if c == &channel && *user_ids == ["UASSIST99"] && text == a2amx::gateway::UNREACHABLE_LINE
-            )
+        let has_tagged = calls.contains(&Call::SendTagged {
+            channel: channel.clone(),
+            user_ids: vec!["UASSIST99".into()],
+            text: a2amx::gateway::UNREACHABLE_LINE.into(),
         });
-        let has_human = calls.iter().any(|call| {
-            matches!(
-                call,
-                Call::Send { channel: c, text }
-                    if c == &channel && text == a2amx::gateway::UNREACHABLE_LINE
-            )
+        let has_human = calls.contains(&Call::Send {
+            channel: channel.clone(),
+            text: a2amx::gateway::UNREACHABLE_LINE.into(),
         });
         (has_tagged && has_human).then_some(())
     })
     .await;
 
-    let tagged_count = stub
-        .calls()
-        .iter()
-        .filter(|call| matches!(call, Call::SendTagged { .. }))
-        .count();
-    assert_eq!(tagged_count, 1);
+    assert_eq!(stub.tagged_sends().len(), 1);
 
     let _ = seam.stop_tx.send(());
     let _ = settled(seam.task).await;
@@ -634,109 +612,62 @@ async fn bot_event_while_daemon_broken_posts_one_tagged_unreachable_line_and_hum
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn over_limit_bot_burst_posts_one_tagged_refusal_line() {
-    let limits = a2amx::messaging::Limits {
-        bot_inbound_per_minute: 1,
-        ..Default::default()
-    };
-    let Some((home, daemon)) = common::start_confined_daemon_with_limits(limits).await else {
+    let Some(seam) = SeamFixture::start(
+        "burst-team",
+        "burst-agent",
+        None,
+        a2amx::messaging::Limits {
+            bot_inbound_per_minute: 1,
+            ..Default::default()
+        },
+    )
+    .await
+    else {
         return;
     };
-    let mut admin = a2amx::client::Client::connect(home.path()).await.unwrap();
-    let fixture = tempdir().unwrap();
-    common::create_confined_with_team(
-        &mut admin,
-        fixture.path(),
-        "burst-agent",
-        Some(RemoteMode::Both),
-        Some(common::team_scope("burst-team")),
-    )
-    .await;
-    let mut gw = common::gateway(home.path(), daemon.addrs()[0]).await;
-    common::issue_and_redeem(&mut admin, &mut gw, "burst-team").await;
-    valid_gateway(home.path());
-    write_file(
-        &home.path().join("config/gateway.toml"),
-        "guild_id = \"123\"\nsync = \"10ms\"\nidle = \"10ms\"\nmember_check = \"50ms\"\nreconnect = \"50ms\"\n",
-        0o600,
-    );
-    relay_files::write_pairing(
-        home.path(),
-        a2amx::config::Provider::Discord,
-        &relay_files::Pairing {
-            workspace_id: "123".into(),
-            user_id: "456".into(),
-        },
-    )
-    .unwrap();
-    let loaded = relay_files::load(home.path()).unwrap();
-    let (stub, tx) = StubProvider::new("Stubchat", true);
-    let (stop_tx, stop_rx) = oneshot::channel();
-    let task = tokio::spawn(run(
-        loaded,
-        stub.clone(),
-        Io {
-            stop: Box::pin(async move {
-                let _ = stop_rx.await;
-            }),
-            pair: None,
-        },
-    ));
-    let channel = "chan:cat:burst-team:burst-agent".to_owned();
-    eventually(|| async {
-        stub.calls()
-            .contains(&Call::EnsureTextChannel {
-                category: "cat:burst-team".into(),
-                name: "burst-agent".into(),
-            })
-            .then_some(())
-    })
-    .await;
+    let channel = seam.channel.clone();
 
     for message_id in 1..=4 {
-        tx.send(Ok(Event {
-            channel: channel.clone(),
-            message_id,
-            author: "UASSIST99".into(),
-            text: format!("burst {message_id}"),
-            bot: Some("assistant".into()),
+        seam._tx
+            .send(Ok(Event {
+                channel: channel.clone(),
+                message_id,
+                author: "UASSIST99".into(),
+                text: format!("burst {message_id}"),
+                bot: Some("assistant".into()),
+            }))
+            .await
+            .unwrap();
+    }
+    // Sentinel human event on an unbound channel ensures all 4 bot events were processed.
+    seam._tx
+        .send(Ok(Event {
+            channel: "chan:cat:burst-team:unbound".into(),
+            message_id: 99,
+            author: "456".into(),
+            text: "sentinel".into(),
+            bot: None,
         }))
         .await
         .unwrap();
-    }
-    // Sentinel human event on an unbound channel ensures all 4 bot events were processed.
-    tx.send(Ok(Event {
-        channel: "chan:cat:burst-team:unbound".into(),
-        message_id: 99,
-        author: "456".into(),
-        text: "sentinel".into(),
-        bot: None,
-    }))
-    .await
-    .unwrap();
 
     eventually(|| async {
-        stub.calls()
+        seam.stub
+            .calls()
             .iter()
             .any(|call| matches!(call, Call::Send { channel, .. } if channel == "chan:cat:burst-team:unbound"))
             .then_some(())
     })
     .await;
 
-    let tagged: Vec<_> = stub
-        .calls()
-        .into_iter()
-        .filter(|call| matches!(call, Call::SendTagged { .. }))
-        .collect();
     assert_eq!(
-        tagged,
-        vec![Call::SendTagged {
+        seam.stub.tagged_sends(),
+        vec![(
             channel,
-            user_ids: vec!["UASSIST99".into()],
-            text: "not delivered: bot message limit reached, wait before sending more".into(),
-        }]
+            vec!["UASSIST99".into()],
+            "not delivered: bot message limit reached, wait before sending more".into(),
+        )]
     );
 
-    let _ = stop_tx.send(());
-    let _ = settled(task).await;
-    daemon.shutdown().await.unwrap();
+    seam.finish().await;
 }
