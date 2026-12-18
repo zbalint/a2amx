@@ -59,3 +59,29 @@ The other two tests of the file, `main.rs`, any other attach_model file, renamin
 ## 7. Order of side effects
 
 Test-only. No filesystem, process or network effect.
+
+## Review record
+
+Models: architect Claude Sonnet 5.5 (`claude-sonnet-5-5`); consultant `claude-opus-5-5`; developer harness `agy`, Gemini 4 Hydrogen (Medium); tester harness `omp`, `openai-codex/gpt-5.6-luna` (its advisor identity is not exposed by the harness).
+
+BLOCKED/amend cycles: 0. Fix requests after the implementation: 0.
+
+Result: `tests/attach_model/viewer_mode.rs` 131 to 123 lines, 3 tests became 5, one file-local helper `viewer_decorations()`. CodeScene 449 to 448: the Large Method of the file cleared, nothing added (no Code Duplication row on the idle/active pair, which the draft had warned about); `cs check` on the file scores 10.00.
+
+Time: developer about 25 min (full `cargo test --no-fail-fast`, 2228 passed); tester about 20 min.
+
+Mutants: developer 2 (M1, M3, killed). Tester 9 (M1 to M7 plus two of its own that shorten the marker and overlay rows), all killed on the candidate and on the base, no lost pin, no survivor. Architect 1: the expiry flag set in `idle_expired` removed (`src/viewer.rs:47`), killed by `a_focus_report_does_not_restart_the_idle_clock` and two tests in `input.rs`; file restored by sha256. The `offset == 0` half of the guard at `src/attach/model.rs:195`, which the spec named as not pinned by this file, is pinned by `input::a_focus_report_or_a_later_segment_does_not_reset_the_viewer_idle_timer` (probed by the architect's mutant above; the tester did not probe it).
+
+Architect full run: rc 0, 75 suites.
+
+| Where found | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| Draft review (self) | architect | the first draft claimed four offset-0 steps were `assert_step`-shaped and wrote a "CORRECTION" paragraph; the `read` at offset 0 consumes 1 of 12 bytes and the idle/active steps pass `t0 + 900 ms` | section 1 and 2 rewritten before the consultant review |
+| Draft review | consultant | MEDIUM: line anchors off by 2-3 lines (L6-L54, L56-L71, L73-L81) | corrected |
+| Draft review | consultant | MEDIUM: M6 described backwards and anchored on the wrong lines (`viewer.rs:46`, `>=` to `>` fires one boundary late) | restated |
+| Draft review | consultant | MEDIUM: M5 claimed the idle test also kills it; only the first test does (the idle tick draws the marker only) | corrected |
+| Draft review | consultant | MEDIUM: the CodeScene prediction ignored a possible Code Duplication row on the idle/active pair | disposition rule stated; the row did not appear |
+| Draft review | consultant | LOW: the one-model rationale ("state carries") was weaker than stated; M7 edit site; base list method | reworded |
+| Architect review | architect | the spec claimed the `offset == 0` guard half is unpinned; `input.rs` pins it | recorded above |
+
+Change tags: the split by model and `viewer_decorations()` are `engineering` (one rule per test, a named expected value used three times). No cs-driven change.

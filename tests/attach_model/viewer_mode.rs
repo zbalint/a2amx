@@ -1,31 +1,24 @@
 use super::*;
 
+fn viewer_decorations() -> Vec<Intent> {
+    vec![
+        Intent::Output(viewer::marker(80, 24)),
+        Intent::Output(viewer::overlay(80, 22, 0, 0x02)),
+    ]
+}
+
 #[test]
-fn viewer_blocks_batches_and_ignores_focus_report_for_idle_clock() {
+fn viewer_blocks_input_batches_and_ignores_a_focus_report() {
     let t0 = Instant::now();
     let mut model = test_model(false, 0, true, None, t0);
-    let expected_marker = viewer::marker(80, 24);
-    let expected_overlay = viewer::overlay(80, 22, 0, 0x02);
-    assert_eq!(
-        model.step(b"a", 0, t0),
-        Step {
-            consumed: 1,
-            intents: vec![
-                Intent::Output(expected_marker.clone()),
-                Intent::Output(expected_overlay.clone()),
-            ],
-        }
-    );
+    assert_step(&mut model, b"a", viewer_decorations(), t0);
 
     let read = b"a\x1b[<0;10;5Mb";
     assert_eq!(
         model.step(read, 0, t0),
         Step {
             consumed: 1,
-            intents: vec![
-                Intent::Output(expected_marker.clone()),
-                Intent::Output(expected_overlay.clone()),
-            ],
+            intents: viewer_decorations(),
         }
     );
     assert_eq!(
@@ -39,20 +32,15 @@ fn viewer_blocks_batches_and_ignores_focus_report_for_idle_clock() {
         model.step(read, 11, t0),
         Step {
             consumed: 1,
-            intents: vec![
-                Intent::Output(expected_marker.clone()),
-                Intent::Output(expected_overlay),
-            ],
+            intents: viewer_decorations(),
         }
     );
-    assert_eq!(
-        model.step(b"\x1b[I", 0, t0),
-        Step {
-            consumed: 3,
-            intents: vec![],
-        }
-    );
+    assert_step(&mut model, b"\x1b[I", vec![], t0);
+}
 
+#[test]
+fn a_focus_report_does_not_restart_the_idle_clock() {
+    let t0 = Instant::now();
     let mut idle_model = test_model(false, 0, false, Some(Duration::from_secs(1)), t0);
     assert_eq!(
         idle_model.step(b"\x1b[I", 0, t0 + Duration::from_millis(900)),
@@ -66,10 +54,14 @@ fn viewer_blocks_batches_and_ignores_focus_report_for_idle_clock() {
         vec![
             Intent::SetViewer { viewer: true },
             Intent::Output(render_status(&StatusBar::new("s1", None, 0x02), 80, 24)),
-            Intent::Output(expected_marker),
+            Intent::Output(viewer::marker(80, 24)),
         ]
     );
+}
 
+#[test]
+fn input_restarts_the_idle_clock() {
+    let t0 = Instant::now();
     let mut active_model = test_model(false, 0, false, Some(Duration::from_secs(1)), t0);
     assert_eq!(
         active_model.step(b"a", 0, t0 + Duration::from_millis(900)),
