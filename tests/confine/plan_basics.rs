@@ -1,5 +1,22 @@
 use super::*;
 
+fn plan_ok(fixture: &Fixture, request: ConfineRequest, what: &str) -> confine::Plan {
+    confine::plan(&request, Harness::Generic, &fixture.cwd, &fixture.host()).expect(what)
+}
+
+fn assert_one_unresolved(plan: &confine::Plan, option: &str, path: &Path, reason: &str) {
+    assert_eq!(plan.unresolved.len(), 1);
+    assert_eq!(plan.unresolved[0].option, option);
+    assert_eq!(plan.unresolved[0].path, path);
+    assert_eq!(plan.unresolved[0].reason, reason);
+}
+
+fn plan_error(fixture: &Fixture, request: ConfineRequest, what: &str) -> anyhow::Error {
+    confine::plan(&request, Harness::Generic, &fixture.cwd, &fixture.host())
+        .err()
+        .expect(what)
+}
+
 #[test]
 fn plan_skips_missing_and_unhides_existing_home_secrets_read_only() {
     let fixture = Fixture::new();
@@ -22,8 +39,7 @@ fn plan_skips_missing_and_unhides_existing_home_secrets_read_only() {
         ),
         ..ConfineRequest::default()
     };
-    let plan =
-        confine::plan(&request, Harness::Generic, &fixture.cwd, &fixture.host()).expect("plan");
+    let plan = plan_ok(&fixture, request, "plan");
 
     assert!(plan.writable.iter().any(|path| path == &fixture.cwd));
     assert!(
@@ -93,10 +109,11 @@ fn plan_refuses_relative_operator_entries() {
         ),
     ];
     for (option, request) in cases {
-        let error = match confine::plan(&request, Harness::Generic, &fixture.cwd, &fixture.host()) {
-            Ok(_) => panic!("{option} relative entry must be rejected"),
-            Err(error) => error,
-        };
+        let error = plan_error(
+            &fixture,
+            request,
+            &format!("{option} relative entry must be rejected"),
+        );
         assert!(
             error
                 .to_string()
@@ -104,6 +121,23 @@ fn plan_refuses_relative_operator_entries() {
             "{option}: {error:#}"
         );
     }
+
+    let request = ConfineRequest {
+        team_file: Some("relative/team.toml".into()),
+        ..ConfineRequest::default()
+    };
+    let error = plan_error(&fixture, request, "relative team file must be rejected");
+    assert!(
+        error
+            .to_string()
+            .contains("\"relative/team.toml\" must be an absolute path or start with ~/"),
+        "{error:#}"
+    );
+}
+
+#[test]
+fn plan_refuses_environment_and_other_user_write_entries() {
+    let fixture = Fixture::new();
     for (entry, expected) in [
         (
             "$HOME/x",
@@ -114,59 +148,39 @@ fn plan_refuses_relative_operator_entries() {
             "write entry \"~bob/x\": only ~ and ~/... are understood, not another user's home",
         ),
     ] {
-        let error = match confine::plan(
-            &ConfineRequest {
+        let error = plan_error(
+            &fixture,
+            ConfineRequest {
                 write: vec![entry.into()],
                 ..ConfineRequest::default()
             },
-            Harness::Generic,
-            &fixture.cwd,
-            &fixture.host(),
-        ) {
-            Ok(_) => panic!("wire syntax entry {entry:?} must be rejected"),
-            Err(error) => error,
-        };
+            &format!("wire syntax entry {entry:?} must be rejected"),
+        );
         assert_eq!(error.to_string(), expected);
     }
-
-    let request = ConfineRequest {
-        team_file: Some("relative/team.toml".into()),
-        ..ConfineRequest::default()
-    };
-    let error = match confine::plan(&request, Harness::Generic, &fixture.cwd, &fixture.host()) {
-        Ok(_) => panic!("relative team file must be rejected"),
-        Err(error) => error,
-    };
-    assert!(
-        error
-            .to_string()
-            .contains("\"relative/team.toml\" must be an absolute path or start with ~/"),
-        "{error:#}"
-    );
 }
 
 #[test]
-fn plan_reports_unresolved_operator_paths() {
+fn plan_reports_a_missing_operator_write_as_unresolved() {
+    let fixture = Fixture::new();
+    let missing = fixture.cwd.join("missing-write");
+    let plan = plan_ok(
+        &fixture,
+        ConfineRequest {
+            write: vec![missing.to_string_lossy().into_owned()],
+            ..ConfineRequest::default()
+        },
+        "missing operator write plan",
+    );
+    assert_one_unresolved(&plan, "write", &missing, "not found");
+}
+
+#[test]
+fn plan_reports_a_permission_denied_operator_hide_as_unresolved() {
     if rustix::process::geteuid().is_root() {
         return;
     }
     let fixture = Fixture::new();
-    let missing = fixture.cwd.join("missing-write");
-    let plan = confine::plan(
-        &ConfineRequest {
-            write: vec![missing.to_string_lossy().into_owned()],
-            ..ConfineRequest::default()
-        },
-        Harness::Generic,
-        &fixture.cwd,
-        &fixture.host(),
-    )
-    .expect("missing operator write plan");
-    assert_eq!(plan.unresolved.len(), 1);
-    assert_eq!(plan.unresolved[0].option, "write");
-    assert_eq!(plan.unresolved[0].path, missing);
-    assert_eq!(plan.unresolved[0].reason, "not found");
-
     let denied_dir = fixture._root.path().join("denied");
     std::fs::create_dir(&denied_dir).expect("denied directory");
     let mut permissions = std::fs::metadata(&denied_dir)
@@ -190,33 +204,30 @@ fn plan_reports_unresolved_operator_paths() {
     permissions.set_mode(0o755);
     std::fs::set_permissions(&denied_dir, permissions).expect("restore directory");
     let plan = plan.expect("permission-denied operator hide plan");
-    assert_eq!(plan.unresolved.len(), 1);
-    assert_eq!(plan.unresolved[0].option, "hide");
-    assert_eq!(plan.unresolved[0].path, denied);
-    assert_eq!(plan.unresolved[0].reason, "permission denied");
+    assert_one_unresolved(&plan, "hide", &denied, "permission denied");
+}
 
-    let plan = confine::plan(
-        &ConfineRequest::default(),
-        Harness::Generic,
-        &fixture.cwd,
-        &fixture.host(),
-    )
-    .expect("default hide plan");
+#[test]
+fn plan_leaves_defaults_and_a_missing_team_file_out_of_unresolved() {
+    let fixture = Fixture::new();
+    let plan = plan_ok(&fixture, ConfineRequest::default(), "default hide plan");
     assert!(plan.unresolved.is_empty());
 
     let missing_team = fixture.cwd.join("missing-team.toml");
-    let plan = confine::plan(
-        &ConfineRequest {
+    let plan = plan_ok(
+        &fixture,
+        ConfineRequest {
             team_file: Some(missing_team.to_string_lossy().into_owned()),
             ..ConfineRequest::default()
         },
-        Harness::Generic,
-        &fixture.cwd,
-        &fixture.host(),
-    )
-    .expect("missing team file plan");
+        "missing team file plan",
+    );
     assert!(plan.unresolved.is_empty());
+}
 
+#[test]
+fn plan_refuses_a_missing_cwd_without_an_unresolved_note() {
+    let fixture = Fixture::new();
     let missing_cwd = fixture.cwd.join("missing-cwd");
     let error = match confine::plan(
         &ConfineRequest::default(),
@@ -282,23 +293,15 @@ fn check_entry_syntax_accepts_and_rejects() {
 #[test]
 fn run_dbus_default_hide_is_not_skipped_when_missing() {
     let fixture = Fixture::new();
-    let defaults = confine::plan(
-        &ConfineRequest::default(),
-        Harness::Generic,
-        &fixture.cwd,
-        &fixture.host(),
-    )
-    .expect("default hide plan");
-    let no_defaults = confine::plan(
-        &ConfineRequest {
+    let defaults = plan_ok(&fixture, ConfineRequest::default(), "default hide plan");
+    let no_defaults = plan_ok(
+        &fixture,
+        ConfineRequest {
             no_default_hides: true,
             ..ConfineRequest::default()
         },
-        Harness::Generic,
-        &fixture.cwd,
-        &fixture.host(),
-    )
-    .expect("no-default-hide plan");
+        "no-default-hide plan",
+    );
     let dbus = Path::new("/run/dbus");
     if dbus.exists() {
         let dbus = std::fs::canonicalize(dbus).expect("dbus canonical");
@@ -316,16 +319,14 @@ fn run_dbus_default_hide_is_not_skipped_when_missing() {
 #[test]
 fn skipped_paths_are_sorted() {
     let fixture = Fixture::new();
-    let plan = confine::plan(
-        &ConfineRequest {
+    let plan = plan_ok(
+        &fixture,
+        ConfineRequest {
             hide: vec!["/nonexistent-3az-zz".into(), "/nonexistent-3az-aa".into()],
             ..ConfineRequest::default()
         },
-        Harness::Generic,
-        &fixture.cwd,
-        &fixture.host(),
-    )
-    .expect("sorted skipped-path plan");
+        "sorted skipped-path plan",
+    );
     let skipped = plan.skipped_paths();
     let zz = skipped
         .iter()

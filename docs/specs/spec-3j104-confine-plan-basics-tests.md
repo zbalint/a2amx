@@ -49,3 +49,27 @@ Test count: 7 attributes become 11 (5 unchanged, one split into two, one into fo
 | `pub fn plan(request: &ConfineRequest, harness: Harness, cwd: &Path, host: &Host) -> Result<Plan>` | `src/confine/builder.rs` L52 | read |
 | `Fixture { _root, home, state, runtime, cwd, empty }`, `host()`; `mod plan_basics;` | `tests/confine/main.rs` L25-66, L231 | read |
 | 7 `plan_basics` entries listed today | `cargo test --test confine -- --list` | probed |
+
+## Review record
+
+Models: architect Claude Sonnet 5.5 (`claude-sonnet-5-5`); consultant `claude-opus-5-5`; developer harness `agy`, Gemini 4 Hydrogen (Medium); tester harness `omp`, `openai-codex/gpt-5.6-luna`.
+
+BLOCKED/amend cycles: 0. Fix requests after the implementation: 0.
+
+Result: `tests/confine/plan_basics.rs` 339 to 340 lines (three helpers added, the two long tests split), 7 tests became 11. CodeScene 460 to 457: both Large Methods and the Bumpy Road cleared, nothing new. Large Assertion Blocks stays at 4 rows (L7, L21, L244, L294; advisory file score 9.38): the two identical four-assert blocks of the old unresolved test became the one block in `assert_one_unresolved` (L21), and L7, L244, L294 are exact-contract blocks. Disposition on merit: kept; the block is the contract (one assertion per field of an unresolved entry). The `compare` "added" list shows the four rows at their new line numbers; the row count is unchanged.
+
+Time: developer about 20 min (including a full `cargo test --no-fail-fast`, 2223 passed); tester about 25 min.
+
+Mutants: developer 1 (`"not found"` reason, killed by two tests). Tester 10, all isolated and all killed on the candidate and the base with no lost pin: M1 `"not found"` reason, M2 `"permission denied"` mapping, M3 unresolved option name, M4 absolute-path check removed, M5 `$HOME` message text, M6 `skipped_paths` sort removed, M7 `/run/dbus` default hide removed (the host has `/run/dbus`: the existing-source branch ran), M8 missing team file recorded as unresolved, M9 `no_default_hides` return removed, M10 missing-cwd context label. Architect 1: `add_unique(&mut self.skipped, ..)` removed from the unresolved branch of `src/confine/builder.rs`, killed by `plan_skips_missing_and_unhides_existing_home_secrets_read_only`, `skipped_paths_are_sorted` and `limits_and_hides::a_list_of_exactly_64_entries_is_accepted`; file restored by sha256.
+
+Architect full run: rc 0, 75 suites.
+
+| Where found | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| Draft review | consultant | HIGH: the test count was wrong (7 - 2 + 2 + 4 is 11, the draft said 10), so a correct implementation would fail its own acceptance | corrected to 11 in section 2 and acceptance (architect arithmetic miss) |
+| Draft review | consultant | HIGH: splitting L149's two assertion blocks into two tests would raise the Large Assertion Blocks row count and list every row as added | `assert_one_unresolved` replaces the two identical blocks; acceptance states the expected rows |
+| Draft review | consultant | MEDIUM: "tests 1, 7 and 8" cannot be mapped (there is no test 8); the Claude-harness test keeps its raw call | tests named, the exception stated |
+| Draft review | consultant | LOW: `.err().expect(what)` matches `plan_ok`; the messages stay format strings | folded in |
+| Tester pass | tester | the first M3 (a compile-only edit) and the first M7 (non-discriminating) were invalid | discarded and rerun |
+
+Change tags: `plan_ok`, `plan_error`, `assert_one_unresolved` and the splits are `engineering` (one rule per test, the repeated plan call and the repeated four-assert block named once). No cs-driven change.
