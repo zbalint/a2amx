@@ -273,6 +273,89 @@ async fn prepare_real_gateway(home: &Path, discord: &common::fake_discord::FakeD
     .unwrap();
 }
 
+const DEAD_ENDPOINT_CONFIG: &str =
+    "guild_id = \"123\"\napi_base = \"http://127.0.0.1:1\"\ngateway_url = \"ws://127.0.0.1:1\"\n";
+
+async fn rig() -> Option<(
+    tempfile::TempDir,
+    a2amx::daemon::Daemon,
+    common::fake_discord::FakeDiscord,
+)> {
+    let _bwrap = bwrap_for_test()?;
+    let (home, daemon) = common::start_daemon().await;
+    let discord = common::fake_discord::FakeDiscord::new("123", 2).await;
+    prepare_real_gateway(home.path(), &discord).await;
+    Some((home, daemon, discord))
+}
+
+fn unpair(home: &Path) {
+    fs::remove_file(home.join("state/gateway/pairing.json")).unwrap();
+}
+
+fn gateway_pid(home: &Path) -> Option<u32> {
+    fs::read_to_string(home.join("run/gateway.pid"))
+        .ok()
+        .and_then(|text| text.trim().parse().ok())
+}
+
+async fn finish(child: tokio::process::Child, what: &str) -> std::process::Output {
+    tokio::time::timeout(std::time::Duration::from_secs(20), child.wait_with_output())
+        .await
+        .expect(what)
+        .unwrap()
+}
+
+async fn stderr_to_end(
+    lines: &mut tokio::io::Lines<tokio::io::BufReader<tokio::process::ChildStderr>>,
+) -> String {
+    let mut text = String::new();
+    while let Some(line) = lines.next_line().await.unwrap() {
+        text.push_str(&line);
+        text.push('\n');
+    }
+    text
+}
+
+async fn up_background(home: &Path, rust_log: Option<&str>) -> u32 {
+    let home_path = home.to_owned();
+    let rust_log = rust_log.map(str::to_owned);
+    let output = tokio::time::timeout(
+        std::time::Duration::from_secs(20),
+        tokio::task::spawn_blocking(move || {
+            let mut command = Command::new(env!("CARGO_BIN_EXE_a2amx"));
+            command
+                .args(["--home"])
+                .arg(home_path)
+                .args(["gateway", "up"]);
+            match rust_log {
+                Some(value) => command.env("RUST_LOG", value),
+                None => command.env_remove("RUST_LOG"),
+            };
+            command.output().unwrap()
+        }),
+    )
+    .await
+    .expect("gateway up timeout")
+    .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    gateway_pid(home).unwrap()
+}
+
+fn spawn_foreground(home: &Path) -> std::process::Child {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_a2amx"));
+    command
+        .args(["--home"])
+        .arg(home)
+        .args(["gateway", "up", "--foreground"])
+        .env_remove("RUST_LOG")
+        .process_group(0);
+    command.spawn().unwrap()
+}
+
 struct PairHandover {
     child: tokio::process::Child,
     stdin: tokio::process::ChildStdin,
@@ -341,12 +424,7 @@ async fn start_pair_handover(
     })
     .await;
     discord.push_message(&control, "789", &code).await.unwrap();
-    let pid: u32 = common::eventually(|| async {
-        fs::read_to_string(home.join("run/gateway.pid"))
-            .ok()
-            .and_then(|text| text.trim().parse().ok())
-    })
-    .await;
+    let pid: u32 = common::eventually(|| async { gateway_pid(home) }).await;
     PairHandover {
         child,
         stdin,
@@ -373,13 +451,10 @@ fn rust_log_arg(args: &[String]) -> Option<&str> {
 
 #[tokio::test]
 async fn pair_handover_runs_background_gateway_after_confirmation() {
-    let Some(_bwrap) = bwrap_for_test() else {
+    let Some((home, daemon, discord)) = rig().await else {
         return;
     };
-    let (home, daemon) = common::start_daemon().await;
-    let discord = common::fake_discord::FakeDiscord::new("123", 2).await;
-    prepare_real_gateway(home.path(), &discord).await;
-    fs::remove_file(home.path().join("state/gateway/pairing.json")).unwrap();
+    unpair(home.path());
 
     let mut handover = start_pair_handover(home.path(), &discord, &[], None).await;
     let waiting_status = gateway_command(home.path(), &["gateway", "status"]).await;
@@ -389,21 +464,11 @@ async fn pair_handover_runs_background_gateway_after_confirmation() {
             .contains(&format!("running (pid {})", handover.pid))
     );
     handover.stdin.write_all(b"y\n").await.unwrap();
-    let output = tokio::time::timeout(
+    let output = finish(handover.child, "gateway up timeout").await;
+    let foreground_stderr = tokio::time::timeout(
         std::time::Duration::from_secs(20),
-        handover.child.wait_with_output(),
+        stderr_to_end(&mut handover.stderr),
     )
-    .await
-    .expect("gateway up timeout")
-    .unwrap();
-    let foreground_stderr = tokio::time::timeout(std::time::Duration::from_secs(20), async {
-        let mut text = String::new();
-        while let Some(line) = handover.stderr.next_line().await.unwrap() {
-            text.push_str(&line);
-            text.push('\n');
-        }
-        text
-    })
     .await
     .expect("pairing stderr drain timeout");
     assert!(
@@ -414,12 +479,7 @@ async fn pair_handover_runs_background_gateway_after_confirmation() {
     );
     assert!(String::from_utf8_lossy(&output.stdout).contains("gateway running in the background"));
     assert!(!foreground_stderr.contains("gateway ready"));
-    let background_pid: u32 = common::eventually(|| async {
-        fs::read_to_string(home.path().join("run/gateway.pid"))
-            .ok()
-            .and_then(|text| text.trim().parse().ok())
-    })
-    .await;
+    let background_pid: u32 = common::eventually(|| async { gateway_pid(home.path()) }).await;
     assert_eq!(session_id(background_pid), background_pid as i32);
     assert_ne!(session_id(background_pid), std::process::id() as i32);
     discord
@@ -446,28 +506,15 @@ async fn pair_handover_runs_background_gateway_after_confirmation() {
 
 #[tokio::test]
 async fn pair_handover_decline_releases_lock_without_starting_gateway() {
-    let Some(_bwrap) = bwrap_for_test() else {
+    let Some((home, daemon, discord)) = rig().await else {
         return;
     };
-    let (home, daemon) = common::start_daemon().await;
-    let discord = common::fake_discord::FakeDiscord::new("123", 2).await;
-    prepare_real_gateway(home.path(), &discord).await;
-    fs::remove_file(home.path().join("state/gateway/pairing.json")).unwrap();
+    unpair(home.path());
 
     let mut handover = start_pair_handover(home.path(), &discord, &[], None).await;
     handover.stdin.write_all(b"n\n").await.unwrap();
-    let mut stderr_text = String::new();
-    while let Some(line) = handover.stderr.next_line().await.unwrap() {
-        stderr_text.push_str(&line);
-        stderr_text.push('\n');
-    }
-    let output = tokio::time::timeout(
-        std::time::Duration::from_secs(20),
-        handover.child.wait_with_output(),
-    )
-    .await
-    .expect("gateway up timeout")
-    .unwrap();
+    let stderr_text = stderr_to_end(&mut handover.stderr).await;
+    let output = finish(handover.child, "gateway up timeout").await;
     assert!(!output.status.success());
     assert!(stderr_text.contains("pairing did not complete"));
     assert!(!stderr_text.contains("the pairing is saved"));
@@ -508,21 +555,13 @@ async fn pair_handover_decline_releases_lock_without_starting_gateway() {
 
 #[tokio::test]
 async fn pair_step_can_be_stopped_and_refuses_second_pair_launch() {
-    let Some(_bwrap) = bwrap_for_test() else {
+    let Some((home, daemon, _discord)) = rig().await else {
         return;
     };
-    let (home, daemon) = common::start_daemon().await;
-    let discord = common::fake_discord::FakeDiscord::new("123", 2).await;
-    prepare_real_gateway(home.path(), &discord).await;
-    fs::remove_file(home.path().join("state/gateway/pairing.json")).unwrap();
+    unpair(home.path());
 
     let (child, _stdin, _stderr, _code) = spawn_pair_waiting(home.path(), &[], None).await;
-    let pid: u32 = common::eventually(|| async {
-        fs::read_to_string(home.path().join("run/gateway.pid"))
-            .ok()
-            .and_then(|text| text.trim().parse().ok())
-    })
-    .await;
+    let pid: u32 = common::eventually(|| async { gateway_pid(home.path()) }).await;
     let status = gateway_command(home.path(), &["gateway", "status"]).await;
     assert!(status.status.success());
     assert!(String::from_utf8_lossy(&status.stdout).contains(&format!("running (pid {pid})")));
@@ -531,10 +570,7 @@ async fn pair_step_can_be_stopped_and_refuses_second_pair_launch() {
     assert!(String::from_utf8_lossy(&duplicate.stderr).contains("already running"));
     let stop = gateway_command(home.path(), &["gateway", "stop"]).await;
     assert!(stop.status.success());
-    let output = tokio::time::timeout(std::time::Duration::from_secs(20), child.wait_with_output())
-        .await
-        .expect("stopped pair launcher timeout")
-        .unwrap();
+    let output = finish(child, "stopped pair launcher timeout").await;
     assert!(!output.status.success());
     assert!(!home.path().join("state/gateway/pairing.json").exists());
     daemon.shutdown().await.unwrap();
@@ -542,28 +578,23 @@ async fn pair_step_can_be_stopped_and_refuses_second_pair_launch() {
 
 #[tokio::test]
 async fn pair_foreground_stays_running_until_stopped() {
-    let Some(_bwrap) = bwrap_for_test() else {
+    let Some((home, daemon, discord)) = rig().await else {
         return;
     };
-    let (home, daemon) = common::start_daemon().await;
-    let discord = common::fake_discord::FakeDiscord::new("123", 2).await;
-    prepare_real_gateway(home.path(), &discord).await;
-    fs::remove_file(home.path().join("state/gateway/pairing.json")).unwrap();
+    unpair(home.path());
 
     let mut handover = start_pair_handover(home.path(), &discord, &["--foreground"], None).await;
+    let pair_fg_args = cmdline(handover.pid);
+    assert_bwrap_flags(&pair_fg_args, None, true);
+    assert!(pair_fg_args.iter().any(|arg| arg == "--pair"));
+    assert!(!pair_fg_args.iter().any(|arg| arg == "--pair-only"));
     handover.stdin.write_all(b"y\n").await.unwrap();
     tokio::time::sleep(std::time::Duration::from_millis(200)).await;
     let status = gateway_command(home.path(), &["gateway", "status"]).await;
     assert!(status.status.success());
     let stop = gateway_command(home.path(), &["gateway", "stop"]).await;
     assert!(stop.status.success());
-    let _output = tokio::time::timeout(
-        std::time::Duration::from_secs(20),
-        handover.child.wait_with_output(),
-    )
-    .await
-    .expect("foreground pair stop timeout")
-    .unwrap();
+    let _output = finish(handover.child, "foreground pair stop timeout").await;
     daemon.shutdown().await.unwrap();
 }
 
@@ -589,13 +620,10 @@ fn pair_only_pids(home: &Path) -> Vec<u32> {
 
 #[tokio::test]
 async fn killing_pair_launcher_does_not_leave_pair_step_running() {
-    let Some(_bwrap) = bwrap_for_test() else {
+    let Some((home, daemon, _discord)) = rig().await else {
         return;
     };
-    let (home, daemon) = common::start_daemon().await;
-    let discord = common::fake_discord::FakeDiscord::new("123", 2).await;
-    prepare_real_gateway(home.path(), &discord).await;
-    fs::remove_file(home.path().join("state/gateway/pairing.json")).unwrap();
+    unpair(home.path());
 
     let (mut child, _stdin, _stderr, _code) = spawn_pair_waiting(home.path(), &[], None).await;
     child.kill().await.unwrap();
@@ -628,13 +656,10 @@ fn session_id(pid: u32) -> i32 {
 }
 
 #[tokio::test]
-async fn background_gateway_lifecycle_survives_launcher_and_stops_by_group() {
-    let Some(_bwrap) = bwrap_for_test() else {
+async fn background_gateway_outlives_its_launcher_and_refuses_a_second_up() {
+    let Some((home, daemon, discord)) = rig().await else {
         return;
     };
-    let (home, daemon) = common::start_daemon().await;
-    let discord = common::fake_discord::FakeDiscord::new("123", 2).await;
-    prepare_real_gateway(home.path(), &discord).await;
     let output = tokio::time::timeout(
         std::time::Duration::from_secs(20),
         gateway_command(home.path(), &["gateway", "up"]),
@@ -647,28 +672,18 @@ async fn background_gateway_lifecycle_survives_launcher_and_stops_by_group() {
         String::from_utf8_lossy(&output.stderr)
     );
     assert!(String::from_utf8_lossy(&output.stdout).contains("gateway running in the background"));
-    let pid: u32 = fs::read_to_string(home.path().join("run/gateway.pid"))
-        .unwrap()
-        .trim()
-        .parse()
-        .unwrap();
+    let pid = gateway_pid(home.path()).unwrap();
     let test_pid = std::process::id() as i32;
     assert_eq!(session_id(pid), pid as i32);
     assert_ne!(session_id(pid), test_pid);
-    let control = tokio::time::timeout(std::time::Duration::from_secs(10), async {
-        loop {
-            if let Some((id, _, _, _)) = discord
-                .channels()
-                .into_iter()
-                .find(|(_, kind, name, _)| *kind == 0 && name == "control")
-            {
-                break id;
-            }
-            tokio::task::yield_now().await;
-        }
+    let control = common::eventually(|| async {
+        discord
+            .channels()
+            .into_iter()
+            .find(|(_, kind, name, _)| *kind == 0 && name == "control")
+            .map(|(id, _, _, _)| id)
     })
-    .await
-    .expect("control channel timeout");
+    .await;
     assert!(!control.is_empty());
     let status = gateway_command(home.path(), &["gateway", "status"]).await;
     assert!(status.status.success());
@@ -682,6 +697,16 @@ async fn background_gateway_lifecycle_survives_launcher_and_stops_by_group() {
     let pair = gateway_command(home.path(), &["gateway", "up", "--pair"]).await;
     assert!(!pair.status.success());
     assert!(String::from_utf8_lossy(&pair.stderr).contains("already running"));
+    stop_gateway(home.path()).await;
+    let _ = daemon.shutdown().await;
+}
+
+#[tokio::test]
+async fn background_gateway_stop_removes_process_and_pid_file_and_allows_restart() {
+    let Some((home, daemon, _discord)) = rig().await else {
+        return;
+    };
+    let pid = up_background(home.path(), None).await;
     let stop = tokio::time::timeout(
         std::time::Duration::from_secs(10),
         gateway_command(home.path(), &["gateway", "stop"]),
@@ -712,19 +737,8 @@ async fn background_gateway_lifecycle_survives_launcher_and_stops_by_group() {
             & 0o777,
         0o600
     );
-    let restart = tokio::time::timeout(
-        std::time::Duration::from_secs(20),
-        gateway_command(home.path(), &["gateway", "up"]),
-    )
-    .await
-    .expect("gateway restart timeout");
-    assert!(
-        restart.status.success(),
-        "{}",
-        String::from_utf8_lossy(&restart.stderr)
-    );
-    let restart_stop = gateway_command(home.path(), &["gateway", "stop"]).await;
-    assert!(restart_stop.status.success());
+    let _ = up_background(home.path(), None).await;
+    stop_gateway(home.path()).await;
     let _ = daemon.shutdown().await;
 }
 
@@ -737,10 +751,7 @@ async fn background_gateway_failed_start_is_bounded_and_releases_lock() {
     let layout = a2amx::layout::Layout::new(home.path().to_path_buf());
     layout.ensure().unwrap();
     write_file(&layout.discord_token(), "fake-token\n");
-    write_file(
-        &layout.gateway_config(),
-        "guild_id = \"123\"\napi_base = \"http://127.0.0.1:1\"\ngateway_url = \"ws://127.0.0.1:1\"\n",
-    );
+    write_file(&layout.gateway_config(), DEAD_ENDPOINT_CONFIG);
     write_file(&layout.pairing(), r#"{"guild_id":"123","user_id":"456"}"#);
     let output = tokio::time::timeout(
         std::time::Duration::from_secs(15),
@@ -758,24 +769,19 @@ async fn background_gateway_failed_start_is_bounded_and_releases_lock() {
 
 #[tokio::test]
 async fn foreground_gateway_is_stoppable() {
-    let Some(_bwrap) = bwrap_for_test() else {
+    let Some((home, daemon, _discord)) = rig().await else {
         return;
     };
-    let (home, daemon) = common::start_daemon().await;
-    let discord = common::fake_discord::FakeDiscord::new("123", 2).await;
-    prepare_real_gateway(home.path(), &discord).await;
-    let home_path = home.path().to_owned();
-    let mut child = tokio::task::spawn_blocking(move || {
-        Command::new(env!("CARGO_BIN_EXE_a2amx"))
-            .args(["--home"])
-            .arg(home_path)
-            .args(["gateway", "up", "--foreground"])
-            .process_group(0)
-            .spawn()
-            .unwrap()
+    let mut child = spawn_foreground(home.path());
+    let fg_args = common::eventually(|| async {
+        let pid = gateway_pid(home.path())?;
+        let args = cmdline(pid);
+        args.iter()
+            .any(|arg| arg == "--unshare-user")
+            .then_some(args)
     })
-    .await
-    .unwrap();
+    .await;
+    assert_bwrap_flags(&fg_args, None, true);
     tokio::time::sleep(std::time::Duration::from_secs(3)).await;
     let status = gateway_command(home.path(), &["gateway", "status"]).await;
     assert!(String::from_utf8_lossy(&status.stdout).contains("running"));
@@ -787,36 +793,6 @@ async fn foreground_gateway_is_stoppable() {
     );
     let _ = tokio::task::spawn_blocking(move || child.wait()).await;
     let _ = daemon.shutdown().await;
-}
-
-async fn run_up_background_cmdline(home: &Path, rust_log: Option<&str>) -> Vec<String> {
-    let home_path = home.to_owned();
-    let rust_log = rust_log.map(str::to_owned);
-    let output = tokio::task::spawn_blocking(move || {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_a2amx"));
-        command
-            .args(["--home"])
-            .arg(home_path)
-            .args(["gateway", "up"]);
-        match rust_log {
-            Some(value) => command.env("RUST_LOG", value),
-            None => command.env_remove("RUST_LOG"),
-        };
-        command.output().unwrap()
-    })
-    .await
-    .unwrap();
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    let pid: u32 = fs::read_to_string(home.join("run/gateway.pid"))
-        .unwrap()
-        .trim()
-        .parse()
-        .unwrap();
-    cmdline(pid)
 }
 
 fn assert_bwrap_flags(args: &[String], rust_log: Option<&str>, die_with_parent: bool) {
@@ -838,96 +814,40 @@ async fn stop_gateway(home: &Path) {
 }
 
 #[tokio::test]
-async fn gateway_up_bwrap_flags_match_each_launch_mode() {
-    let Some(_bwrap) = bwrap_for_test() else {
+async fn gateway_up_background_bwrap_carries_rust_log_warn_or_the_launchers_and_no_die_with_parent()
+{
+    let Some((home, daemon, _discord)) = rig().await else {
         return;
     };
-    let (home, daemon) = common::start_daemon().await;
-    let discord = common::fake_discord::FakeDiscord::new("123", 2).await;
-    prepare_real_gateway(home.path(), &discord).await;
 
     // (a) background: RUST_LOG=warn, no --die-with-parent.
-    assert_bwrap_flags(
-        &run_up_background_cmdline(home.path(), None).await,
-        Some("warn"),
-        false,
-    );
+    let pid = up_background(home.path(), None).await;
+    assert_bwrap_flags(&cmdline(pid), Some("warn"), false);
     stop_gateway(home.path()).await;
 
     // (d) RUST_LOG=debug in launcher propagates to background bwrap.
-    assert_bwrap_flags(
-        &run_up_background_cmdline(home.path(), Some("debug")).await,
-        Some("debug"),
-        false,
-    );
+    let pid = up_background(home.path(), Some("debug")).await;
+    assert_bwrap_flags(&cmdline(pid), Some("debug"), false);
     stop_gateway(home.path()).await;
 
-    // (b) foreground: no RUST_LOG setenv, --die-with-parent.
-    let home_path = home.path().to_owned();
-    let mut fg_child = tokio::task::spawn_blocking(move || {
-        Command::new(env!("CARGO_BIN_EXE_a2amx"))
-            .args(["--home"])
-            .arg(home_path)
-            .args(["gateway", "up", "--foreground"])
-            .env_remove("RUST_LOG")
-            .process_group(0)
-            .spawn()
-            .unwrap()
-    })
-    .await
-    .unwrap();
-    let fg_args = common::eventually(|| async {
-        let pid: u32 = fs::read_to_string(home.path().join("run/gateway.pid"))
-            .ok()
-            .and_then(|text| text.trim().parse().ok())?;
-        let args = cmdline(pid);
-        args.iter()
-            .any(|arg| arg == "--unshare-user")
-            .then_some(args)
-    })
-    .await;
-    assert_bwrap_flags(&fg_args, None, true);
-    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
-    stop_gateway(home.path()).await;
-    let _ = tokio::task::spawn_blocking(move || fg_child.wait()).await;
+    let _ = daemon.shutdown().await;
+}
 
-    // (b2) --pair --foreground: no RUST_LOG setenv, --die-with-parent, --pair (not --pair-only).
-    fs::remove_file(home.path().join("state/gateway/pairing.json")).unwrap();
-    let mut pair_fg = start_pair_handover(home.path(), &discord, &["--foreground"], None).await;
-    let pair_fg_args = cmdline(pair_fg.pid);
-    assert_bwrap_flags(&pair_fg_args, None, true);
-    assert!(pair_fg_args.iter().any(|arg| arg == "--pair"));
-    assert!(!pair_fg_args.iter().any(|arg| arg == "--pair-only"));
-    pair_fg.stdin.write_all(b"y\n").await.unwrap();
-    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
-    stop_gateway(home.path()).await;
-    let _ = tokio::time::timeout(
-        std::time::Duration::from_secs(20),
-        pair_fg.child.wait_with_output(),
-    )
-    .await
-    .unwrap();
+#[tokio::test]
+async fn pair_step_bwrap_is_pair_only_and_its_background_successor_is_not() {
+    let Some((home, daemon, discord)) = rig().await else {
+        return;
+    };
+    unpair(home.path());
 
-    // (c) pair step: no RUST_LOG, --die-with-parent, --pair-only; then background: RUST_LOG=warn, no --die-with-parent.
-    fs::remove_file(home.path().join("state/gateway/pairing.json")).unwrap();
     let mut pair_step = start_pair_handover(home.path(), &discord, &[], None).await;
     let pair_args = cmdline(pair_step.pid);
     assert_bwrap_flags(&pair_args, None, true);
     assert!(pair_args.iter().any(|arg| arg == "--pair-only"));
     pair_step.stdin.write_all(b"y\n").await.unwrap();
-    let output = tokio::time::timeout(
-        std::time::Duration::from_secs(20),
-        pair_step.child.wait_with_output(),
-    )
-    .await
-    .expect("pair handover timeout")
-    .unwrap();
+    let output = finish(pair_step.child, "pair handover timeout").await;
     assert!(output.status.success());
-    let bg_after_pid: u32 = fs::read_to_string(home.path().join("run/gateway.pid"))
-        .unwrap()
-        .trim()
-        .parse()
-        .unwrap();
+    let bg_after_pid = gateway_pid(home.path()).unwrap();
     assert_bwrap_flags(&cmdline(bg_after_pid), Some("warn"), false);
     stop_gateway(home.path()).await;
     let _ = daemon.shutdown().await;
@@ -935,33 +855,17 @@ async fn gateway_up_bwrap_flags_match_each_launch_mode() {
 
 #[tokio::test]
 async fn pair_handover_background_failure_preserves_pairing_and_explains_retry() {
-    let Some(_bwrap) = bwrap_for_test() else {
+    let Some((home, daemon, discord)) = rig().await else {
         return;
     };
-    let (home, daemon) = common::start_daemon().await;
-    let discord = common::fake_discord::FakeDiscord::new("123", 2).await;
-    prepare_real_gateway(home.path(), &discord).await;
     let layout = a2amx::layout::Layout::new(home.path().to_path_buf());
     fs::remove_file(layout.pairing()).unwrap();
 
     let mut handover = start_pair_handover(home.path(), &discord, &[], None).await;
-    write_file(
-        &layout.gateway_config(),
-        "guild_id = \"123\"\napi_base = \"http://127.0.0.1:1\"\ngateway_url = \"ws://127.0.0.1:1\"\n",
-    );
+    write_file(&layout.gateway_config(), DEAD_ENDPOINT_CONFIG);
     handover.stdin.write_all(b"y\n").await.unwrap();
-    let mut stderr_text = String::new();
-    while let Some(line) = handover.stderr.next_line().await.unwrap() {
-        stderr_text.push_str(&line);
-        stderr_text.push('\n');
-    }
-    let output = tokio::time::timeout(
-        std::time::Duration::from_secs(20),
-        handover.child.wait_with_output(),
-    )
-    .await
-    .expect("pair handover failure timeout")
-    .unwrap();
+    let stderr_text = stderr_to_end(&mut handover.stderr).await;
+    let output = finish(handover.child, "pair handover failure timeout").await;
     assert!(!output.status.success());
     assert!(
         stderr_text.trim_end().ends_with(

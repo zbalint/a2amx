@@ -63,3 +63,30 @@ Test count: 19 attributes become 21 (one removed, two added for the flags test, 
 | `common::eventually`: 10 s timeout, yields between checks | `tests/common/mod.rs` L396-408 | read |
 | FakeDiscord, daemon and gateway lock bind port 0 or per-home paths; no shared state between parallel tests | `tests/common/fake_discord/{guild,http,ws}.rs`, `tests/common/mod.rs` L358-375 | read (consultant) |
 | `--die-with-parent` is added in pure `sandbox_argv`; the `RUST_LOG` `--setenv` and the `warn` default are argument data; the re-exec is a separate step | `src/gateway_launch.rs` L28-31, L91, L125, L144 | read (consultant) |
+
+## Review record
+
+Models: architect Claude Sonnet 5.5 (`claude-sonnet-5-5`); consultant `claude-opus-5-5`; developer harness `agy`, Gemini 4 Hydrogen (Medium); tester harness `omp`, `openai-codex/gpt-5.6-luna`.
+
+BLOCKED/amend cycles: 0 (the tester raised a timing BLOCKED and withdrew it after checking the base). Fix requests after the implementation: 0.
+
+Result: `tests/gateway_background.rs` 977 to 881 lines; 19 test attributes became 21 (22 listed with the common fake_discord entry). CodeScene 464 to 460: the three Large Methods and the Bumpy Road cleared, nothing added; Low Cohesion at L1 stays (advisory file score 8.81).
+
+Time: developer about 35 min (including a full `cargo test --no-fail-fast`, 2219 passed); tester about 55 min.
+
+Mutants: developer 1 (`--die-with-parent` removed, killed by five tests). Tester 6 argument-data mutants, all killed on the candidate and on the base: M1 `--die-with-parent` removed, M2 RUST_LOG `--setenv` removed, M3 detached default `warn` to `info`, M4 detached plan with die-with-parent, M5 pid file kept after stop, M6 log mode not 0600; none lost a pin, none touched the re-exec path; all are not isolated (real launches). Architect 1: `--unshare-user` replaced by `--unshare-ipc` in `sandbox_argv`, killed by `foreground_gateway_is_stoppable`, file restored by sha256.
+
+Architect full run: one `tests/attach_cli` failure (`client_file_prefix_reaches_attached_session`), passed standalone: the known timing flake under load.
+
+| Where found | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| Draft review | consultant | HIGH: a `Rig` struct drops `home` before `daemon` (drop order trap), and `Rig::shutdown` is a one-line pass-through | tuple return `(home, daemon, discord)`; callers keep `daemon.shutdown()` (architect miss) |
+| Draft review | consultant | HIGH: the draft's mutants named flag and RUST_LOG edits without the bounded-run rules and isolation marks (downgraded to MED after reading `sandbox_argv`: argument data, not the re-exec) | acceptance names argument-data mutants only, bounds, isolated or not |
+| Draft review | consultant | HIGH: claim "ten tests use the rig" was false (nine had a fake Discord) | corrected; failed-start test keeps its own setup |
+| Draft review | consultant | MED: pid-read count, anchors, drain timeouts and orders differed per site; the `--list` count missed the common test; the split test name overclaimed; flag modes (b) and (b2) would duplicate existing tests | pid helper decided, drains keep per-site timeout and order, count 22, honest names, flags folded into the existing foreground tests |
+| Draft review | consultant | LOW: Low Cohesion at L1 will survive (two jobs in one file) | accepted on merit, split named as the follow-up |
+| Tester pass | tester | BLOCKED on the two 300 ms sleeps removed with the replaced flags test (not declared in the spec); withdrawn: they belonged only to that test | undeclared but intended; recorded here (architect miss: the spec did not list them) |
+| Tester pass | tester | spec says nine tests use `rig`; the candidate has 11 call sites (nine originals plus the second lifecycle test and the pair-step test) | spec count wrong (architect miss); no behavior effect |
+| Tester pass | tester | first mutation harness attempts invalid (M4 regex no-op, M6 mode set before the chmod) and left scratch gateways | discarded, rerun with verified diffs, launchers cleaned |
+
+Change tags: `rig`, `unpair`, `gateway_pid`, `finish`, `stderr_to_end`, `up_background`, `spawn_foreground` and the test splits are `engineering` (the repeated setup and the two-job tests were what made the methods long). No cs-driven change. Low Cohesion at L1 left on merit: the file holds the `gateway_proc` unit tests and the process-integration tests; moving the unit tests to their own file is the follow-up.
