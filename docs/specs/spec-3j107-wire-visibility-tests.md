@@ -16,7 +16,7 @@ Alternatives rejected: a table of `(value, json)` rows (the four values have dif
 
 All in `tests/wire/visibility.rs`:
 
-- `fn assert_exact_json<T: Serialize + DeserializeOwned + PartialEq + Debug>(value: &T, json: serde_json::Value)`: `assert_eq!(serde_json::to_value(value).unwrap(), json)` then `assert_eq!(serde_json::from_value::<T>(json).unwrap(), *value)`. The file-local home of the repeated pair (the first test's four uses). The file adds `use serde::{Serialize, de::DeserializeOwned};` and `use std::fmt::Debug;` (`Debug` is not in `super::*`); `serde` is a `[dependencies]` entry of the package. `value` is passed by reference, `json` by value; the calls change from `&accepted` shapes accordingly. The helper's `unwrap`s are allowed (`clippy.toml` allows them in tests).
+- `fn assert_exact_json<T: Serialize + DeserializeOwned + PartialEq + Debug>(value: &T, json: serde_json::Value)`: `assert_eq!(serde_json::to_value(value).unwrap(), json)` then `assert_eq!(serde_json::from_value::<T>(json).unwrap(), *value)`. The file-local home of the repeated pair (the first test's four uses). The file adds `use serde::{Serialize, de::DeserializeOwned};` and `use std::fmt::Debug;` (`Debug` is not in `super::*`); `serde` is a `[dependencies]` entry of the package. `value` is passed by reference, `json` by value; the calls change from `&accepted` shapes accordingly. The helper carries `#[allow(clippy::unwrap_used)]` (Amendment 1): `clippy.toml`'s `allow-unwrap-in-tests` covers only `#[test]` functions, `Cargo.toml` denies `unwrap_used`, and the other test targets allow it crate-wide in their `main.rs` (`tests/confine/main.rs:1`, `tests/common/mod.rs:4`); `tests/wire/main.rs` is out of scope, so the allow sits on the one helper.
 - `fn confine_request() -> Request`: the `Request::Confine { confine: ConfineRequest { .. }, request: Box::new(Request::NewSession(..)) }` built at L417-L447, returned. Used by three of the four confine tests below (not by the empty-object test).
 
 `additive_visibility_fields_round_trip` (L4-L125) becomes three tests, each with its own values and JSON moved unchanged:
@@ -85,3 +85,7 @@ Moving the four `Request`-only tests (the confine tests, the team-fields test) t
 ## 7. Order of side effects
 
 Test-only. No filesystem, process or network effect.
+
+## Amendment 1 (developer BLOCKED m_14108, verified)
+
+`cargo clippy --all-targets -- -D warnings` fails on the helper's two `unwrap()` calls (`clippy::unwrap_used`, `Cargo.toml:34` deny; `clippy.toml:1` exempts only test functions); the first draft's claim that the helper's unwraps were allowed was wrong (claims-table row recalled, not probed; the consultant's "tests/common helpers unwrap" read missed the crate-level `#![allow]`). Resolution: `#[allow(clippy::unwrap_used)]` on `assert_exact_json` only, matching the repo's convention in `tests/confine/main.rs` and `tests/common/mod.rs`; no other file and no crate-level allow. No other section changes.
