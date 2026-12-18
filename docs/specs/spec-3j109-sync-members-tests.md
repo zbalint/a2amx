@@ -78,3 +78,13 @@ Probes before the lock recorded in the assignment event: the claim 5 grep; `rg -
 ## 7. Order of side effects
 
 Test-only. The pause tests start a confined daemon, a fake Discord and a relay task as today; the leaving-agent helper drops its credentials temp file after the wait instead of at the end of the test. Nothing else changes.
+
+## Amendment 1 (architect, after the developer REPORT and the CodeScene scan)
+
+The scan of the first implementation (439 to 435) cleared both Large Methods and the Complex Method, but `Bumpy Road Ahead` remains at `member_pause_holds_a_pending_agent_message_until_resume` (two hand-written polling loops with a nested `if`). The loops are the body of `common::eventually` (`tests/common/mod.rs`, `timeout(10 s)`, `loop`, check, `yield_now`), which `sync_and_members.rs` already imports through `use common::eventually` in `tests/relay/main.rs`. The spec asked to keep the loops and missed the reuse (the consultant too). Change, scope unchanged (`tests/relay/sync_and_members.rs`):
+
+1. In `member_pause_holds_inbound_messages_and_channel_creation` the wait for the `u-pause` channel after the resume becomes `eventually(|| async { relay.discord.channels().iter().any(|(_, _, name, _)| name == "u-pause").then_some(()) }).await`.
+2. In `member_pause_holds_a_pending_agent_message_until_resume` the wait for a post in `relay.q_channel` becomes `eventually(|| async { (!relay.discord.posts(&relay.q_channel).is_empty()).then_some(()) }).await`, and the `submitted` poll becomes an `eventually` whose check requests `MessageStatus` and returns `Some(())` when `message.state == "submitted"` (an `async` block borrowing `q_client` mutably: `eventually` takes an `FnMut`, so the client must be reachable from the closure; if the closure cannot hold the `&mut` across the await the developer reports it instead of changing a rule).
+3. The timeout (10 s) and the check order are unchanged, so behaviour is the same; the `unlisted_agent_channel_is_unbound` loop (15 s timeout, searches again each pass) stays.
+
+Acceptance addition: after the change `rg -n "loop \{" tests/relay/sync_and_members.rs` shows only the `unlisted_agent_channel_is_unbound` loop, and the CodeScene staged compare shows the Bumpy Road row for the file gone (a prediction; if it stays, the architect decides on merit).
