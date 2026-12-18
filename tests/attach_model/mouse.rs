@@ -1,15 +1,5 @@
 use super::*;
 
-fn assert_step(model: &mut Model, input: &[u8], intents: Vec<Intent>, t0: Instant) {
-    assert_eq!(
-        model.step(input, 0, t0),
-        Step {
-            consumed: input.len(),
-            intents,
-        }
-    );
-}
-
 fn wheel_intents(entering_scroll: bool, scroll: Scroll) -> Vec<Intent> {
     let mut intents = Vec::new();
     if entering_scroll {

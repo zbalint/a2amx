@@ -101,6 +101,22 @@ fn team_status(team_name: &str, members: &[&str]) -> StatusInfo {
     }
 }
 
+fn assert_step(model: &mut Model, input: &[u8], intents: Vec<Intent>, t0: Instant) {
+    assert_eq!(
+        model.step(input, 0, t0),
+        Step {
+            consumed: input.len(),
+            intents,
+        }
+    );
+}
+
+fn team_model(t0: Instant) -> Model {
+    let mut model = test_model(true, 2, false, None, t0);
+    let _ = model.on_status(team_status("t", &["s1", "s2"]), t0);
+    model
+}
+
 mod geometry;
 mod input;
 mod mouse;

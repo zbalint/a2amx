@@ -1,17 +1,15 @@
 use super::*;
 
 #[test]
-fn survivor_attached_resets_session_mouse_status_and_granted_top() {
+fn attached_forgets_the_sessions_mouse_reporting() {
     let t0 = Instant::now();
-    // (a) session_mouse reset
     let mut model = test_model(false, 0, false, None, t0);
     let _ = model.on_output(b"\x1b[?1000h".to_vec(), t0);
-    assert_eq!(
-        model.step(b"\x1b[<0;10;5M", 0, t0),
-        Step {
-            consumed: 10,
-            intents: vec![Intent::Forward(b"\x1b[<0;10;5M".to_vec())],
-        }
+    assert_step(
+        &mut model,
+        b"\x1b[<0;10;5M",
+        vec![Intent::Forward(b"\x1b[<0;10;5M".to_vec())],
+        t0,
     );
     assert_eq!(
         model.attached(
@@ -23,25 +21,20 @@ fn survivor_attached_resets_session_mouse_status_and_granted_top() {
         ),
         vec![Intent::Output(b"\x1b]2;a2amx: s2\x07".to_vec())]
     );
-    assert_eq!(
-        model.step(b"\x1b[<0;10;5M", 0, t0),
-        Step {
-            consumed: 10,
-            intents: vec![],
-        }
-    );
+    assert_step(&mut model, b"\x1b[<0;10;5M", vec![], t0);
+}
 
-    // (b) status reset
-    let mut model = test_model(true, 2, false, None, t0);
-    let _ = model.on_status(team_status("t", &["s1", "s2"]), t0);
-    assert_eq!(
-        model.step(&[0x02, b'n'], 0, t0),
-        Step {
-            consumed: 2,
-            intents: vec![Intent::Switch {
-                to: "s2".to_owned(),
-            }],
-        }
+#[test]
+fn attached_forgets_the_previous_team_status() {
+    let t0 = Instant::now();
+    let mut model = team_model(t0);
+    assert_step(
+        &mut model,
+        &[0x02, b'n'],
+        vec![Intent::Switch {
+            to: "s2".to_owned(),
+        }],
+        t0,
     );
     let _ = model.attached(
         "s1".to_owned(),
@@ -50,15 +43,12 @@ fn survivor_attached_resets_session_mouse_status_and_granted_top() {
             granted_top: 2,
         },
     );
-    assert_eq!(
-        model.step(&[0x02, b'n'], 0, t0),
-        Step {
-            consumed: 2,
-            intents: vec![],
-        }
-    );
+    assert_step(&mut model, &[0x02, b'n'], vec![], t0);
+}
 
-    // (c) granted_top reset
+#[test]
+fn attached_takes_the_new_granted_top_rows() {
+    let t0 = Instant::now();
     let mut model = test_model(true, 2, false, None, t0);
     let _ = model.attached(
         "s1".to_owned(),
@@ -68,35 +58,20 @@ fn survivor_attached_resets_session_mouse_status_and_granted_top() {
         },
     );
     let _ = model.on_output(b"\x1b[?1000h".to_vec(), t0);
-    assert_eq!(
-        model.step(b"\x1b[<0;10;1M", 0, t0),
-        Step {
-            consumed: 10,
-            intents: vec![Intent::Forward(b"\x1b[<0;10;1M".to_vec())],
-        }
+    assert_step(
+        &mut model,
+        b"\x1b[<0;10;1M",
+        vec![Intent::Forward(b"\x1b[<0;10;1M".to_vec())],
+        t0,
     );
 }
 
 #[test]
-fn survivor_team_regions_cleared_on_attached_and_picker_opened() {
+fn attached_clears_the_team_regions() {
     let t0 = Instant::now();
-    // Part 1: cleared on attached
-    let mut model = test_model(true, 2, false, None, t0);
-    let _ = model.on_status(team_status("t", &["s1", "s2"]), t0);
-    assert_eq!(
-        model.step(b"\x1b[<0;1;1M", 0, t0),
-        Step {
-            consumed: 9,
-            intents: vec![],
-        }
-    );
-    assert_eq!(
-        model.step(b"\x1b[<0;1;1m", 0, t0),
-        Step {
-            consumed: 9,
-            intents: vec![Intent::OpenPicker],
-        }
-    );
+    let mut model = team_model(t0);
+    assert_step(&mut model, b"\x1b[<0;1;1M", vec![], t0);
+    assert_step(&mut model, b"\x1b[<0;1;1m", vec![Intent::OpenPicker], t0);
     let _ = model.attached(
         "s2".to_owned(),
         Attached {
@@ -104,55 +79,22 @@ fn survivor_team_regions_cleared_on_attached_and_picker_opened() {
             granted_top: 2,
         },
     );
-    assert_eq!(
-        model.step(b"\x1b[<0;1;1M", 0, t0),
-        Step {
-            consumed: 9,
-            intents: vec![],
-        }
-    );
-    assert_eq!(
-        model.step(b"\x1b[<0;1;1m", 0, t0),
-        Step {
-            consumed: 9,
-            intents: vec![],
-        }
-    );
+    assert_step(&mut model, b"\x1b[<0;1;1M", vec![], t0);
+    assert_step(&mut model, b"\x1b[<0;1;1m", vec![], t0);
+}
 
-    // Part 2: cleared on picker_opened (Cancel restores Live without redrawing regions)
-    let mut model = test_model(true, 2, false, None, t0);
-    let _ = model.on_status(team_status("t", &["s1", "s2"]), t0);
-    assert_eq!(
-        model.step(&[0x02, b'w'], 0, t0),
-        Step {
-            consumed: 2,
-            intents: vec![Intent::OpenPicker],
-        }
-    );
+#[test]
+fn picker_opened_clears_the_team_regions() {
+    let t0 = Instant::now();
+    let mut model = team_model(t0);
+    assert_step(&mut model, &[0x02, b'w'], vec![Intent::OpenPicker], t0);
     let _ = model.picker_opened(vec![summary("s1"), summary("s2")]);
-    assert_eq!(
-        model.step(b"\x1b", 0, t0),
-        Step {
-            consumed: 1,
-            intents: vec![Intent::Redraw],
-        }
-    );
+    // Cancel restores Live without redrawing regions.
+    assert_step(&mut model, b"\x1b", vec![Intent::Redraw], t0);
     assert!(!model.in_picker());
     // Column 17 is inside member s2's region before picker_opened cleared team_regions.
-    assert_eq!(
-        model.step(b"\x1b[<0;17;1M", 0, t0),
-        Step {
-            consumed: 10,
-            intents: vec![],
-        }
-    );
-    assert_eq!(
-        model.step(b"\x1b[<0;17;1m", 0, t0),
-        Step {
-            consumed: 10,
-            intents: vec![],
-        }
-    );
+    assert_step(&mut model, b"\x1b[<0;17;1M", vec![], t0);
+    assert_step(&mut model, b"\x1b[<0;17;1m", vec![], t0);
 }
 
 #[test]
@@ -163,14 +105,13 @@ fn next_member_skips_exited_members() {
     status.members[1].exited = true;
     let _ = model.on_status(status, t0);
 
-    assert_eq!(
-        model.step(&[0x02, b'n'], 0, t0),
-        Step {
-            consumed: 2,
-            intents: vec![Intent::Switch {
-                to: "s3".to_owned(),
-            }],
-        }
+    assert_step(
+        &mut model,
+        &[0x02, b'n'],
+        vec![Intent::Switch {
+            to: "s3".to_owned(),
+        }],
+        t0,
     );
 }
 
@@ -192,26 +133,24 @@ fn prev_member_moves_backward_and_wraps_to_last() {
         t0,
     );
     let _ = model_s2.on_status(team_status("t", &["s1", "s2", "s3"]), t0);
-    assert_eq!(
-        model_s2.step(&[0x02, b'p'], 0, t0),
-        Step {
-            consumed: 2,
-            intents: vec![Intent::Switch {
-                to: "s1".to_owned(),
-            }],
-        }
+    assert_step(
+        &mut model_s2,
+        &[0x02, b'p'],
+        vec![Intent::Switch {
+            to: "s1".to_owned(),
+        }],
+        t0,
     );
 
     let mut model_s1 = test_model(true, 2, false, None, t0);
     let _ = model_s1.on_status(team_status("t", &["s1", "s2", "s3"]), t0);
-    assert_eq!(
-        model_s1.step(&[0x02, b'p'], 0, t0),
-        Step {
-            consumed: 2,
-            intents: vec![Intent::Switch {
-                to: "s3".to_owned(),
-            }],
-        }
+    assert_step(
+        &mut model_s1,
+        &[0x02, b'p'],
+        vec![Intent::Switch {
+            to: "s3".to_owned(),
+        }],
+        t0,
     );
 }
 
@@ -251,8 +190,7 @@ fn team_click_column_bounds_are_inclusive() {
 #[test]
 fn switch_failed_preserves_team_regions() {
     let t0 = Instant::now();
-    let mut model = test_model(true, 2, false, None, t0);
-    let _ = model.on_status(team_status("t", &["s1", "s2"]), t0);
+    let mut model = team_model(t0);
     assert_eq!(
         model.switch_failed(
             "boom".to_owned(),
@@ -263,33 +201,15 @@ fn switch_failed_preserves_team_regions() {
         ),
         vec![]
     );
-    assert_eq!(
-        model.step(b"\x1b[<0;1;1M", 0, t0),
-        Step {
-            consumed: 9,
-            intents: vec![],
-        }
-    );
-    assert_eq!(
-        model.step(b"\x1b[<0;1;1m", 0, t0),
-        Step {
-            consumed: 9,
-            intents: vec![Intent::OpenPicker],
-        }
-    );
+    assert_step(&mut model, b"\x1b[<0;1;1M", vec![], t0);
+    assert_step(&mut model, b"\x1b[<0;1;1m", vec![Intent::OpenPicker], t0);
 }
 
 #[test]
 fn picker_footer_shows_on_switch_failed_and_clears_on_next_byte() {
     let t0 = Instant::now();
     let mut model = test_model(false, 0, false, None, t0);
-    assert_eq!(
-        model.step(&[0x02, b'w'], 0, t0),
-        Step {
-            consumed: 2,
-            intents: vec![Intent::OpenPicker],
-        }
-    );
+    assert_step(&mut model, &[0x02, b'w'], vec![Intent::OpenPicker], t0);
     let sessions = vec![summary("s1"), summary("s2")];
     let opened = model.picker_opened(sessions.clone());
     assert_eq!(opened.len(), 1);
@@ -323,25 +243,17 @@ fn picker_footer_shows_on_switch_failed_and_clears_on_next_byte() {
 #[test]
 fn select_member_clears_press_and_picker_attach_own_vs_other() {
     let t0 = Instant::now();
-    let mut model = test_model(true, 2, false, None, t0);
-    let _ = model.on_status(team_status("t", &["s1", "s2"]), t0);
+    let mut model = team_model(t0);
 
     // Team press followed by keyboard switch clears mouse_press.
-    assert_eq!(
-        model.step(b"\x1b[<0;1;1M", 0, t0),
-        Step {
-            consumed: 9,
-            intents: vec![],
-        }
-    );
-    assert_eq!(
-        model.step(&[0x02, b'n'], 0, t0),
-        Step {
-            consumed: 2,
-            intents: vec![Intent::Switch {
-                to: "s2".to_owned(),
-            }],
-        }
+    assert_step(&mut model, b"\x1b[<0;1;1M", vec![], t0);
+    assert_step(
+        &mut model,
+        &[0x02, b'n'],
+        vec![Intent::Switch {
+            to: "s2".to_owned(),
+        }],
+        t0,
     );
     let _ = model.switch_failed(
         "err".to_owned(),
@@ -350,49 +262,30 @@ fn select_member_clears_press_and_picker_attach_own_vs_other() {
             granted_top: 2,
         },
     );
-    assert_eq!(
-        model.step(b"\x1b[<0;1;1m", 0, t0),
-        Step {
-            consumed: 9,
-            intents: vec![],
-        }
-    );
+    assert_step(&mut model, b"\x1b[<0;1;1m", vec![], t0);
 
     // Viewer decorations: nothing when not live (scroll mode) or status hidden.
     let mut viewer = test_model(false, 0, true, None, t0);
-    assert_eq!(
-        viewer.step(&[0x02, b'['], 0, t0),
-        Step {
-            consumed: 2,
-            intents: vec![Intent::Redraw],
-        }
-    );
+    assert_step(&mut viewer, &[0x02, b'['], vec![Intent::Redraw], t0);
     assert_eq!(viewer.on_tick(t0 + Duration::from_secs(1)), vec![]);
 
     // Picker Attach(own session) -> Redraw and back to Live; Attach(other) -> Switch.
     let mut picker = test_model(false, 0, false, None, t0);
     let _ = picker.step(&[0x02, b'w'], 0, t0);
     let _ = picker.picker_opened(vec![summary("s1"), summary("s2")]);
-    assert_eq!(
-        picker.step(b"\r", 0, t0),
-        Step {
-            consumed: 1,
-            intents: vec![Intent::Redraw],
-        }
-    );
+    assert_step(&mut picker, b"\r", vec![Intent::Redraw], t0);
     assert!(!picker.in_picker());
 
     let _ = picker.step(&[0x02, b'w'], 0, t0);
     let _ = picker.picker_opened(vec![summary("s1"), summary("s2")]);
     let _ = picker.step(b"j", 0, t0);
-    assert_eq!(
-        picker.step(b"\r", 0, t0),
-        Step {
-            consumed: 1,
-            intents: vec![Intent::Switch {
-                to: "s2".to_owned(),
-            }],
-        }
+    assert_step(
+        &mut picker,
+        b"\r",
+        vec![Intent::Switch {
+            to: "s2".to_owned(),
+        }],
+        t0,
     );
 }
 
@@ -401,32 +294,23 @@ fn picker_attach_to_another_session_clears_a_pending_press() {
     let t0 = Instant::now();
 
     // Picker Attach(other) clears mouse_press.
-    let mut attach_other = test_model(true, 2, false, None, t0);
-    let _ = attach_other.on_status(team_status("t", &["s1", "s2"]), t0);
-    assert_eq!(
-        attach_other.step(b"\x1b[<0;1;1M", 0, t0),
-        Step {
-            consumed: 9,
-            intents: vec![],
-        }
-    );
-    assert_eq!(
-        attach_other.step(&[0x02, b'w'], 0, t0),
-        Step {
-            consumed: 2,
-            intents: vec![Intent::OpenPicker],
-        }
+    let mut attach_other = team_model(t0);
+    assert_step(&mut attach_other, b"\x1b[<0;1;1M", vec![], t0);
+    assert_step(
+        &mut attach_other,
+        &[0x02, b'w'],
+        vec![Intent::OpenPicker],
+        t0,
     );
     let _ = attach_other.picker_opened(vec![summary("s1"), summary("s2")]);
     let _ = attach_other.step(b"j", 0, t0);
-    assert_eq!(
-        attach_other.step(b"\r", 0, t0),
-        Step {
-            consumed: 1,
-            intents: vec![Intent::Switch {
-                to: "s2".to_owned(),
-            }],
-        }
+    assert_step(
+        &mut attach_other,
+        b"\r",
+        vec![Intent::Switch {
+            to: "s2".to_owned(),
+        }],
+        t0,
     );
     let _ = attach_other.attached(
         "s2".to_owned(),
@@ -436,11 +320,5 @@ fn picker_attach_to_another_session_clears_a_pending_press() {
         },
     );
     let _ = attach_other.on_status(team_status("t", &["s1", "s2"]), t0);
-    assert_eq!(
-        attach_other.step(b"\x1b[<0;1;1m", 0, t0),
-        Step {
-            consumed: 9,
-            intents: vec![],
-        }
-    );
+    assert_step(&mut attach_other, b"\x1b[<0;1;1m", vec![], t0);
 }

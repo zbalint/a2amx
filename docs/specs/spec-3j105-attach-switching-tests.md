@@ -76,3 +76,27 @@ M1 `attached` stops clearing `team_regions` (`src/attach/model.rs:355`): killed 
 ## 7. Order of side effects
 
 Test-only. No filesystem, process or network effect; a rejected build or failing test leaves the checkout as the developer left it (tests uncommitted).
+
+## Review record
+
+Models: architect Claude Sonnet 5.5 (`claude-sonnet-5-5`); consultant `claude-opus-5-5`; developer harness `agy`, Gemini 4 Hydrogen (Medium); tester harness `omp`, `openai-codex/gpt-5.6-luna`.
+
+BLOCKED/amend cycles: 0. Fix requests after the implementation: 0.
+
+Result: `tests/attach_model/switching.rs` 446 to 324 lines, 9 tests became 12; `assert_step` moved from `mouse.rs` to `main.rs` (mouse.rs 40 call sites, one definition fewer) and `team_model` added. CodeScene 457 to 449: both Large Methods, all 5 Large Assertion Blocks rows and the Duplicated Assertion Blocks row of the file cleared; `cs check` on the file scores 10.00. The compare tool lists `tests/attach_model/main.rs` L22 `Excess Number of Function Arguments` (`test_model`, 5 arguments) as added although both findings files hold the identical row at the same line (30 rows of that rule at base and candidate): a quirk of the compare output, not a new finding, not investigated further.
+
+Time: developer about 26 min (full `cargo test --no-fail-fast`, 2226 passed); tester about 25 min.
+
+Mutants: developer 3 (M1, M3, M5, all killed). Tester 13: M1 to M11 of section 4 plus two of its own (`attached` mode set to `Scroll`, `picker_opened` mode set to `Live`); all killed on candidate and base except the four expected M10 survivors, which survive on the base file too (`attached_clears_the_team_regions`, `picker_opened_clears_the_team_regions`, `switch_failed_preserves_team_regions`, `picker_attach_to_another_session_clears_a_pending_press` do not depend on the member list; unobservable, not a lost pin); no lost pin. Architect 1: `self.session = to` removed from `Model::attached` (`src/attach/model.rs:354`), killed by `attached_forgets_the_sessions_mouse_reporting`; file restored by sha256.
+
+Architect full run: rc 0, 75 suites.
+
+| Where found | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| Draft review | consultant | MEDIUM: M10 claimed every `team_model` user fails; only 2 of 6 do (the others click the picker region or take `s2` from `summary()`) | expectation rewritten with the four survivors named |
+| Draft review | consultant | MEDIUM: M7 anchor `:383` was `draw_status`, not `switch_failed` | anchor `:365` |
+| Draft review | consultant | MEDIUM: claims row 4 marked "probed" was false (`spec-3j37` names the two tests) and the probe used `rg -rn` (`-r` is `--replace`) | row corrected, probe without `-r` |
+| Draft review | consultant | LOW: delete mouse.rs L3-12 not L3-11; keep the Part 2 comment; geometry.rs L112 local `team_model` shadows the new function; M6, M8, M9, M11 anchors; DAB row may stay | all folded in |
+| Architect review | architect | the compare lists an unchanged `main.rs` row as added | recorded above, no change |
+
+Change tags: `assert_step` reuse, `team_model`, the 3+2 split with named tests are `engineering` (a senior would name the rule each test pins and use the existing helper). No cs-driven change.
