@@ -44,3 +44,25 @@ Expected remainder (decided, option a): `pending_idle_notice_survives_unsettled_
 | findings: Code Duplication at L23, L46, L75, L97, L125, L150, L174 | `target/scratch/base-3j102/findings.tsv` | probed |
 | `Thresholds { working_after: Option<Duration>, idle_after: Option<Duration> }`, `Tracker::new`, `observe(&mut self, Instant, bool) -> Option<bool>`, `announced(&mut self, bool)` are public | `src/activity.rs` L3-56 | read |
 | only `tests/activity.rs` and `src/daemon/notices.rs` name `activity::` | `rg -l "activity::" tests src` | probed |
+
+## Review record
+
+Models: architect Claude Sonnet 5.5 (`claude-sonnet-5-5`); consultant `claude-opus-5-5`; developer harness `agy`, Gemini 4 Hydrogen (Medium); tester harness `omp`, `openai-codex/gpt-5.6-luna`.
+
+BLOCKED/amend cycles: 0. Fix requests after the implementation: 0.
+
+Result: `tests/activity.rs` 196 to 123 lines, same 8 tests. CodeScene 460 to 460: the 7 Code Duplication findings stay (now at L41, L54, L67, L79, L91, L103, L114; advisory file score 9.38), nothing added. The repeated setup is gone; what CodeScene still flags is the shared shape of independent scenario scripts. Disposition on merit: false positive, recorded as row 21 in `docs/cs-false-positive-candidates.md` for Zoli (a step table would hide where `announced` is called; a fixture for the L150/L174 pair would hide what each test sets up). The change is `engineering`, not `cs-driven`: it does not satisfy CodeScene and was kept because it reads better.
+
+Time: developer about 15 min (including a full `cargo test --no-fail-fast`, 2219 passed); tester about 25 min.
+
+Mutants: developer 1 (L44 `<` to `<=`, killed by six tests). Tester 9: M1 L44, M2 thresholds swapped, M3 `announced` no-op, M4 L49 without `threshold.is_none()`, M5 L49 without `reference.is_none()`, M8 reference equality inverted and M9 `current_since` kept all killed on the candidate and the base with identical failure sets; M6 `Some(settled)` survives (unobservable: no test announces the opposite state while a disabled direction is settled) and M7 `duration_since` survives (equivalent on monotonic test times). Architect 1: `self.settled != Some(working)` to `==` (L47), killed by four tests, file restored by sha256. The first attempt used the wrong line and was a no-op (not credited).
+
+Architect full run: rc 0, 75 suites.
+
+| Where found | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| Draft review | consultant | MAJOR: the test 7/8 pair (L150, L174) shares six statements after the change and would probably stay flagged; the draft had no disposition | option (a): recorded as the expected remainder, no shared fixture |
+| Draft review | consultant | MEDIUM: the `>=` for `>` mutant did not match the code (L44 is `<`); a likely-equivalent mutant was missing | mutant list corrected, M6 and M7 named as expected survivors |
+| Draft review | consultant | MINOR: the setup was five lines, not "nine"; `Clock` is not a clock; `observe(base, x)` rewrite not explicit | claim fixed, renamed `Timeline`, rewrite stated |
+| After the change | architect | the spec expected the 7 findings to clear; the staged compare is 460 to 460 (the refactor moves the duplicated lines) | disposition on merit, row 21, no contortion |
+| Tester pass | tester | the first mutation run used a limit above the inherited `ulimit -u` and failed before Cargo | rerun with the limit at the count plus 300, not credited before |
