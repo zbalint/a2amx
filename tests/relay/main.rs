@@ -21,6 +21,24 @@ use std::sync::{
 };
 use tempfile::tempdir;
 
+fn capture_stderr(stderr: std::process::ChildStderr) -> Arc<std::sync::Mutex<String>> {
+    let stderr_text = Arc::new(std::sync::Mutex::new(String::new()));
+    let copy = Arc::clone(&stderr_text);
+    std::thread::spawn(move || {
+        let mut reader = std::io::BufReader::new(stderr);
+        let mut buffer = [0_u8; 1024];
+        while let Ok(count) = reader.read(&mut buffer) {
+            if count == 0 {
+                break;
+            }
+            copy.lock()
+                .unwrap()
+                .push_str(&String::from_utf8_lossy(&buffer[..count]));
+        }
+    });
+    stderr_text
+}
+
 // A relay mutation can leave the run task in a state where it never settles; awaiting
 // it directly would hang instead of failing. Every direct await of the relay task is
 // wrapped in this helper so the suite reports a failure in bounded time.

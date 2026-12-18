@@ -9,24 +9,45 @@ fn announced_pairing_code(lines: &std::sync::Arc<std::sync::Mutex<Vec<String>>>)
     })
 }
 
-#[tokio::test]
-async fn pairing_existing_record_warns_replaces_and_announces_after_write() {
-    let (home, daemon) = start_daemon().await;
-    let discord = FakeDiscord::new("123", 2).await;
-    valid_gateway(home.path());
-    write_file(
-        &home.path().join("state/gateway/pairing.json"),
-        r#"{"guild_id":"123","user_id":"111"}"#,
-        0o600,
-    );
-    let loaded = relay_files::load(home.path()).unwrap();
-    let announcements = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
-    let prompt = std::sync::Arc::new(std::sync::Mutex::new(None::<String>));
-    let persisted_on_success = std::sync::Arc::new(std::sync::Mutex::new(Vec::<bool>::new()));
-    let announcements_for_io = std::sync::Arc::clone(&announcements);
-    let prompt_for_io = std::sync::Arc::clone(&prompt);
-    let persisted_for_io = std::sync::Arc::clone(&persisted_on_success);
-    let home_for_io = home.path().to_owned();
+struct PairingProbe {
+    announcements: Arc<std::sync::Mutex<Vec<String>>>,
+    prompt: Arc<std::sync::Mutex<Option<String>>>,
+    persisted_on_success: Arc<std::sync::Mutex<Vec<bool>>>,
+}
+
+impl PairingProbe {
+    async fn wait_for_announcement(&self, line: &str) {
+        eventually(|| async {
+            self.announcements
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|entry| entry == line)
+                .then_some(())
+        })
+        .await;
+    }
+
+    async fn wait_for_prompt(&self, expected: &str) {
+        eventually(|| async {
+            (self.prompt.lock().unwrap().as_deref() == Some(expected)).then_some(())
+        })
+        .await;
+    }
+}
+
+fn start_probed_run(
+    home: &std::path::Path,
+    discord: &FakeDiscord,
+) -> (PairingProbe, tokio::task::JoinHandle<anyhow::Result<()>>) {
+    let loaded = relay_files::load(home).unwrap();
+    let announcements = Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+    let prompt = Arc::new(std::sync::Mutex::new(None::<String>));
+    let persisted_on_success = Arc::new(std::sync::Mutex::new(Vec::<bool>::new()));
+    let announcements_for_io = Arc::clone(&announcements);
+    let prompt_for_io = Arc::clone(&prompt);
+    let persisted_for_io = Arc::clone(&persisted_on_success);
+    let home_for_io = home.to_owned();
     let task = tokio::spawn(run(
         loaded,
         Discord::new(discord.discord_config()),
@@ -60,32 +81,88 @@ async fn pairing_existing_record_warns_replaces_and_announces_after_write() {
             }),
         },
     ));
-    let code = eventually(|| async { announced_pairing_code(&announcements) }).await;
-    let control = eventually(|| async {
-        discord
-            .channels()
-            .into_iter()
-            .find(|(_, kind, name, _)| *kind == 0 && name == "control")
-            .map(|(id, _, _, _)| id)
-    })
-    .await;
-    discord.push_message(&control, "789", &code).await.unwrap();
-    eventually(|| async {
-        (prompt.lock().unwrap().as_deref() == Some("replace Discord account 111 with 789? [y/N]"))
-            .then_some(())
-    })
-    .await;
-    let success = "paired with Discord account 789; starting the gateway (Ctrl-C stops it)";
-    eventually(|| async {
-        announcements
-            .lock()
+    (
+        PairingProbe {
+            announcements,
+            prompt,
+            persisted_on_success,
+        },
+        task,
+    )
+}
+
+fn write_binary_gateway(home: &std::path::Path, discord: &FakeDiscord) {
+    valid_gateway(home);
+    a2amx::relay_files::write_token(
+        home,
+        a2amx::config::Provider::Discord,
+        a2amx::relay_files::TokenKind::Bot,
+        "fake-token",
+    )
+    .unwrap();
+    write_file(
+        &home.join("config/gateway.toml"),
+        &format!(
+            "guild_id = \"123\"\napi_base = \"{}\"\ngateway_url = \"{}\"\n",
+            discord.api_base, discord.gateway_url
+        ),
+        0o600,
+    );
+}
+
+async fn spawn_pair_child(
+    home: &std::path::Path,
+    stdout: Stdio,
+) -> (std::process::Child, Arc<std::sync::Mutex<String>>) {
+    let home_path = home.to_owned();
+    let mut child = tokio::task::spawn_blocking(move || {
+        ProcessCommand::new(env!("CARGO_BIN_EXE_a2amx"))
+            .arg("--home")
+            .arg(home_path)
+            .args(["gateway", "run", "--pair"])
+            .stdin(Stdio::piped())
+            .stdout(stdout)
+            .stderr(Stdio::piped())
+            .spawn()
             .unwrap()
-            .iter()
-            .any(|line| line == success)
-            .then_some(())
     })
-    .await;
-    let lines = announcements.lock().unwrap().clone();
+    .await
+    .unwrap();
+    let stderr_text = capture_stderr(child.stderr.take().unwrap());
+    (child, stderr_text)
+}
+
+async fn announced_code(stderr_text: &Arc<std::sync::Mutex<String>>) -> String {
+    eventually(|| async {
+        let text = stderr_text.lock().unwrap().clone();
+        let line = text
+            .lines()
+            .find(|line| line.contains("post this code in the control channel:"))?;
+        line.rsplit_once(' ').map(|(_, code)| code.to_owned())
+    })
+    .await
+}
+
+#[tokio::test]
+async fn pairing_existing_record_warns_replaces_and_announces_after_write() {
+    let (home, daemon) = start_daemon().await;
+    let discord = FakeDiscord::new("123", 2).await;
+    valid_gateway(home.path());
+    write_file(
+        &home.path().join("state/gateway/pairing.json"),
+        r#"{"guild_id":"123","user_id":"111"}"#,
+        0o600,
+    );
+    let (probe, task) = start_probed_run(home.path(), &discord);
+    let code = eventually(|| async { announced_pairing_code(&probe.announcements) }).await;
+    let control = channel_named(&discord, "control").await;
+    discord.push_message(&control, "789", &code).await.unwrap();
+    probe
+        .wait_for_prompt("replace Discord account 111 with 789? [y/N]")
+        .await;
+    let success = "paired with Discord account 789; starting the gateway (Ctrl-C stops it)";
+    probe.wait_for_announcement(success).await;
+    let lines = probe.announcements.lock().unwrap().clone();
     let warning = "warning: this gateway is already paired with Discord account 111 in server 123; confirming a new pairing replaces it, and the old account can no longer message your agents";
     let warning_index = lines.iter().position(|line| line == warning).unwrap();
     let code_index = lines
@@ -95,7 +172,7 @@ async fn pairing_existing_record_warns_replaces_and_announces_after_write() {
     let success_index = lines.iter().position(|line| line == success).unwrap();
     assert!(warning_index < code_index);
     assert!(code_index < success_index);
-    assert_eq!(*persisted_on_success.lock().unwrap(), vec![true]);
+    assert_eq!(*probe.persisted_on_success.lock().unwrap(), vec![true]);
     let record = fs::read_to_string(home.path().join("state/gateway/pairing.json")).unwrap();
     let pairing: a2amx::relay_files::Pairing = serde_json::from_str(&record).unwrap();
     assert_eq!(pairing.workspace_id, "123");
@@ -118,74 +195,18 @@ async fn pairing_without_record_announces_after_write() {
     let (home, daemon) = start_daemon().await;
     let discord = FakeDiscord::new("123", 2).await;
     valid_gateway(home.path());
-    let loaded = relay_files::load(home.path()).unwrap();
-    let announcements = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
-    let prompt = std::sync::Arc::new(std::sync::Mutex::new(None::<String>));
-    let persisted_on_success = std::sync::Arc::new(std::sync::Mutex::new(Vec::<bool>::new()));
-    let announcements_for_io = std::sync::Arc::clone(&announcements);
-    let prompt_for_io = std::sync::Arc::clone(&prompt);
-    let persisted_for_io = std::sync::Arc::clone(&persisted_on_success);
-    let home_for_io = home.path().to_owned();
-    let task = tokio::spawn(run(
-        loaded,
-        Discord::new(discord.discord_config()),
-        Io {
-            stop: Box::pin(std::future::pending()),
-            pair: Some(a2amx::relay::PairIo {
-                announce: Box::new(move |line| {
-                    announcements_for_io.lock().unwrap().push(line.to_owned());
-                    if line
-                        == "paired with Discord account 789; starting the gateway (Ctrl-C stops it)"
-                    {
-                        let pairing =
-                            fs::read_to_string(home_for_io.join("state/gateway/pairing.json"))
-                                .ok()
-                                .and_then(|record| {
-                                    serde_json::from_str::<a2amx::relay_files::Pairing>(&record)
-                                        .ok()
-                                });
-                        persisted_for_io
-                            .lock()
-                            .unwrap()
-                            .push(pairing.is_some_and(|pairing| {
-                                pairing.workspace_id == "123" && pairing.user_id == "789"
-                            }));
-                    }
-                }),
-                confirm: Box::new(move |line| {
-                    *prompt_for_io.lock().unwrap() = Some(line.to_owned());
-                    true
-                }),
-            }),
-        },
-    ));
-    let code = eventually(|| async { announced_pairing_code(&announcements) }).await;
-    let control = eventually(|| async {
-        discord
-            .channels()
-            .into_iter()
-            .find(|(_, kind, name, _)| *kind == 0 && name == "control")
-            .map(|(id, _, _, _)| id)
-    })
-    .await;
+    let (probe, task) = start_probed_run(home.path(), &discord);
+    let code = eventually(|| async { announced_pairing_code(&probe.announcements) }).await;
+    let control = channel_named(&discord, "control").await;
     discord.push_message(&control, "789", &code).await.unwrap();
-    eventually(|| async {
-        (prompt.lock().unwrap().as_deref() == Some("bind Discord account 789? [y/N]")).then_some(())
-    })
-    .await;
+    probe
+        .wait_for_prompt("bind Discord account 789? [y/N]")
+        .await;
     let success = "paired with Discord account 789; starting the gateway (Ctrl-C stops it)";
-    eventually(|| async {
-        announcements
-            .lock()
-            .unwrap()
-            .iter()
-            .any(|line| line == success)
-            .then_some(())
-    })
-    .await;
-    let lines = announcements.lock().unwrap().clone();
+    probe.wait_for_announcement(success).await;
+    let lines = probe.announcements.lock().unwrap().clone();
     assert!(!lines.iter().any(|line| line.starts_with("warning")));
-    assert_eq!(*persisted_on_success.lock().unwrap(), vec![true]);
+    assert_eq!(*probe.persisted_on_success.lock().unwrap(), vec![true]);
     task.abort();
     let _ = task.await;
     daemon.shutdown().await.unwrap();
@@ -223,14 +244,7 @@ async fn pair_only_pairs_without_sync_or_ready_line() {
     })
     .await
     .expect("pairing announcement timeout");
-    let control = eventually(|| async {
-        discord
-            .channels()
-            .into_iter()
-            .find(|(_, kind, name, _)| *kind == 0 && name == "control")
-            .map(|(id, _, _, _)| id)
-    })
-    .await;
+    let control = channel_named(&discord, "control").await;
     discord.push_message(&control, "789", &code).await.unwrap();
     assert!(settled(task).await.is_ok());
     let lines = announcements.lock().unwrap().clone();
@@ -266,14 +280,7 @@ async fn pair_only_decline_does_not_write_pairing() {
         },
     ));
     let code = eventually(|| async { announced_pairing_code(&announcements) }).await;
-    let control = eventually(|| async {
-        discord
-            .channels()
-            .into_iter()
-            .find(|(_, kind, name, _)| *kind == 0 && name == "control")
-            .map(|(id, _, _, _)| id)
-    })
-    .await;
+    let control = channel_named(&discord, "control").await;
     discord.push_message(&control, "789", &code).await.unwrap();
     let error = settled(task).await.unwrap_err().to_string();
     assert_eq!(error, "pairing not confirmed");
@@ -345,14 +352,7 @@ async fn pairing_decline_preserves_existing_record_and_has_no_success_announceme
         },
     ));
     let code = eventually(|| async { announced_pairing_code(&announcements) }).await;
-    let control = eventually(|| async {
-        discord
-            .channels()
-            .into_iter()
-            .find(|(_, kind, name, _)| *kind == 0 && name == "control")
-            .map(|(id, _, _, _)| id)
-    })
-    .await;
+    let control = channel_named(&discord, "control").await;
     discord.push_message(&control, "789", &code).await.unwrap();
     let error = settled(task).await.unwrap_err().to_string();
     assert!(error.contains("pairing not confirmed"));
@@ -393,14 +393,7 @@ async fn pairing_rejects_invalid_author_before_confirmation_or_write() {
         },
     ));
     let code = eventually(|| async { announced_pairing_code(&announcements) }).await;
-    let control = eventually(|| async {
-        discord
-            .channels()
-            .into_iter()
-            .find(|(_, kind, name, _)| *kind == 0 && name == "control")
-            .map(|(id, _, _, _)| id)
-    })
-    .await;
+    let control = channel_named(&discord, "control").await;
     let author = "9\u{1b}[31mX";
     discord.push_message(&control, author, &code).await.unwrap();
     let error = settled(task).await.unwrap_err().to_string();
@@ -447,14 +440,7 @@ async fn pairing_true_confirmation_writes_record_with_ids() {
         })
     })
     .await;
-    let control = eventually(|| async {
-        discord
-            .channels()
-            .into_iter()
-            .find(|(_, kind, name, _)| *kind == 0 && name == "control")
-            .map(|(id, _, _, _)| id)
-    })
-    .await;
+    let control = channel_named(&discord, "control").await;
     discord
         .push_message(&control, "789", "wrong")
         .await
@@ -528,14 +514,7 @@ async fn pairing_false_confirmation_writes_no_record() {
         .1
         .trim()
         .to_owned();
-    let control = common::eventually(|| async {
-        discord
-            .channels()
-            .into_iter()
-            .find(|(_, kind, name, _)| *kind == 0 && name == "control")
-            .map(|(id, _, _, _)| id)
-    })
-    .await;
+    let control = channel_named(&discord, "control").await;
     discord
         .push_message(&control, "789", "wrong")
         .await
@@ -555,67 +534,10 @@ async fn gateway_run_pair_binary_prompts_and_writes_record() {
     // confirm writes the pairing record, and the run later stops on a signal.
     let (home, _daemon) = start_daemon().await;
     let discord = FakeDiscord::new("123", 2).await;
-    valid_gateway(home.path());
-    a2amx::relay_files::write_token(
-        home.path(),
-        a2amx::config::Provider::Discord,
-        a2amx::relay_files::TokenKind::Bot,
-        "fake-token",
-    )
-    .unwrap();
-    write_file(
-        &home.path().join("config/gateway.toml"),
-        &format!(
-            "guild_id = \"123\"\napi_base = \"{}\"\ngateway_url = \"{}\"\n",
-            discord.api_base, discord.gateway_url
-        ),
-        0o600,
-    );
-    let home_path = home.path().to_owned();
-    let mut child = tokio::task::spawn_blocking(move || {
-        ProcessCommand::new(env!("CARGO_BIN_EXE_a2amx"))
-            .arg("--home")
-            .arg(home_path)
-            .args(["gateway", "run", "--pair"])
-            .stdin(std::process::Stdio::piped())
-            .stdout(std::process::Stdio::piped())
-            .stderr(std::process::Stdio::piped())
-            .spawn()
-            .unwrap()
-    })
-    .await
-    .unwrap();
-    let stderr = child.stderr.take().unwrap();
-    let stderr_text = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
-    let copy = std::sync::Arc::clone(&stderr_text);
-    std::thread::spawn(move || {
-        let mut reader = std::io::BufReader::new(stderr);
-        let mut buffer = [0_u8; 1024];
-        while let Ok(count) = reader.read(&mut buffer) {
-            if count == 0 {
-                break;
-            }
-            copy.lock()
-                .unwrap()
-                .push_str(&String::from_utf8_lossy(&buffer[..count]));
-        }
-    });
-    let control = eventually(|| async {
-        discord
-            .channels()
-            .into_iter()
-            .find(|(_, kind, name, _)| *kind == 0 && name == "control")
-            .map(|(id, _, _, _)| id)
-    })
-    .await;
-    let code = eventually(|| async {
-        let text = stderr_text.lock().unwrap().clone();
-        let line = text
-            .lines()
-            .find(|line| line.contains("post this code in the control channel:"))?;
-        line.rsplit_once(' ').map(|(_, code)| code.to_owned())
-    })
-    .await;
+    write_binary_gateway(home.path(), &discord);
+    let (mut child, stderr_text) = spawn_pair_child(home.path(), Stdio::piped()).await;
+    let control = channel_named(&discord, "control").await;
+    let code = announced_code(&stderr_text).await;
     assert_eq!(code.len(), 12);
     assert!(
         code.as_bytes()
@@ -634,7 +556,6 @@ async fn gateway_run_pair_binary_prompts_and_writes_record() {
             .then_some(())
     })
     .await;
-    use std::io::Write as _;
     child.stdin.as_mut().unwrap().write_all(b"y\n").unwrap();
     eventually(|| async {
         let record = fs::read_to_string(home.path().join("state/gateway/pairing.json")).ok()?;
@@ -661,64 +582,38 @@ async fn gateway_run_pair_binary_prompts_and_writes_record() {
         0o600
     );
     let _ = kill_and_wait(child).await;
+}
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn gateway_run_pair_binary_declined_replacement_keeps_the_record() {
+    let (home, _daemon) = start_daemon().await;
+    let discord = FakeDiscord::new("123", 2).await;
+    write_binary_gateway(home.path(), &discord);
+    write_file(
+        &home.path().join("state/gateway/pairing.json"),
+        r#"{"guild_id":"123","user_id":"999"}"#,
+        0o600,
+    );
     let before = fs::read(home.path().join("state/gateway/pairing.json")).unwrap();
-    let home_path = home.path().to_owned();
-    let mut second = tokio::task::spawn_blocking(move || {
-        ProcessCommand::new(env!("CARGO_BIN_EXE_a2amx"))
-            .arg("--home")
-            .arg(home_path)
-            .args(["gateway", "run", "--pair"])
-            .stdin(std::process::Stdio::piped())
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::piped())
-            .spawn()
-            .unwrap()
-    })
-    .await
-    .unwrap();
-    let second_stderr = second.stderr.take().unwrap();
-    let second_text = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
-    let second_copy = std::sync::Arc::clone(&second_text);
-    std::thread::spawn(move || {
-        let mut reader = std::io::BufReader::new(second_stderr);
-        let mut buffer = [0_u8; 1024];
-        while let Ok(count) = reader.read(&mut buffer) {
-            if count == 0 {
-                break;
-            }
-            second_copy
-                .lock()
-                .unwrap()
-                .push_str(&String::from_utf8_lossy(&buffer[..count]));
-        }
-    });
-    let second_code = eventually(|| async {
-        let text = second_text.lock().unwrap().clone();
-        text.lines()
-            .find(|line| line.contains("post this code in the control channel:"))
-            .and_then(|line| line.rsplit_once(' ').map(|(_, code)| code.to_owned()))
-    })
-    .await;
-    discord
-        .push_message(&control, "999", &second_code)
-        .await
-        .unwrap();
+    let (mut child, stderr_text) = spawn_pair_child(home.path(), Stdio::null()).await;
+    let control = channel_named(&discord, "control").await;
+    let code = announced_code(&stderr_text).await;
+    discord.push_message(&control, "999", &code).await.unwrap();
     eventually(|| async {
-        let text = second_text.lock().unwrap().clone();
+        let text = stderr_text.lock().unwrap().clone();
         (text.contains(
             "warning: this gateway is already paired with Discord account 999 in server 123; confirming a new pairing replaces it, and the old account can no longer message your agents",
         ) && text.contains("replace Discord account 999 with 999? [y/N]"))
             .then_some(())
     })
     .await;
-    second.stdin.as_mut().unwrap().write_all(b"n\n").unwrap();
-    let status = tokio::task::spawn_blocking(move || second.wait().unwrap())
+    child.stdin.as_mut().unwrap().write_all(b"n\n").unwrap();
+    let status = tokio::task::spawn_blocking(move || child.wait().unwrap())
         .await
         .unwrap();
     assert!(!status.success());
     assert!(
-        second_text
+        stderr_text
             .lock()
             .unwrap()
             .contains("pairing not confirmed")
@@ -777,14 +672,7 @@ async fn pairing_accepts_the_code_with_surrounding_whitespace() {
         },
     ));
     let code = code_rx.await.unwrap();
-    let control = eventually(|| async {
-        discord
-            .channels()
-            .into_iter()
-            .find(|(_, kind, name, _)| *kind == 0 && name == "control")
-            .map(|(id, _, _, _)| id)
-    })
-    .await;
+    let control = channel_named(&discord, "control").await;
     discord
         .push_message(&control, "789", &format!("  {code}\n"))
         .await

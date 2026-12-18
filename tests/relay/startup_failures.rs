@@ -274,24 +274,6 @@ async fn a_failed_idle_tick_marks_relay_broken_and_reconnects() {
     restarted.shutdown().await.unwrap();
 }
 
-fn capture_stderr(stderr: std::process::ChildStderr) -> Arc<std::sync::Mutex<String>> {
-    let stderr_text = Arc::new(std::sync::Mutex::new(String::new()));
-    let copy = Arc::clone(&stderr_text);
-    std::thread::spawn(move || {
-        let mut reader = std::io::BufReader::new(stderr);
-        let mut buffer = [0_u8; 1024];
-        while let Ok(count) = reader.read(&mut buffer) {
-            if count == 0 {
-                break;
-            }
-            copy.lock()
-                .unwrap()
-                .push_str(&String::from_utf8_lossy(&buffer[..count]));
-        }
-    });
-    stderr_text
-}
-
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_initial_sync_failure_is_logged_before_the_ready_line() {
     let Some((home, daemon)) = common::start_confined_daemon().await else {

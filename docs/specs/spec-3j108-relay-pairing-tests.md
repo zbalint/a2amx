@@ -74,3 +74,27 @@ Probes before the lock recorded in the assignment event: `rg -n 'name == "contro
 ## 7. Order of side effects
 
 Test-only. The binary tests start a temp daemon and the built `a2amx`, as today; no new filesystem, process or network effect except the declined-replacement test now writing its own `pairing.json` before its child starts.
+
+## Review record
+
+Models: architect Claude Sonnet 5.5 (`claude-sonnet-5-5`); consultant `claude-opus-5-5`; developer harness `agy`, Gemini 4 Hydrogen (Medium); tester harness `omp`, `openai-codex/gpt-5.6-luna`.
+
+BLOCKED/amend cycles: 0. Fix requests after the implementation: 0.
+
+Result: `tests/relay/pairing.rs` 798 to 686 lines, 12 tests became 13 (the binary test split in two, the second one starts from a test-written record). New items: `PairingProbe` with `wait_for_announcement` and `wait_for_prompt`, `start_probed_run`, `write_binary_gateway`, `spawn_pair_child`, `announced_code`, and the stderr capture moved from `tests/relay/startup_failures.rs` into `tests/relay/main.rs` as the one `capture_stderr` both files use; ten inline control-channel lookups replaced by `channel_named` (11 calls in the file). CodeScene 444 to 439: three Large Methods, the Complex Method and the Bumpy Road cleared, nothing added; `Low Cohesion` (file level, out of reach) remains and the file scores 8.81.
+
+Time: developer about 26 min; tester 1 h 01 min (two invalid harness setups were discarded and rerun, plus one mistaken contamination alarm, see the table).
+
+Mutants: developer M1, M6, M7 killed. Tester M1 to M10 and its own M11 (`event.channel == control.id` made true, killed by `pairing_guards::pairing_rejects_the_code_from_another_channel`), all isolated, on the candidate and on the base: all killed on both; M4 and M7 end in a bounded timeout because the binary child waits (a kill by timeout, no leaked process after cleanup). Lost-pin check: `tests/gateway_background.rs` `pair_handover_runs_background_gateway_after_confirmation` runs here (not skipped) and is killed by the mode mutant (M8) and by a mutant that makes `write_pairing` write invalid JSON, on both sides, so the cross-process write-then-load path the old second child proved is still pinned. Architect 1: the author-validity check in `src/relay.rs` (`if !chat.valid_user_id(&author)`) disabled, killed by `pairing_rejects_invalid_author_before_confirmation_or_write` and the two `pairing_guards` author tests; file restored by sha256. Architect full run: rc 0, 75 suites.
+
+| Where found | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| Draft review | consultant | HIGH: the acceptance count of `channel_named(&discord, "control")` was 10; the file has 11 (nine non-binary tests plus one in each binary test), and a zero-match `rg -c` must not be chained with `&&` | count 11, chaining note |
+| Draft review | consultant | MEDIUM: M3 mutant not concrete (reorder), item 2 contradicted itself about what the probe helper covers (load and spawn were outside it) | M3 is "move `write_pairing` into `run()` after the announce"; `start_probed_run` covers `load`, the cells, the `PairIo` and the spawn; wait methods named |
+| Draft review | consultant | MEDIUM: mutant anchors off (M1 L430-435, M5 L443-445, M8 `relay_files.rs:170`, M10 `random_hex::<6>` L436), M4 also kills two more tests | anchors and killers corrected |
+| Draft review | consultant | MEDIUM: the base's second binary child pinned that a binary-written record loads in a later process; the spec called the split lossless | the same path is pinned by `gateway_background.rs` `pair_handover...` (returns early without bubblewrap): claims row 8, the tester confirms it runs and mutates it |
+| Draft review | consultant | LOW: wording and imports (no Code Duplication row existed for this file; use full `std::path::Path` and `std::sync::Mutex`; `write_binary_gateway` should call `valid_gateway`; a panic leaks a child as in base) | folded |
+| Architect pre-push (Sonar) | Sonar | the new-code duplication gate failed (8.3% against 3%): `spawn_pair_child` repeated the 14-line stderr reader that `capture_stderr` in `startup_failures.rs` already holds; the spec's reuse table, the consultant and the developer all missed it (the claims table had no row for it) | the helper moved to `tests/relay/main.rs` (one definition, two callers), files `main.rs`, `startup_failures.rs`, `pairing.rs`; architect change under the tiny-change exception (a mechanical move, no behavior change), relay suite 88 passed, clippy, fmt, CodeScene unchanged |
+| Tester pass | tester | reported a mutation found in the shared `src/relay.rs` as its own contamination; it was the architect's spot-check mutant, restored by sha256 right after the run | tester told (m_14150), no diff effect; a mutant in the checkout needs a message to a tester that is running |
+
+Change tags: the probe helper, `channel_named` reuse and the binary split are `engineering` (the two probe tests shared about fifty lines; the binary test mixed a prompt scenario and a decline scenario); the declined-replacement test is new coverage of the decline path in the binary, not a CodeScene move.
