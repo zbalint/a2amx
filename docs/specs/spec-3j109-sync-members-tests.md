@@ -90,3 +90,27 @@ The scan of the first implementation (439 to 435) cleared both Large Methods and
 Acceptance addition: after the change `rg -n "loop \{" tests/relay/sync_and_members.rs` shows only the `unlisted_agent_channel_is_unbound` loop, and the CodeScene staged compare shows the Bumpy Road row for the file gone (a prediction; if it stays, the architect decides on merit).
 
 Resolution of the developer's BLOCKED (m_14166, verified): `common::eventually` takes an `FnMut() -> Fut`, and an async block that borrows `q_client` mutably cannot escape the closure (`captured variable cannot escape FnMut closure body`); the architect's item 2 for the `submitted` poll was wrong. Decision: the first two replacements stand (the `u-pause` channel wait and the `q_channel` post wait use `eventually`); the `MessageStatus` `submitted` poll keeps its `tokio::time::timeout` loop, and `rg -n "loop \{" tests/relay/sync_and_members.rs` shows two loops (that poll and the `unlisted_agent_channel_is_unbound` loop). The architect's scan of that state (439 to 434) shows the Bumpy Road row of the file gone. Two other copies of the same status poll exist (`SeamFixture::wait_for_state` in `provider_seam.rs:313`, and a 5 s free function in `bot_reply.rs:115`); sharing one is a later spec with those files' Large Methods.
+
+## Review record
+
+Models: architect Claude Sonnet 5.5 (`claude-sonnet-5-5`); consultant `claude-opus-5-5`; developer harness `agy`, Gemini 4 Hydrogen (Medium); tester harness `omp`, `openai-codex/gpt-5.6-luna`.
+
+BLOCKED/amend cycles: 1 BLOCKED (Amendment 1's third item could not compile) and 2 amendments (Amendment 1 and its resolution). Fix requests after the implementation: 1 (the polling loops).
+
+Result: `tests/relay/sync_and_members.rs` 450 to 386 lines, 6 tests became 7 (the pause test split in two); `tests/relay/main.rs` gained `LeasedAgent` and `start_leased_agent` (35 lines, 223 total), which `bot_reply.rs` (319) and `provider_seam.rs` (742) now call instead of their own 13-line copies; `AgentRelay` fixture and `start_leaving_agent` stay local. CodeScene 439 to 434: Large Method x2, Complex Method and Bumpy Road on `sync_and_members.rs`, one Large Method on `provider_seam.rs`; nothing added.
+
+Time: developer about 24 min for the implementation, then one fix request and one BLOCKED round (about 10 min together); tester 67 min 39 s (a process-limit setup issue, see the table, and two discarded setups).
+
+Mutants: developer M1, M2, M7 killed. Tester M1 to M7, all isolated, on the candidate and the base: killed on both, M3 only by the pending-message test and M4 only by the channel test, as the spec predicts; a `start_leased_agent` wrong-team mutant killed by tests of all three files (`bot_reply`, `provider_seam`, `sync_and_members`). M8 (the fixture's `member_check` slowed to 2 s) survived on the candidate and failed on the base through accumulated wait time: ledger row, unobservable. Architect 1: `bind_channel` disabled in `sync` (`src/relay.rs:322`), killed by five tests (`outbound_and_reconnect`, `provider_seam`, `inbound_failures`); file restored by sha256. Architect full run: rc 0, 75 suites.
+
+| Where found | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| Draft review | consultant | HIGH: `AgentRelay` lacked the `control` id the inbound test needs; acceptance count 4 depended on it | `control` and `q_channel` stored in the fixture |
+| Draft review | consultant | HIGH: the fixture's first 13 statements duplicate `BotReplyFixture` and `SeamFixture` (Sonar duplication risk, the 3j108 lesson) | one shared `start_leased_agent` in `main.rs`, three callers; scope widened to `bot_reply.rs` and `provider_seam.rs` (first 13 lines each) |
+| Draft review | consultant | MEDIUM: `dead_code` on a never-read field; `let Some(mut relay)` needed; "no longer creates the other's agent" was half false; M1 also killed by `inbound_failures.rs`; M8 is a test-config mutant | folded |
+| Implementation | architect (scan) | Bumpy Road row stayed on the pending-message test: two hand-written polling loops duplicate `common::eventually`; the spec and the consultant asked to keep them | Amendment 1 (reuse `eventually`) |
+| Implementation | developer | BLOCKED: `eventually` cannot take a closure borrowing `&mut q_client` (`captured variable cannot escape FnMut closure body`); the amendment's third item was wrong | resolution: the `submitted` poll keeps its loop; two of three loops use `eventually`; the architect's scan shows the Bumpy Road row gone |
+| Tester pass | tester | M8 survived on the candidate (see above) | ledger row, unobservable |
+| Tester pass | tester | its hard `NPROC` was 306, so the rule's `current + 300` (307) could not be set; the pass stopped | architect authorized 306 (a tighter bound), the pass resumed; about 25 min lost |
+
+Change tags: the shared `start_leased_agent` (three copies became one), `AgentRelay`, the two-test split and `eventually` reuse are `engineering`; the amendment's `eventually` swap was made to remove duplicated polling, confirmed by the scan, not to chase the row. Remaining copies of the same status poll (`provider_seam.rs:313`, `bot_reply.rs:115`) are noted for a later spec.

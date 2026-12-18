@@ -35,21 +35,13 @@ impl BotReplyFixture {
         fail_send_on: Option<usize>,
         gateway_toml: &str,
     ) -> Option<Self> {
-        let (home, daemon) = common::start_confined_daemon().await?;
-        let mut admin = a2amx::client::Client::connect(home.path()).await.unwrap();
-        let fixture = tempdir().unwrap();
-        let (_session, token) = common::create_confined_with_token(
-            &mut admin,
-            fixture.path(),
-            agent_name,
-            Some(RemoteMode::Both),
-            Some(common::team_scope(team)),
-            a2amx::harness::Harness::Generic,
-            Some(a2amx::harness::Deliver::Hold),
-        )
-        .await;
-        let mut gw = common::gateway(home.path(), daemon.addrs()[0]).await;
-        common::issue_and_redeem(&mut admin, &mut gw, team).await;
+        let LeasedAgent {
+            home,
+            fixture,
+            daemon,
+            token,
+            ..
+        } = start_leased_agent(team, agent_name).await?;
 
         let layout = a2amx::layout::Layout::new(home.path().to_owned());
         layout.ensure().unwrap();

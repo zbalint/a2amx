@@ -2,6 +2,90 @@ use a2amx::discord::Discord;
 
 use super::*;
 
+struct AgentRelay {
+    agent: LeasedAgent,
+    discord: FakeDiscord,
+    control: String,
+    q_channel: String,
+    task: tokio::task::JoinHandle<anyhow::Result<()>>,
+    _stop: tokio::sync::oneshot::Sender<()>,
+}
+
+impl AgentRelay {
+    async fn pause_members(&self) {
+        let pause_checks = self.discord.set_member_count(3).await;
+        wait_for_member_checks(&self.discord, pause_checks).await;
+    }
+
+    async fn shut_down(self) {
+        self.task.abort();
+        let _ = self.task.await;
+        self.agent.daemon.shutdown().await.unwrap();
+    }
+}
+
+async fn start_agent_relay() -> Option<AgentRelay> {
+    let agent = start_leased_agent("q-team", "q-pause").await?;
+    let discord = FakeDiscord::new("123", 2).await;
+    write_paired_gateway(
+        agent.home.path(),
+        "guild_id = \"123\"\nsync = \"10ms\"\nidle = \"10ms\"\nmember_check = \"20ms\"\nreconnect = \"50ms\"\n",
+    );
+    let (_stop, task) = spawn_relay(agent.home.path(), &discord);
+    let control = channel_named(&discord, "control").await;
+    let q_channel = channel_named(&discord, "q-pause").await;
+    Some(AgentRelay {
+        agent,
+        discord,
+        control,
+        q_channel,
+        task,
+        _stop,
+    })
+}
+
+async fn start_leaving_agent(admin: &mut a2amx::client::Client, fixture: &std::path::Path) {
+    let credentials = tempfile::NamedTempFile::new_in(fixture).unwrap();
+    let response = admin
+        .request(Request::Confine {
+            confine: a2amx::confine::ConfineRequest::default(),
+            request: Box::new(Request::NewSession(NewSession {
+                argv: vec![
+                    "sh".into(),
+                    "-c".into(),
+                    "printf '%s\\n%s\\n' \"$A2AMX_TOKEN\" \"$A2AMX_ADDR\" > \"$OUT\"; sleep 1"
+                        .into(),
+                ],
+                cols: 40,
+                rows: 10,
+                cwd: Some(fixture.to_string_lossy().into_owned()),
+                env: vec![(
+                    "OUT".into(),
+                    credentials.path().to_string_lossy().into_owned(),
+                )],
+                name: Some("leaving-agent".into()),
+                harness: a2amx::harness::Harness::Generic,
+                deliver: Some(a2amx::harness::Deliver::Hold),
+                team: Some(common::team_scope("unbind-team")),
+                remote: Some(RemoteMode::Both),
+                ..NewSession::default()
+            })),
+        })
+        .await
+        .unwrap_or_else(|error| panic!("confined session creation errored: {error:?}"));
+    let Response::Created { .. } = response else {
+        panic!("confined session creation failed: {response:?}");
+    };
+    let (_token, _addr) = eventually(|| async {
+        let text = std::fs::read_to_string(credentials.path()).ok()?;
+        let mut lines = text.lines();
+        let token = lines.next()?.to_owned();
+        let addr = lines.next()?.parse::<std::net::SocketAddr>().ok()?;
+        (token.len() == 64).then_some((token, addr))
+    })
+    .await;
+}
+
 #[tokio::test]
 async fn relay_starts_syncs_control_channel_and_stops() {
     let (home, daemon) = start_daemon().await;
@@ -95,34 +179,12 @@ async fn unpaired_relay_refuses_without_pairing_record() {
 async fn member_limit_pauses_inbound_and_resumes_at_limit() {
     let (home, daemon) = start_daemon().await;
     let discord = FakeDiscord::new("123", 2).await;
-    valid_gateway(home.path());
-    write_file(
-        &home.path().join("config/gateway.toml"),
+    write_paired_gateway(
+        home.path(),
         "guild_id = \"123\"\nmember_check = \"10ms\"\nsync = \"10ms\"\nidle = \"10ms\"\n",
-        0o600,
     );
-    write_file(
-        &home.path().join("state/gateway/pairing.json"),
-        r#"{"guild_id":"123","user_id":"456"}"#,
-        0o600,
-    );
-    let loaded = relay_files::load(home.path()).unwrap();
-    let task = tokio::spawn(run(
-        loaded,
-        Discord::new(discord.discord_config()),
-        Io {
-            stop: Box::pin(std::future::pending()),
-            pair: None,
-        },
-    ));
-    let control = eventually(|| async {
-        discord
-            .channels()
-            .into_iter()
-            .find(|(_, kind, name, _)| *kind == 0 && name == "control")
-            .map(|(id, _, _, _)| id)
-    })
-    .await;
+    let (_stop, task) = spawn_relay(home.path(), &discord);
+    let control = channel_named(&discord, "control").await;
     let pause_checks = discord.set_member_count(3).await;
     wait_for_member_checks(&discord, pause_checks).await;
     let event_checks = discord.member_count_requests();
@@ -149,109 +211,77 @@ async fn member_limit_pauses_inbound_and_resumes_at_limit() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn member_pause_holds_agent_delivery_and_channels() {
-    let Some((home, daemon)) = common::start_confined_daemon().await else {
+async fn member_pause_holds_inbound_messages_and_channel_creation() {
+    let Some(mut relay) = start_agent_relay().await else {
         return;
     };
-    let discord = FakeDiscord::new("123", 2).await;
-    let mut admin = a2amx::client::Client::connect(home.path()).await.unwrap();
-    let q_fixture = tempdir().unwrap(); // pre-pause agent: leased and known to the relay's first sync
-    let (_q_session, q_token) = common::create_confined_with_token(
-        &mut admin,
-        q_fixture.path(),
-        "q-pause",
-        Some(RemoteMode::Both),
-        Some(common::team_scope("q-team")),
-        a2amx::harness::Harness::Generic,
-        Some(a2amx::harness::Deliver::Hold),
-    )
-    .await;
-    let mut gw = common::gateway(home.path(), daemon.addrs()[0]).await;
-    common::issue_and_redeem(&mut admin, &mut gw, "q-team").await;
-    valid_gateway(home.path());
-    write_file(
-        &home.path().join("config/gateway.toml"),
-        "guild_id = \"123\"\nsync = \"10ms\"\nidle = \"10ms\"\nmember_check = \"20ms\"\nreconnect = \"50ms\"\n",
-        0o600,
-    );
-    write_file(
-        &home.path().join("state/gateway/pairing.json"),
-        r#"{"guild_id":"123","user_id":"456"}"#,
-        0o600,
-    );
-    let loaded = relay_files::load(home.path()).unwrap();
-    let task = tokio::spawn(run(
-        loaded,
-        Discord::new(discord.discord_config()),
-        Io {
-            stop: Box::pin(std::future::pending()),
-            pair: None,
-        },
-    ));
-    let control = eventually(|| async {
-        discord
-            .channels()
-            .into_iter()
-            .find(|(_, kind, name, _)| *kind == 0 && name == "control")
-            .map(|(id, _, _, _)| id)
-    })
-    .await;
-    let _q_channel = eventually(|| async {
-        discord
-            .channels()
-            .into_iter()
-            .find(|(_, kind, name, _)| *kind == 0 && name == "q-pause")
-            .map(|(id, _, _, _)| id)
-    })
-    .await;
-
-    // Values at paused depth frame:
-    let pause_checks = discord.set_member_count(3).await;
-    wait_for_member_checks(&discord, pause_checks).await;
-    if !discord.posts(&control).is_empty() {
+    relay.pause_members().await;
+    if !relay.discord.posts(&relay.control).is_empty() {
         panic!(
             "unexpected control posts before the pause push: {:?}",
-            discord.posts(&control)
+            relay.discord.posts(&relay.control)
         );
     }
-    let event_checks = discord.member_count_requests();
-    discord
-        .push_message(&control, "456", "held while paused")
+    let event_checks = relay.discord.member_count_requests();
+    relay
+        .discord
+        .push_message(&relay.control, "456", "held while paused")
         .await
         .unwrap();
-    wait_for_member_checks(&discord, event_checks).await;
+    wait_for_member_checks(&relay.discord, event_checks).await;
     assert!(
-        discord.posts(&control).is_empty(),
+        relay.discord.posts(&relay.control).is_empty(),
         "inbound dropped while paused, posts: {:?}",
-        discord.posts(&control)
+        relay.discord.posts(&relay.control)
     );
     // A new agent marked remote during the pause: the paused sync must not ensure its
     // channel; the fact that a bound channel exists proves paused still creating a channel.
     let u_fixture = tempdir().unwrap(); // post-pause agent
     let _u_session = common::create_confined_with_team(
-        &mut admin,
+        &mut relay.agent.admin,
         u_fixture.path(),
         "u-pause",
         Some(RemoteMode::Both),
         Some(common::team_scope("u-team")),
     )
     .await;
-    common::issue_and_redeem(&mut admin, &mut gw, "u-team").await;
-    let sync_checks = discord.member_count_requests();
-    wait_for_member_checks(&discord, sync_checks).await;
+    common::issue_and_redeem(&mut relay.agent.admin, &mut relay.agent.gateway, "u-team").await;
+    let sync_checks = relay.discord.member_count_requests();
+    wait_for_member_checks(&relay.discord, sync_checks).await;
     assert!(
-        !discord
+        !relay
+            .discord
             .channels()
             .iter()
             .any(|(_, _, name, _)| name == "u-pause"),
         "paused sync must not create channels"
     );
+    let resume_checks = relay.discord.set_member_count(2).await;
+    wait_for_member_checks(&relay.discord, resume_checks).await;
+    eventually(|| async {
+        relay
+            .discord
+            .channels()
+            .iter()
+            .any(|(_, _, name, _)| name == "u-pause")
+            .then_some(())
+    })
+    .await;
+    relay.shut_down().await;
+}
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn member_pause_holds_a_pending_agent_message_until_resume() {
+    let Some(relay) = start_agent_relay().await else {
+        return;
+    };
+    relay.pause_members().await;
     // A pending agent message while paused: the paused pump must not post it; resuming
-    // count returns to a sync that ensures u-pause and a pump that delivers the body.
-    let mut q_client = a2amx::client::Client::connect_addr(daemon.addrs()[0], &q_token)
-        .await
-        .unwrap();
+    // count returns to a pump that delivers the body.
+    let mut q_client =
+        a2amx::client::Client::connect_addr(relay.agent.daemon.addrs()[0], &relay.agent.token)
+            .await
+            .unwrap();
     let q_id = match q_client
         .request(Request::SendMessage {
             to: "human:owner".into(),
@@ -264,43 +294,16 @@ async fn member_pause_holds_agent_delivery_and_channels() {
         Response::Accepted { id, .. } => id,
         response => panic!("unexpected human send response: {response:?}"),
     };
-    let pump_checks = discord.member_count_requests();
-    wait_for_member_checks(&discord, pump_checks).await;
-    let q_channel = discord
-        .channels()
-        .into_iter()
-        .find(|(_, kind, name, _)| *kind == 0 && name == "q-pause")
-        .map(|(id, _, _, _)| id)
-        .unwrap();
+    let pump_checks = relay.discord.member_count_requests();
+    wait_for_member_checks(&relay.discord, pump_checks).await;
     assert!(
-        discord.posts(&q_channel).is_empty(),
+        relay.discord.posts(&relay.q_channel).is_empty(),
         "paused pump must not post the pending human message"
     );
-
-    let resume_checks = discord.set_member_count(2).await;
-    wait_for_member_checks(&discord, resume_checks).await;
-    tokio::time::timeout(std::time::Duration::from_secs(10), async {
-        loop {
-            let has_u = discord
-                .channels()
-                .iter()
-                .any(|(_, _, name, _)| name == "u-pause");
-            let q_channel = discord
-                .channels()
-                .into_iter()
-                .find(|(_, kind, name, _)| *kind == 0 && name == "q-pause")
-                .map(|(id, _, _, _)| id);
-            let posted = q_channel
-                .as_deref()
-                .is_some_and(|channel| !discord.posts(channel).is_empty());
-            if has_u && posted {
-                break;
-            }
-            tokio::task::yield_now().await;
-        }
-    })
-    .await
-    .unwrap();
+    let resume_checks = relay.discord.set_member_count(2).await;
+    wait_for_member_checks(&relay.discord, resume_checks).await;
+    eventually(|| async { (!relay.discord.posts(&relay.q_channel).is_empty()).then_some(()) })
+        .await;
     // The delivered message is recorded submitted by the daemon.
     tokio::time::timeout(std::time::Duration::from_secs(10), async {
         loop {
@@ -319,9 +322,7 @@ async fn member_pause_holds_agent_delivery_and_channels() {
     .await
     .unwrap();
     drop(q_client);
-    task.abort();
-    let _ = task.await;
-    daemon.shutdown().await.unwrap();
+    relay.shut_down().await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -332,80 +333,15 @@ async fn unlisted_agent_channel_is_unbound() {
     let discord = FakeDiscord::new("123", 2).await;
     let mut admin = a2amx::client::Client::connect(home.path()).await.unwrap();
     let fixture = tempdir().unwrap();
-    let credentials = tempfile::NamedTempFile::new_in(fixture.path()).unwrap();
-    let response = admin
-        .request(Request::Confine {
-            confine: a2amx::confine::ConfineRequest::default(),
-            request: Box::new(Request::NewSession(NewSession {
-                argv: vec![
-                    "sh".into(),
-                    "-c".into(),
-                    "printf '%s\\n%s\\n' \"$A2AMX_TOKEN\" \"$A2AMX_ADDR\" > \"$OUT\"; sleep 1"
-                        .into(),
-                ],
-                cols: 40,
-                rows: 10,
-                cwd: Some(fixture.path().to_string_lossy().into_owned()),
-                env: vec![(
-                    "OUT".into(),
-                    credentials.path().to_string_lossy().into_owned(),
-                )],
-                reset: vec![],
-                control_from: vec![],
-                watch: vec![],
-                activity: None,
-                heartbeat: None,
-                name: Some("leaving-agent".into()),
-                harness: a2amx::harness::Harness::Generic,
-                deliver: Some(a2amx::harness::Deliver::Hold),
-                team: Some(common::team_scope("unbind-team")),
-                role: None,
-                remote: Some(RemoteMode::Both),
-            })),
-        })
-        .await
-        .unwrap_or_else(|error| panic!("confined session creation errored: {error:?}"));
-    let Response::Created { .. } = response else {
-        panic!("confined session creation failed: {response:?}");
-    };
-    let (_token, _addr) = eventually(|| async {
-        let text = std::fs::read_to_string(credentials.path()).ok()?;
-        let mut lines = text.lines();
-        let token = lines.next()?.to_owned();
-        let addr = lines.next()?.parse::<std::net::SocketAddr>().ok()?;
-        (token.len() == 64).then_some((token, addr))
-    })
-    .await;
+    start_leaving_agent(&mut admin, fixture.path()).await;
     let mut gw = common::gateway(home.path(), daemon.addrs()[0]).await;
     common::issue_and_redeem(&mut admin, &mut gw, "unbind-team").await;
-    valid_gateway(home.path());
-    write_file(
-        &home.path().join("config/gateway.toml"),
+    write_paired_gateway(
+        home.path(),
         "guild_id = \"123\"\nsync = \"10ms\"\nidle = \"10ms\"\nmember_check = \"50ms\"\nreconnect = \"50ms\"\n",
-        0o600,
     );
-    write_file(
-        &home.path().join("state/gateway/pairing.json"),
-        r#"{"guild_id":"123","user_id":"456"}"#,
-        0o600,
-    );
-    let loaded = relay_files::load(home.path()).unwrap();
-    let task = tokio::spawn(run(
-        loaded,
-        Discord::new(discord.discord_config()),
-        Io {
-            stop: Box::pin(std::future::pending()),
-            pair: None,
-        },
-    ));
-    let _control = eventually(|| async {
-        discord
-            .channels()
-            .into_iter()
-            .find(|(_, kind, name, _)| *kind == 0 && name == "control")
-            .map(|(id, _, _, _)| id)
-    })
-    .await;
+    let (_stop, task) = spawn_relay(home.path(), &discord);
+    let _control = channel_named(&discord, "control").await;
     // Correct behavior: while the agent is listed its channel is bound; once the
     // session exits the next sync tick binds no more. The paired-author message in
     // that channel then always becomes the not-linked fixed line, and the mutation

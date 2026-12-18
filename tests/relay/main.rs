@@ -176,6 +176,41 @@ async fn settled_rx(rx: tokio::sync::oneshot::Receiver<anyhow::Result<()>>) -> a
         .expect("relay thread finished without panic")
 }
 
+struct LeasedAgent {
+    home: tempfile::TempDir,
+    fixture: tempfile::TempDir,
+    daemon: a2amx::daemon::Daemon,
+    admin: a2amx::client::Client,
+    gateway: a2amx::client::Client,
+    token: String,
+}
+
+async fn start_leased_agent(team: &str, agent_name: &str) -> Option<LeasedAgent> {
+    let (home, daemon) = common::start_confined_daemon().await?;
+    let mut admin = a2amx::client::Client::connect(home.path()).await.unwrap();
+    let fixture = tempdir().unwrap();
+    let (_session, token) = common::create_confined_with_token(
+        &mut admin,
+        fixture.path(),
+        agent_name,
+        Some(RemoteMode::Both),
+        Some(common::team_scope(team)),
+        a2amx::harness::Harness::Generic,
+        Some(a2amx::harness::Deliver::Hold),
+    )
+    .await;
+    let mut gateway = common::gateway(home.path(), daemon.addrs()[0]).await;
+    common::issue_and_redeem(&mut admin, &mut gateway, team).await;
+    Some(LeasedAgent {
+        home,
+        fixture,
+        daemon,
+        admin,
+        gateway,
+        token,
+    })
+}
+
 mod bot_reply;
 mod config_loading;
 mod gateway_token_and_client;

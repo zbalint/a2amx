@@ -229,21 +229,13 @@ struct SeamFixture {
 
 impl SeamFixture {
     async fn start(team: &str, agent_name: &str, fail_send_on: Option<usize>) -> Option<Self> {
-        let (home, daemon) = common::start_confined_daemon().await?;
-        let mut admin = a2amx::client::Client::connect(home.path()).await.unwrap();
-        let fixture = tempdir().unwrap();
-        let (_session, token) = common::create_confined_with_token(
-            &mut admin,
-            fixture.path(),
-            agent_name,
-            Some(RemoteMode::Both),
-            Some(common::team_scope(team)),
-            a2amx::harness::Harness::Generic,
-            Some(a2amx::harness::Deliver::Hold),
-        )
-        .await;
-        let mut gw = common::gateway(home.path(), daemon.addrs()[0]).await;
-        common::issue_and_redeem(&mut admin, &mut gw, team).await;
+        let LeasedAgent {
+            home,
+            fixture,
+            daemon,
+            token,
+            ..
+        } = start_leased_agent(team, agent_name).await?;
         valid_gateway(home.path());
         write_file(
             &home.path().join("config/gateway.toml"),
