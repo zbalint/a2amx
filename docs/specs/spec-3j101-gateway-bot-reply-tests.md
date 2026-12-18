@@ -50,3 +50,26 @@ Everything outside the one file, the fake-daemon test, assertion changes, a spli
 | `Stack::agent` passes `Harness::Generic` and no deliver, the same as the base; `Stack::gateway` builds `gateway-seen.json`, `UOWNER`, `CCTRL` | `tests/common/gateway_stack.rs` L51-75, `tests/gateway_bot_reply.rs` L23-31, L40-46 | read |
 | `Outbound` and `Next` derive `Clone`, `PartialEq`, `Eq`, `Debug` | `src/gateway.rs` L33, L41 | read |
 | only one fake_discord test is added by `tests/common` (6 list entries) | `tests/common/fake_discord.rs` L22 | probed |
+
+## Review record
+
+Models: architect Claude Sonnet 5.5 (`claude-sonnet-5-5`); consultant `claude-opus-5-5`; developer harness `agy`, Gemini 4 Hydrogen (Medium); tester harness `omp`, `openai-codex/gpt-5.6-luna`.
+
+BLOCKED/amend cycles: 0. Fix requests after the implementation: 0.
+
+Result: `tests/gateway_bot_reply.rs` 350 to 227 lines, same 5 tests plus the common fake_discord entry (6 listed). CodeScene 465 to 464: the Large Method (83 lines at L17) cleared, nothing added. Advisory file score 10.00.
+
+Time: developer about 30 min (including a full `cargo test --no-fail-fast`); tester about 40 min.
+
+Mutants: developer 1 (bot tag disabled, killed by three tests). Tester 9 plus 2 on the new helpers: G1 no bot tag, G2 wrong bot id, G3 unknown-bot drop acknowledgement, G5 human message tagged, `expect_sent` without `outbound_done`, `send` ignoring the subject: killed. Survivors, all also surviving on the base copy of the file: G4a/G4b `MAX_CHAT_CHARS` 2000 to 2001 and to 1999, and G6 exact bot lookup replaced by a prefix match (`name.starts_with(bot)`). No test has an exact boundary body for the split, and none sends to a bot whose name extends an allowed bot's name. Both are gaps on the outbound message-delivery path, recorded in `docs/verification-debt.md`; the owner decides whether they stay open.
+
+| Where found | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| Draft review | consultant | MED: the draft left the fixture's drop order to the developer and had `BotReply` own the `Stack` (a one-line `shutdown` pass-through) | sibling `AwayFixture` shape: the test owns the `Stack` (architect miss) |
+| Draft review | consultant | MED: `send` and `deliver` duplicated `send_to_human` and `expect_sent` in the away-tags file without saying so | spec names the deliberate local copy (subject parameter; `tests/common` out of scope) and uses the sibling name and `&Outbound` (architect miss) |
+| Draft review | consultant | LOW: the setup-order change (sender connected before pairing) was undeclared; the import pruning was not listed | declared and listed |
+| Implementation | developer | the full run had one `tests/presence` failure (`viewer_attach_keeps_input_read_only_while_sizing_session`, size 80x20 vs 100x30) | passed standalone 29/29: a timing flake under load, recorded |
+| Tester pass | tester | the first Cargo runs inherited a stale `CARGO_TARGET_DIR` (`target/scratch/3j79-target`) and were not credited; one cleanup command referenced a missing backup | reran with `env -u CARGO_TARGET_DIR`; no shared-checkout impact |
+| Tester pass | tester | G4 and G6 survive (also on the base) | ledger rows, gap on the delivery path |
+
+Change tags: the `BotReply` fixture, `bot_reply`, `send` and `expect_sent` are `engineering` (one setup instead of four, the Large Method cleared by removing the repeated setup). No cs-driven change.
