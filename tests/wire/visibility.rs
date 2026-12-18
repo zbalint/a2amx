@@ -1,7 +1,18 @@
 use super::*;
+use serde::{Serialize, de::DeserializeOwned};
+use std::fmt::Debug;
+
+#[allow(clippy::unwrap_used)]
+fn assert_exact_json<T: Serialize + DeserializeOwned + PartialEq + Debug>(
+    value: &T,
+    json: serde_json::Value,
+) {
+    assert_eq!(serde_json::to_value(value).unwrap(), json);
+    assert_eq!(serde_json::from_value::<T>(json).unwrap(), *value);
+}
 
 #[test]
-fn additive_visibility_fields_round_trip() {
+fn accepted_response_has_exact_json_with_and_without_owner_presence() {
     let accepted = Response::Accepted {
         id: "m_2".into(),
         recipient_hold: Some("deliver_hold".into()),
@@ -14,11 +25,7 @@ fn additive_visibility_fields_round_trip() {
         "recipient_hold": "deliver_hold",
         "owner_present": "owner is present",
     });
-    assert_eq!(serde_json::to_value(&accepted).unwrap(), accepted_json);
-    assert_eq!(
-        serde_json::from_value::<Response>(accepted_json).unwrap(),
-        accepted
-    );
+    assert_exact_json(&accepted, accepted_json);
     let accepted_without_owner = Response::Accepted {
         id: "m_3".into(),
         recipient_hold: None,
@@ -29,15 +36,11 @@ fn additive_visibility_fields_round_trip() {
         "type": "accepted",
         "id": "m_3",
     });
-    assert_eq!(
-        serde_json::to_value(&accepted_without_owner).unwrap(),
-        accepted_without_owner_json
-    );
-    assert_eq!(
-        serde_json::from_value::<Response>(accepted_without_owner_json).unwrap(),
-        accepted_without_owner
-    );
+    assert_exact_json(&accepted_without_owner, accepted_without_owner_json);
+}
 
+#[test]
+fn sessions_response_has_exact_json_for_a_held_session() {
     let sessions = Response::Sessions {
         sessions: vec![SessionSummary {
             id: "s2".into(),
@@ -79,12 +82,11 @@ fn additive_visibility_fields_round_trip() {
             "hold_reason": "human_draft",
         }],
     });
-    assert_eq!(serde_json::to_value(&sessions).unwrap(), sessions_json);
-    assert_eq!(
-        serde_json::from_value::<Response>(sessions_json).unwrap(),
-        sessions
-    );
+    assert_exact_json(&sessions, sessions_json);
+}
 
+#[test]
+fn status_response_has_exact_json_for_a_held_message() {
     let status = Response::Status {
         message: MessageInfo {
             id: "m_2".into(),
@@ -118,14 +120,11 @@ fn additive_visibility_fields_round_trip() {
             "updated_at": 2_000_000_001i64,
         },
     });
-    assert_eq!(serde_json::to_value(&status).unwrap(), status_json);
-    assert_eq!(
-        serde_json::from_value::<Response>(status_json).unwrap(),
-        status
-    );
+    assert_exact_json(&status, status_json);
 }
+
 #[test]
-fn confinement_visibility_fields_are_backward_compatible() {
+fn old_payloads_default_the_confinement_fields() {
     let old_session: SessionSummary = serde_json::from_value(serde_json::json!({
         "id": "s-old",
         "argv": ["sh"],
@@ -164,7 +163,10 @@ fn confinement_visibility_fields_are_backward_compatible() {
     assert!(old_confine.hide.is_empty());
     assert!(old_confine.unhide.is_empty());
     assert!(!old_confine.no_default_hides);
+}
 
+#[test]
+fn confine_info_round_trips_and_omits_default_fields() {
     let confine = ConfineInfo {
         auto: true,
         grants: vec!["cache".into(), "ssh".into()],
@@ -204,7 +206,7 @@ fn confinement_visibility_fields_are_backward_compatible() {
 }
 
 #[test]
-fn status_frames_and_attach_opt_in_preserve_wire_compatibility() {
+fn status_frame_carries_the_remote_status_and_round_trips() {
     use a2amx::harness::Harness;
     use a2amx::wire::{QuotaInfo, StatusInfo};
     let info = StatusInfo {
@@ -238,6 +240,10 @@ fn status_frames_and_attach_opt_in_preserve_wire_compatibility() {
         &serde_json::json!({"lease": "active", "gateway": true})
     );
     assert_eq!(ServerFrame::decode(&encoded).unwrap(), frame);
+}
+
+#[test]
+fn old_status_frame_and_member_payloads_default_the_new_fields() {
     let old_payload = [vec![0x04], br#"{"address":"a","pending":0}"#.to_vec()].concat();
     let ServerFrame::Status(old_info) = ServerFrame::decode(&old_payload).unwrap() else {
         panic!("old status payload");
@@ -256,13 +262,26 @@ fn status_frames_and_attach_opt_in_preserve_wire_compatibility() {
     .unwrap();
     assert!(!old_member.held);
     assert!(!old_member.starting);
+}
+
+#[test]
+fn malformed_and_oversized_status_frames_are_rejected() {
     assert!(ServerFrame::decode(&[0x04, b'x']).is_err());
     assert!(
         ServerFrame::decode(
-            &[vec![0x04], vec![b' '; a2amx::wire::MAX_SERVER_DATA_LEN + 1]].concat()
+            &[
+                vec![0x04],
+                br#"{"address":"a","pending":0}"#.to_vec(),
+                vec![b' '; a2amx::wire::MAX_SERVER_DATA_LEN]
+            ]
+            .concat()
         )
         .is_err()
     );
+}
+
+#[test]
+fn attach_request_status_flag_is_opt_in() {
     let request = Request::Attach {
         session: "s1".into(),
         force: false,
@@ -412,9 +431,8 @@ fn team_fields_round_trip_and_old_new_session_defaults_are_compatible() {
     assert_eq!(role, None);
 }
 
-#[test]
-fn confine_request_round_trips_and_defaults_missing_fields() {
-    let request = Request::Confine {
+fn confine_request() -> Request {
+    Request::Confine {
         confine: a2amx::confine::ConfineRequest {
             write: vec!["workspace".into()],
             hide: vec!["secret".into()],
@@ -444,7 +462,12 @@ fn confine_request_round_trips_and_defaults_missing_fields() {
             role: None,
             remote: None,
         })),
-    };
+    }
+}
+
+#[test]
+fn confine_request_round_trips_with_team_file_and_kept_environment() {
+    let request = confine_request();
     let encoded = serde_json::to_value(&request).unwrap();
     assert_eq!(
         serde_json::from_value::<Request>(encoded.clone()).unwrap(),
@@ -458,7 +481,11 @@ fn confine_request_round_trips_and_defaults_missing_fields() {
         encoded["confine"]["keep_env"],
         serde_json::json!(["GITHUB_TOKEN"])
     );
-    let mut old = encoded;
+}
+
+#[test]
+fn old_confine_request_without_team_file_or_keep_env_decodes_to_defaults() {
+    let mut old = serde_json::to_value(confine_request()).unwrap();
     old["confine"]
         .as_object_mut()
         .expect("confine object")
@@ -472,11 +499,18 @@ fn confine_request_round_trips_and_defaults_missing_fields() {
     };
     assert_eq!(confine.team_file, None);
     assert!(confine.keep_env.is_empty());
+}
+
+#[test]
+fn an_empty_confine_object_decodes_to_the_default_request() {
     let absent: a2amx::confine::ConfineRequest =
         serde_json::from_value(serde_json::json!({})).unwrap();
     assert_eq!(absent, a2amx::confine::ConfineRequest::default());
+}
 
-    let mut old_allow = serde_json::to_value(&request).unwrap();
+#[test]
+fn legacy_allow_containers_is_ignored_and_grants_default() {
+    let mut old_allow = serde_json::to_value(confine_request()).unwrap();
     let confine = old_allow["confine"]
         .as_object_mut()
         .expect("confine object");

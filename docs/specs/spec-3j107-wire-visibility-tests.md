@@ -89,3 +89,25 @@ Test-only. No filesystem, process or network effect.
 ## Amendment 1 (developer BLOCKED m_14108, verified)
 
 `cargo clippy --all-targets -- -D warnings` fails on the helper's two `unwrap()` calls (`clippy::unwrap_used`, `Cargo.toml:34` deny; `clippy.toml:1` exempts only test functions); the first draft's claim that the helper's unwraps were allowed was wrong (claims-table row recalled, not probed; the consultant's "tests/common helpers unwrap" read missed the crate-level `#![allow]`). Resolution: `#[allow(clippy::unwrap_used)]` on `assert_exact_json` only, matching the repo's convention in `tests/confine/main.rs` and `tests/common/mod.rs`; no other file and no crate-level allow. No other section changes.
+
+## Review record
+
+Models: architect Claude Sonnet 5.5 (`claude-sonnet-5-5`); consultant `claude-opus-5-5`; developer harness `agy`, Gemini 4 Hydrogen (Medium); tester harness `omp`, `openai-codex/gpt-5.6-luna`.
+
+BLOCKED/amend cycles: 1 (Amendment 1). Fix requests after the implementation: 0.
+
+Result: `tests/wire/visibility.rs` 489 to 523 lines (helper, fixture and 13 headers cost lines; the four Large Methods are gone), 6 tests became 15, one helper `assert_exact_json<T>` (4 calls) and one fixture `confine_request()` (3 callers). CodeScene 448 to 444: the four Large Methods cleared, nothing added, `cs check` on the file 10.00.
+
+Time: developer about 25 min (about 21 min after the amendment); tester did not capture its round time: the mutation matrix took about 6 min 21 s, plus two discarded setup attempts, a pause for a session-token exposure (the owner called it not a blocker) and a reset and re-assignment.
+
+Mutants: developer M1, M4, M6 killed. Tester M1 to M11, M5b and its own M12c, all isolated, run on the candidate and the base: all killed on the candidate except M5b (killed by `requests::request_json_uses_exact_tagged_shapes`, as the spec predicted) and M7 (equivalent: an `Option` field defaults to `None` without `#[serde(default)]`). M4 survived on the base, killed on the candidate by the deliberate input change. No lost pin. Architect 1: `ConfineInfo.no_default_hides` loses `skip_serializing_if` (`src/wire.rs:492`), killed by `confine_info_round_trips_and_omits_default_fields`; file restored by sha256. Architect full run: rc 0, 75 suites.
+
+| Where found | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| Draft review | consultant | HIGH: both acceptance `rg -c` patterns wrong (`fn confine_request` also matches the new test's name; `assert_exact_json\(` misses the generic definition) | patterns respelled, counts 2 and 4 |
+| Draft review | consultant | HIGH: M4 survives on the base because the oversized input (spaces) is invalid JSON, so the base test never saw the size check | the one deliberate byte change (valid body padded past the limit) |
+| Draft review | consultant | MEDIUM: M5 mislabelled (skip mutant is killed by `requests.rs`); M7 equivalent; M3 fails three tests; confine split tests lacked opening lines; use-lines and imports unassigned; line anchors off by one | M5/M5b/M7/M11 restated, openings and imports written out |
+| Implementation | developer | BLOCKED: `clippy::unwrap_used` fails in the helper (`clippy.toml` exempts only `#[test]` functions); the spec claim "unwraps allowed in tests" was recalled, not probed, and the consultant's read missed the crate-level `#![allow]` convention | Amendment 1 (`e61e807`): item-level `#[allow(clippy::unwrap_used)]` on the helper |
+| Tester pass | tester | printed its own session token during setup | owner dispositioned: not a blocker; tester reset and re-assigned |
+
+Change tags: the split by wire shape, `assert_exact_json` (the same assertion pair four times) and `confine_request()` (three callers) are `engineering`; the byte change is a test fix, not a CodeScene move. The file grew by 34 lines because each test now carries its own header.
