@@ -5,6 +5,7 @@
 
 pub mod fake_codex;
 pub mod fake_discord;
+pub mod gateway_stack;
 pub mod pty;
 
 use a2amx::client::Client;

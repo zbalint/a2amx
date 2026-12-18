@@ -53,3 +53,28 @@ Behaviour preserved: every test, assertion and literal. Declared changes: the bo
 | `outbound_agent` equals `agent(name, Send, team)` (Generic, `Deliver::Hold` is the default) | `tests/gateway.rs:135-149`, `src/harness.rs:72` | read |
 | bots and away-tags `gateway()` have the same body | `tests/gateway_bots.rs:96-103`, `tests/gateway_away_tags.rs:60-67` | read |
 | test counts 20, 8, 7 | the three files | probed (consultant) |
+
+## Review record
+
+Models: architect Claude Sonnet 5.5 (`claude-sonnet-5-5`); consultant `claude-opus-5-5`; developer harness `agy`, Gemini 4 Hydrogen (Medium); tester harness `omp`, `openai-codex/gpt-5.6-luna`.
+
+BLOCKED/amend cycles: 0. Fix requests after the implementation: 0.
+
+Result: one shared `Stack` in `tests/common/gateway_stack.rs` (80 lines) replaces three file-local copies: `tests/gateway.rs` 847 to 798 lines, `tests/gateway_bots.rs` 415 to 360, `tests/gateway_away_tags.rs` 322 to 259 (net 4 files, +20 / -186 lines in the tracked diff plus the new file). CodeScene 465 to 465 (no finding added or cleared; the change removes repeated fixture code and gives `tests/gateway_bot_reply.rs` a fixture to adopt in the next spec). Test counts unchanged: 20, 8, 7.
+
+Time: developer about 25 min (including a full `cargo test --no-fail-fast`, 18 min, 2217 passed); tester about 20 min.
+
+Mutants: developer 1 (`pair` with the wrong team: killed in all three files). Tester 6 on the shared fixture: M1 wrong team, M2 wrong owner, M4 mode forced to `Both` (killed by the away-tags send-only test only), M5 no team scope: killed; M3 state file name `gateway-seen.json` to another name and M6 empty `shutdown`: survived. Architect mutant: `start_with` ignoring its limits (`Limits::default()`), killed by `gateway_maps_the_rate_limit_refusal` and `gateway_maps_the_pending_queue_refusal`; restored by checksum.
+
+Survivors: M3 is unobservable: every test reaches the state file through the same `Stack::gateway()` path, and none asserts the file name (the same literal was unpinned in each of the three copies before); M6 is unobservable: `Daemon::drop` still stops the daemon, so only the awaited cleanup is lost. Both in the ledger.
+
+| Where found | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| Draft review | consultant | MED: `outbound_agent` in `gateway.rs` repeats the shared `agent` (the spec left a third copy) | spec folds it into `stack.agent(name, RemoteMode::Send, team)` (architect miss) |
+| Draft review | consultant | MED: the spec said the bots and away-tags `gateway()` differ; they are identical | made a shared `Stack::gateway()` (architect miss) |
+| Draft review | consultant | LOW: the bots `agent` creates no token; the declared change was misworded (new argv, token file, `eventually` wait); one-agent-per-stack caveat; start-limits claim; imports to prune | folded into the spec and a doc comment on `agent` |
+| Draft review | architect | the acceptance grep `^struct Stack` cannot match the shared `pub struct Stack` | noted by the developer; the intended check is `rg -n "struct Stack" tests` finding only the new file (architect miss, no effect) |
+| Implementation | developer | none against the spec | none |
+| Tester pass | tester | none | none |
+
+Change tags: the shared `Stack`, `agent`, `gateway()` and the `outbound_agent` fold are `engineering` (one copy of fixture code that four test files need). No cs-driven change.

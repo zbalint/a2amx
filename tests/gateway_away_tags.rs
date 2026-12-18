@@ -3,74 +3,11 @@
 mod common;
 
 use a2amx::client::{AttachMode, Client};
-use a2amx::daemon::Daemon;
 use a2amx::emulator::Size;
 use a2amx::gateway::{Gateway, MAX_CHAT_CHARS, Next, Outbound};
-use a2amx::harness::Harness;
 use a2amx::messaging::{HUMAN_SESSION, HUMAN_SUBJECT, RemoteMode};
 use a2amx::wire::{Request, Response};
-use common::{
-    create_confined_with_token, gateway as gateway_client, issue_and_redeem, start_confined_daemon,
-    team_scope,
-};
-use tempfile::TempDir;
-
-struct Stack {
-    fixture: TempDir,
-    admin: Client,
-    daemon: Daemon,
-    dir: TempDir,
-}
-
-impl Stack {
-    async fn start() -> Option<Self> {
-        let (dir, daemon) = start_confined_daemon().await?;
-        let admin = Client::connect(dir.path()).await.unwrap();
-        let fixture = tempfile::tempdir().unwrap();
-        Some(Self {
-            fixture,
-            admin,
-            daemon,
-            dir,
-        })
-    }
-
-    async fn agent(&mut self, name: &str, mode: RemoteMode, team: &str) -> (String, Client) {
-        let (session_id, token) = create_confined_with_token(
-            &mut self.admin,
-            self.fixture.path(),
-            name,
-            Some(mode),
-            Some(team_scope(team)),
-            Harness::Generic,
-            None,
-        )
-        .await;
-        let sender = Client::connect_addr(self.daemon.addrs()[0], token.trim())
-            .await
-            .unwrap();
-        (session_id, sender)
-    }
-
-    async fn pair(&mut self, team: &str) -> Client {
-        let mut daemon_gateway = gateway_client(self.dir.path(), self.daemon.addrs()[0]).await;
-        issue_and_redeem(&mut self.admin, &mut daemon_gateway, team).await;
-        daemon_gateway
-    }
-
-    fn gateway(&self) -> Gateway {
-        Gateway::new(
-            self.dir.path().join("gateway-seen.json"),
-            "UOWNER".into(),
-            "CCTRL".into(),
-        )
-        .unwrap()
-    }
-
-    async fn shutdown(self) {
-        self.daemon.shutdown().await.unwrap();
-    }
-}
+use common::gateway_stack::Stack;
 
 async fn send_to_human(sender: &mut Client, to: &str, message: &str) -> String {
     let Response::Accepted { id, .. } = sender

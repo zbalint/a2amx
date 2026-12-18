@@ -6,15 +6,11 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use a2amx::client::Client;
-use a2amx::daemon::Daemon;
 use a2amx::gateway::{Event, Gateway, Tagged, UNREACHABLE_LINE};
 use a2amx::messaging::{Limits, RemoteMode};
 use a2amx::wire::{self, Request, Response};
-use common::{
-    create_confined_with_team, gateway as gateway_client, issue_and_redeem, issue_code,
-    start_confined_daemon_with_limits, team_scope,
-};
-use tempfile::TempDir;
+use common::gateway_stack::Stack;
+use common::issue_code;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 
@@ -52,61 +48,6 @@ fn tagged(user_id: &str, text: &str) -> Option<Tagged> {
     })
 }
 
-struct Stack {
-    fixture: TempDir,
-    admin: Client,
-    daemon: Daemon,
-    dir: TempDir,
-}
-
-impl Stack {
-    async fn start(limits: Limits) -> Option<Self> {
-        let (dir, daemon) = start_confined_daemon_with_limits(limits).await?;
-        let admin = Client::connect(dir.path()).await.unwrap();
-        let fixture = tempfile::tempdir().unwrap();
-        Some(Self {
-            fixture,
-            admin,
-            daemon,
-            dir,
-        })
-    }
-
-    async fn agent(&mut self, name: &str, team: &str) {
-        create_confined_with_team(
-            &mut self.admin,
-            self.fixture.path(),
-            name,
-            Some(RemoteMode::Both),
-            Some(team_scope(team)),
-        )
-        .await;
-    }
-
-    async fn client(&self) -> Client {
-        gateway_client(self.dir.path(), self.daemon.addrs()[0]).await
-    }
-
-    async fn pair(&mut self, team: &str) -> Client {
-        let mut client = self.client().await;
-        issue_and_redeem(&mut self.admin, &mut client, team).await;
-        client
-    }
-
-    fn gateway(&self) -> Gateway {
-        Gateway::new(
-            gateway_state(self.dir.path()),
-            "UOWNER".into(),
-            "CCTRL".into(),
-        )
-        .unwrap()
-    }
-
-    async fn shutdown(self) {
-        self.daemon.shutdown().await.unwrap();
-    }
-}
-
 struct Conversation {
     gateway: Gateway,
     daemon: Client,
@@ -131,7 +72,7 @@ async fn paired_conversation(
     team: &str,
     notice: Option<Duration>,
 ) -> Conversation {
-    stack.agent(name, team).await;
+    stack.agent(name, RemoteMode::Both, team).await;
     let daemon = stack.pair(team).await;
     let mut gateway = stack.gateway();
     if let Some(interval) = notice {
@@ -145,10 +86,12 @@ async fn paired_conversation(
 
 #[tokio::test]
 async fn bot_event_in_control_channel_is_dropped_and_does_not_redeem_code_or_notify() {
-    let Some(mut stack) = Stack::start(Limits::default()).await else {
+    let Some(mut stack) = Stack::start().await else {
         return;
     };
-    stack.agent("ctrl-bot-agent", "ctrl-bot-team").await;
+    stack
+        .agent("ctrl-bot-agent", RemoteMode::Both, "ctrl-bot-team")
+        .await;
     let code = issue_code(&mut stack.admin, "ctrl-bot-team").await;
     let mut convo = Conversation {
         gateway: stack.gateway(),
@@ -183,7 +126,7 @@ async fn inbound_ignores_bot_events_without_consuming_id_and_redelivery_does_not
         bot_inbound_per_minute: 1,
         ..Limits::default()
     };
-    let Some(mut stack) = Stack::start(limits).await else {
+    let Some(mut stack) = Stack::start_with(limits).await else {
         return;
     };
     let mut convo =
@@ -224,7 +167,7 @@ async fn inbound_ignores_bot_events_without_consuming_id_and_redelivery_does_not
 
 #[tokio::test]
 async fn bot_unbound_channel_lines_are_tagged_per_channel() {
-    let Some(stack) = Stack::start(Limits::default()).await else {
+    let Some(stack) = Stack::start().await else {
         return;
     };
     let mut convo = Conversation {
@@ -261,7 +204,7 @@ async fn bot_rate_refusals_are_tagged_once_per_interval_per_bot() {
         bot_inbound_per_minute: 1,
         ..Limits::default()
     };
-    let Some(mut stack) = Stack::start(limits).await else {
+    let Some(mut stack) = Stack::start_with(limits).await else {
         return;
     };
     let mut convo = paired_conversation(
@@ -348,10 +291,12 @@ fn default_notice_interval_suppresses_at_599s_and_allows_at_601s() {
 
 #[tokio::test]
 async fn bot_non_rate_refusals_use_exact_lines() {
-    let Some(mut stack) = Stack::start(Limits::default()).await else {
+    let Some(mut stack) = Stack::start().await else {
         return;
     };
-    stack.agent("no-lease-bot", "no-lease-bot-team").await;
+    stack
+        .agent("no-lease-bot", RemoteMode::Both, "no-lease-bot-team")
+        .await;
     let mut gateway = stack.gateway().with_notice_interval(Duration::ZERO);
     gateway
         .bind_channel("CMISSING".into(), "missing-agent@host-a".into())

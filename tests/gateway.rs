@@ -3,21 +3,19 @@
 mod common;
 
 use a2amx::client::Client;
-use a2amx::daemon::Daemon;
 use a2amx::gateway::{Event, Gateway, Next, UNREACHABLE_LINE};
 use a2amx::harness::{Deliver, Harness};
 use a2amx::messaging::{HUMAN_SESSION, HUMAN_SUBJECT, Limits, RemoteMode};
 use a2amx::wire::{GatewayAgent, MessageInfo, NewSession, Request, Response};
+use common::gateway_stack::Stack;
 use common::{
-    create_confined_with_team, create_confined_with_token, eventually, gateway as gateway_client,
-    issue_and_redeem, issue_code, new_session_request_with_remote, start_confined_daemon,
-    start_confined_daemon_with_limits, team_scope,
+    create_confined_with_team, eventually, gateway as gateway_client, issue_code,
+    new_session_request_with_remote, start_confined_daemon, team_scope,
 };
 use std::collections::HashSet;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
-use tempfile::TempDir;
 
 fn event(channel: &str, message_id: u64, author: &str, text: &str) -> Event {
     Event {
@@ -71,41 +69,6 @@ async fn list_messages(admin: &mut Client) -> Vec<MessageInfo> {
     }
 }
 
-struct Stack {
-    fixture: TempDir,
-    admin: Client,
-    daemon: Daemon,
-    dir: TempDir,
-}
-
-impl Stack {
-    async fn start() -> Option<Self> {
-        Self::start_with(Limits::default()).await
-    }
-
-    async fn start_with(limits: Limits) -> Option<Self> {
-        let (dir, daemon) = start_confined_daemon_with_limits(limits).await?;
-        let admin = Client::connect(dir.path()).await.unwrap();
-        let fixture = tempfile::tempdir().unwrap();
-        Some(Self {
-            fixture,
-            admin,
-            daemon,
-            dir,
-        })
-    }
-
-    async fn pair(&mut self, team: &str) -> Client {
-        let mut client = gateway_client(self.dir.path(), self.daemon.addrs()[0]).await;
-        issue_and_redeem(&mut self.admin, &mut client, team).await;
-        client
-    }
-
-    async fn shutdown(self) {
-        self.daemon.shutdown().await.unwrap();
-    }
-}
-
 struct Conversation {
     gateway: Gateway,
     daemon: Client,
@@ -133,19 +96,7 @@ struct Outbound {
 }
 
 async fn outbound_agent(stack: &mut Stack, name: &str, team: &str) -> Outbound {
-    let (session, token) = create_confined_with_token(
-        &mut stack.admin,
-        stack.fixture.path(),
-        name,
-        Some(RemoteMode::Send),
-        Some(team_scope(team)),
-        Harness::Generic,
-        Some(Deliver::Hold),
-    )
-    .await;
-    let sender = Client::connect_addr(stack.daemon.addrs()[0], token.trim())
-        .await
-        .unwrap();
+    let (session, sender) = stack.agent(name, RemoteMode::Send, team).await;
     Outbound { session, sender }
 }
 
