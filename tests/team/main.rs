@@ -43,6 +43,13 @@ fn run_binary_in_with_home_and_runtime(
         .output()
 }
 
+fn parse_error(text: &str, dir: &str) -> String {
+    let Err(error) = team::parse(text, Path::new(dir), false) else {
+        panic!("expected parse error for {dir}: {text}");
+    };
+    error.to_string()
+}
+
 mod dry_run;
 mod global_guard;
 mod lifecycle;

@@ -160,8 +160,7 @@ control_from = ["controller"]
 }
 
 #[test]
-fn merge_confine_check_precedence_and_disabled_shortcut_are_exact() {
-    let dir = Path::new("/work/demo");
+fn confine_checks_run_in_their_documented_order() {
     let many_writes = (0..65)
         .map(|i| format!("\"/tmp/w{i}\""))
         .collect::<Vec<_>>()
@@ -205,31 +204,6 @@ fn merge_confine_check_precedence_and_disabled_shortcut_are_exact() {
             "session worker: [confine] options are set but enabled = false; remove the options or the enabled = false",
         ),
         (
-            "C7 sees hide alone",
-            "[[session]]\nname = 'worker'\ncommand = ['cat']\n[session.confine]\nenabled = false\nhide = ['/x']",
-            "session worker: [confine] options are set but enabled = false; remove the options or the enabled = false",
-        ),
-        (
-            "C7 sees unhide alone",
-            "[[session]]\nname = 'worker'\ncommand = ['cat']\n[session.confine]\nenabled = false\nunhide = ['/x']",
-            "session worker: [confine] options are set but enabled = false; remove the options or the enabled = false",
-        ),
-        (
-            "C7 sees grants alone",
-            "[[session]]\nname = 'worker'\ncommand = ['cat']\n[session.confine]\nenabled = false\ngrants = ['snap']",
-            "session worker: [confine] options are set but enabled = false; remove the options or the enabled = false",
-        ),
-        (
-            "C7 sees keep_env alone",
-            "[[session]]\nname = 'worker'\ncommand = ['cat']\n[session.confine]\nenabled = false\nkeep_env = ['A']",
-            "session worker: [confine] options are set but enabled = false; remove the options or the enabled = false",
-        ),
-        (
-            "C7 sees default_hides alone",
-            "[[session]]\nname = 'worker'\ncommand = ['cat']\n[session.confine]\nenabled = false\ndefault_hides = false",
-            "session worker: [confine] options are set but enabled = false; remove the options or the enabled = false",
-        ),
-        (
             "C9 precedes C10",
             &format!(
                 "[[session]]\nname = 'worker'\ncommand = ['cat']\n[session.confine]\ngrants = [{many_grants}]"
@@ -238,12 +212,32 @@ fn merge_confine_check_precedence_and_disabled_shortcut_are_exact() {
         ),
     ];
     for (label, text, expected) in cases {
-        let err = team::parse(text, dir, false).expect_err(label);
-        assert_eq!(err.to_string(), expected, "{label}");
+        assert_eq!(parse_error(text, "/work/demo"), expected, "{label}");
     }
+}
 
+#[test]
+fn disabled_session_confine_rejects_each_option_alone() {
+    let expected = "session worker: [confine] options are set but enabled = false; remove the options or the enabled = false";
+    for option in [
+        "hide = ['/x']",
+        "unhide = ['/x']",
+        "grants = ['snap']",
+        "keep_env = ['A']",
+        "default_hides = false",
+    ] {
+        let text = format!(
+            "[[session]]\nname = 'worker'\ncommand = ['cat']\n[session.confine]\nenabled = false\n{option}"
+        );
+        assert_eq!(parse_error(&text, "/work/demo"), expected, "{option}");
+    }
+}
+
+#[test]
+fn session_default_hides_overrides_the_teams() {
     let both = "[confine]\ndefault_hides = false\n[[session]]\nname = 'worker'\ncommand = ['cat']\n[session.confine]\ndefault_hides = true";
-    let sessions = team::parse(both, dir, false).expect("own default_hides wins");
+    let sessions =
+        team::parse(both, Path::new("/work/demo"), false).expect("own default_hides wins");
     assert!(
         !sessions[0]
             .confine
@@ -251,17 +245,24 @@ fn merge_confine_check_precedence_and_disabled_shortcut_are_exact() {
             .expect("confine")
             .no_default_hides
     );
+}
 
+#[test]
+fn disabled_team_confine_returns_before_the_write_limit() {
+    let many_writes = (0..65)
+        .map(|i| format!("\"/tmp/w{i}\""))
+        .collect::<Vec<_>>()
+        .join(", ");
     let disabled_team = format!(
         "[confine]\nenabled = false\nwrite = [{many_writes}]\n[[session]]\nname = 'worker'\ncommand = ['cat']"
     );
-    let sessions = team::parse(&disabled_team, dir, false).expect("C8 returns before C9");
+    let sessions =
+        team::parse(&disabled_team, Path::new("/work/demo"), false).expect("C8 returns before C9");
     assert_eq!(sessions[0].confine, None);
 }
 
 #[test]
-fn allow_agents_and_references_characterize_exact_errors() {
-    let dir = Path::new("/work/a2amx");
+fn allow_agents_entries_are_rejected_with_exact_errors() {
     let allow_cases = [
         (
             "saltmdb",
@@ -295,16 +296,18 @@ fn allow_agents_and_references_characterize_exact_errors() {
     for (entry, expected) in allow_cases {
         let text =
             format!("[[session]]\nname = 'worker'\ncommand = ['cat']\nallow_agents = ['{entry}']");
-        let err = team::parse(&text, dir, false).expect_err(entry);
-        assert_eq!(err.to_string(), expected, "{entry}");
+        assert_eq!(parse_error(&text, "/work/a2amx"), expected, "{entry}");
     }
 
     let repeated = "[[session]]\nname = 'worker'\ncommand = ['cat']\nallow_agents = ['saltmdb/a', 'saltmdb/a']";
     assert_eq!(
-        team::parse(repeated, dir, false).unwrap_err().to_string(),
+        parse_error(repeated, "/work/a2amx"),
         "session a2amx-worker: allow_agents entry \"saltmdb/a\" is repeated"
     );
+}
 
+#[test]
+fn allow_agents_needs_a_private_team_and_at_most_sixteen_entries() {
     let sixteen = (0..16)
         .map(|i| format!("'saltmdb/a{i}'"))
         .collect::<Vec<_>>()
@@ -312,7 +315,7 @@ fn allow_agents_and_references_characterize_exact_errors() {
     assert!(
         team::parse(
             &format!("[[session]]\nname = 'worker'\ncommand = ['cat']\nallow_agents = [{sixteen}]"),
-            dir,
+            Path::new("/work/a2amx"),
             false,
         )
         .is_ok()
@@ -323,41 +326,38 @@ fn allow_agents_and_references_characterize_exact_errors() {
         .collect::<Vec<_>>()
         .join(", ");
     assert_eq!(
-        team::parse(
+        parse_error(
             &format!(
                 "private = false\n[[session]]\nname = 'worker'\ncommand = ['cat']\nallow_agents = [{seventeen_bad}]"
             ),
-            dir,
-            false,
-        )
-        .unwrap_err()
-        .to_string(),
+            "/work/a2amx",
+        ),
         "session a2amx-worker: allow_agents needs a private team"
     );
     assert_eq!(
-        team::parse(
+        parse_error(
             &format!(
                 "[[session]]\nname = 'worker'\ncommand = ['cat']\nallow_agents = [{seventeen_bad}]"
             ),
-            dir,
-            false,
-        )
-        .unwrap_err()
-        .to_string(),
+            "/work/a2amx",
+        ),
         "session a2amx-worker: allow_agents has at most 16 entries"
     );
+}
 
+#[test]
+fn allow_agents_rejects_the_reserved_daemon_entry() {
     assert_eq!(
-        team::parse(
+        parse_error(
             "[[session]]\nname = 'worker'\ncommand = ['cat']\nallow_agents = ['a2amx/daemon']",
-            Path::new("/work/demo"),
-            false,
-        )
-        .unwrap_err()
-        .to_string(),
+            "/work/demo",
+        ),
         "session demo-worker: allow_agents entry \"a2amx/daemon\": invalid name \"a2amx-daemon\": reserved for the daemon"
     );
+}
 
+#[test]
+fn watch_references_reject_bad_and_reserved_names() {
     for (reference, expected) in [
         (
             "/Bad",
@@ -374,22 +374,13 @@ fn allow_agents_and_references_characterize_exact_errors() {
     ] {
         let text =
             format!("[[session]]\nname = 'architect'\ncommand = ['cat']\nwatch = ['{reference}']");
-        assert_eq!(
-            team::parse(&text, Path::new("/work/demo"), false)
-                .unwrap_err()
-                .to_string(),
-            expected,
-            "{reference}"
-        );
+        assert_eq!(parse_error(&text, "/work/demo"), expected, "{reference}");
     }
     assert_eq!(
-        team::parse(
+        parse_error(
             "[[session]]\nname = 'architect'\ncommand = ['cat']\nwatch = ['a2amx/daemon']",
-            Path::new("/work/demo"),
-            false,
-        )
-        .unwrap_err()
-        .to_string(),
+            "/work/demo",
+        ),
         "session demo-architect watch entry \"a2amx/daemon\": invalid name \"a2amx-daemon\": reserved for the daemon"
     );
 }

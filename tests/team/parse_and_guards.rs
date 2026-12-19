@@ -9,13 +9,6 @@ fn guard_error(path: &str, home: Option<&str>, state: &str) -> String {
     error.to_string()
 }
 
-fn parse_error(text: &str, dir: &str) -> String {
-    let Err(error) = team::parse(text, Path::new(dir), false) else {
-        panic!("expected parse error for {dir}");
-    };
-    error.to_string()
-}
-
 #[test]
 fn global_team_name_is_normalized_valid_and_bounded() {
     assert_eq!(

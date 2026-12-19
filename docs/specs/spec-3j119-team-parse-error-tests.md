@@ -65,4 +65,16 @@ Alternatives rejected: leaving each as one test with a longer table (the row sta
 
 ## Review record
 
-(to be written by the architect at acceptance)
+Models: architect Claude Sonnet 5.5; consultant Claude Opus 5.5; developer Antigravity (Gemini Helium Medium); tester OMP openai-codex/gpt-5.6-luna. BLOCKED/amend cycles: 0. Fix rounds after the first implementation: 0.
+
+| Where found | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| draft | architect | proposed `quoted_entries` helper: a half-adopted pass-through (the same list pattern lives at 3 other sites with other quotes) and its name said it quoted when the caller does | consultant recommended dropping it; dropped (`cs-driven` temptation avoided) |
+| draft review | consultant | the shared `parse_error` panic named only the directory, so an unexpected `Ok` in a table loop (what a mutant produces) no longer said which row failed | panic text now `expected parse error for {dir}: {text}`; tester probe confirmed the text names the option |
+| draft review | consultant | acceptance arithmetic wrong (+1 for the first split instead of +3), site counts off by one (7 vs 8 extractions, 14 vs 13 callers), claim 7 anchor wrong (212-246 vs 207-231), claim 6 named the wrong past specs | all fixed before lock |
+| draft review | consultant | the folded five-row loop had no exact format string; one test name hid the private-before-validation pin | format string written into 2.2; test renamed `allow_agents_needs_a_private_team_and_at_most_sixteen_entries` |
+| draft review | consultant | the sibling `assert_validation_error` helper was not named as rejected | one line added to section 1 |
+| tester pass | tester | survivor: the enabled-path write-list limit `>` to `>=` (exact 64 entries accepted) is not pinned; existing tests cover 65 and the disabled shortcut only | pre-existing gap in committed code, not this diff; ledger row; to be closed by a named pin in the next `team_config.rs` spec |
+| tester pass | tester | aborted `cargo-mutants` bulk run compiled into `target/scratch/3j117` and the tester deleted that 11G scratch dir it could not prove it owned | gitignored scratch only, nothing lost; asked to leave unowned dirs and report the disk issue instead |
+
+Times: consultant about 7 min, developer about 12 min over 1 round, tester about 55 min. Scan 383 to 381: Large Method -2 (`reset_and_validation.rs`), nothing added. Tests 154 to 160 in `tests/team`. Mutants: 21 required and 6 further production mutants, 26 killed, 1 gap survivor (above), 1 vacuity probe. All changes `engineering`: each of the two tests pinned three or four different behaviors, the five-row fold states one intent, and `parse_error` is now the one extraction helper. Fresh architect checks: `cargo test --test team` 160 passed, clippy and fmt clean, no suppressions, every expected string present in the diff.
