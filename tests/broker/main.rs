@@ -216,7 +216,7 @@ async fn omp_reset_target_bridge(
     admin: &mut Client,
     dir: &Path,
     daemon_address: SocketAddr,
-) -> (String, BridgeLink, SocketAddr, String, String) {
+) -> (ResetController, BridgeLink, String) {
     let (_, controller_token, controller_address) = common::new_agent(
         admin,
         dir,
@@ -266,10 +266,12 @@ async fn omp_reset_target_bridge(
         .await
         .unwrap();
     (
-        target,
+        ResetController {
+            address: controller_address,
+            token: controller_token,
+            target,
+        },
         bridge,
-        controller_address,
-        controller_token,
         target_token,
     )
 }
@@ -363,66 +365,73 @@ async fn attach_and_type(dir: &Path, target: &str, input: &[u8]) -> Attachment {
     attachment
 }
 
+/// The controller session of an OMP reset target: the credentials it asks with, and the session it asks about.
+struct ResetController {
+    address: SocketAddr,
+    token: String,
+    target: String,
+}
+
+impl ResetController {
+    /// Polls `Request::Reset` until it fails with `expected_code` and a message containing `source`; returns the message.
+    async fn rejection(&self, expected_code: &str, source: &str) -> String {
+        common::eventually(|| async {
+            let mut controller = self.client().await;
+            let response = controller
+                .request(Request::Reset {
+                    session: self.target.clone(),
+                })
+                .await
+                .unwrap();
+            match response {
+                Response::Failed { code, message }
+                    if code == expected_code && message.contains(source) =>
+                {
+                    Some(message)
+                }
+                Response::Failed { .. } => None,
+                response => panic!("unexpected reset response: {response:?}"),
+            }
+        })
+        .await
+    }
+
+    /// Polls `Request::Reset` until it succeeds; returns the number of steps.
+    async fn success(&self) -> u32 {
+        common::eventually(|| async {
+            let mut controller = self.client().await;
+            match controller
+                .request(Request::Reset {
+                    session: self.target.clone(),
+                })
+                .await
+                .unwrap()
+            {
+                Response::Reset { steps } => Some(steps),
+                Response::Failed { .. } => None,
+                response => panic!("unexpected reset response: {response:?}"),
+            }
+        })
+        .await
+    }
+
+    /// A fresh authenticated client of the controller session.
+    async fn client(&self) -> Client {
+        Client::connect_addr(self.address, &self.token)
+            .await
+            .unwrap()
+    }
+}
+
 async fn omp_reset_target(
     admin: &mut Client,
     dir: &Path,
     daemon_address: SocketAddr,
-) -> (String, BridgeLink, SocketAddr, String, String) {
-    let (target, mut bridge, controller_address, controller_token, target_token) =
+) -> (ResetController, BridgeLink, String) {
+    let (reset, mut bridge, target_token) =
         omp_reset_target_bridge(admin, dir, daemon_address).await;
     bridge_hello(&mut bridge).await;
-    (
-        target,
-        bridge,
-        controller_address,
-        controller_token,
-        target_token,
-    )
-}
-
-async fn reset_rejection(
-    address: SocketAddr,
-    token: &str,
-    target: &str,
-    expected_code: &str,
-    source: &str,
-) -> String {
-    common::eventually(|| async {
-        let mut controller = Client::connect_addr(address, token).await.unwrap();
-        let response = controller
-            .request(Request::Reset {
-                session: target.to_owned(),
-            })
-            .await
-            .unwrap();
-        match response {
-            Response::Failed { code, message }
-                if code == expected_code && message.contains(source) =>
-            {
-                Some(message)
-            }
-            Response::Failed { .. } => None,
-            response => panic!("unexpected reset response: {response:?}"),
-        }
-    })
-    .await
-}
-async fn reset_success(address: SocketAddr, token: &str, target: &str) -> u32 {
-    common::eventually(|| async {
-        let mut controller = Client::connect_addr(address, token).await.unwrap();
-        match controller
-            .request(Request::Reset {
-                session: target.to_owned(),
-            })
-            .await
-            .unwrap()
-        {
-            Response::Reset { steps } => Some(steps),
-            Response::Failed { .. } => None,
-            response => panic!("unexpected reset response: {response:?}"),
-        }
-    })
-    .await
+    (reset, bridge, target_token)
 }
 
 async fn reset_rejection_admin(

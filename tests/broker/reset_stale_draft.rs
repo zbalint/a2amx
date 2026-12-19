@@ -92,7 +92,7 @@ async fn start_omp_esc_hold(
     idle: bool,
 ) -> (String, BridgeLink, Client, String, std::time::Instant) {
     let mut admin = Client::connect(dir).await.unwrap();
-    let (target, mut bridge, controller_addr, controller_token, target_token) =
+    let (reset, mut bridge, target_token) =
         omp_reset_target(&mut admin, dir, daemon.addrs()[0]).await;
     bridge
         .send(BridgeUp::State {
@@ -110,7 +110,7 @@ async fn start_omp_esc_hold(
         .await
         .unwrap()
         .attach(
-            &target,
+            &reset.target,
             false,
             Size { cols: 40, rows: 10 },
             AttachMode::Plain,
@@ -122,14 +122,12 @@ async fn start_omp_esc_hold(
         .await
         .unwrap();
     let esc_at = std::time::Instant::now();
-    wait_explain(dir, &target, |info| {
+    wait_explain(dir, &reset.target, |info| {
         info.hold.as_ref().map(|h| h.reason.as_str()) == Some("human_draft")
     })
     .await;
-    let controller = Client::connect_addr(controller_addr, &controller_token)
-        .await
-        .unwrap();
-    (target, bridge, controller, target_token, esc_at)
+    let controller = reset.client().await;
+    (reset.target, bridge, controller, target_token, esc_at)
 }
 
 fn two_step_claude_script(marker: &Path, ready_flag: &Path) -> String {
@@ -262,7 +260,7 @@ async fn reset_restored_draft_hold_is_never_stale_on_omp() {
     let daemon = common::start_daemon_in(dir.path(), Some("host-a"), Limits::default()).await;
     let mut admin = Client::connect(dir.path()).await.unwrap();
     // OMP never restores drafts; Claude PtyChannel::prepare consumes restore as soon as ready.
-    let (target, mut bridge, controller_addr, controller_token, target_token) =
+    let (reset, mut bridge, target_token) =
         omp_reset_target(&mut admin, dir.path(), daemon.addrs()[0]).await;
     bridge
         .send(BridgeUp::State {
@@ -276,9 +274,7 @@ async fn reset_restored_draft_hold_is_never_stale_on_omp() {
         .await
         .unwrap();
 
-    let mut controller = Client::connect_addr(controller_addr, &controller_token)
-        .await
-        .unwrap();
+    let mut controller = reset.client().await;
     let _id = accepted_id(send(&mut controller, "target@host-a", "test", "hello").await);
     let Some(BridgeDown::Deliver { envelope, .. }) = bridge.recv().await.unwrap() else {
         panic!("expected BridgeDown::Deliver");
@@ -295,7 +291,7 @@ async fn reset_restored_draft_hold_is_never_stale_on_omp() {
         .unwrap();
     assert!(matches!(verdict, Response::PromptVerdict { ref verdict, .. } if verdict == "block"));
 
-    let (code, message) = reset_failed(&mut controller, &target).await;
+    let (code, message) = reset_failed(&mut controller, &reset.target).await;
     assert_eq!(code, "draft_present");
     assert_eq!(message, "reset gate rejected step 1 of 1: hold human_draft");
 

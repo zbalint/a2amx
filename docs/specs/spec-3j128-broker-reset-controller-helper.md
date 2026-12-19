@@ -73,3 +73,25 @@ Order of work for the developer: write the type and methods, convert `main.rs`, 
 - Whole-tree scan against `target/scratch/cand-3j127`: `main.rs:383` cleared, nothing added. The OMP duplication rows and the `session` row are read and recorded, not hidden.
 - Tester pass in a scratch snapshot, hand mutants in `src/` only (none touching `foreground`, `--foreground` or `current_exe`), the same family as spec 3j127 (`src/session/native.rs` idle_for and Drop, `reset.rs` texts and `ext_` suffix, the draft and in-flight gates, the stale margin), run with `cargo test --test broker reset`; each must be killed by the same tests as in 3j127; run the old files against the same mutants. Two more mutants are of the test helper in the scratch copy of `tests/broker/main.rs`, not of `src/`: `rejection` that returns on any `Failed` message containing `source` regardless of the code, and `success` that accepts a first `Failed`. Their expected outcome is not asserted: the codes and sources are paired at every call, and the only `success` callers sit after an open gate, so either may be unobservable; the tester classifies them (equivalent or unobservable) and does not count them as survivors of the change.
 - Each converted test passes alone twice.
+
+## Review record
+
+Models: architect Claude Sonnet 5.5; consultant Claude Opus 5.5; developer Antigravity CLI, Gemini Helium (Medium); tester OMP, openai-codex/gpt-5.6-luna (advisor model not exposed).
+
+BLOCKED/amend cycles: 0 BLOCKED, 0 amendments.
+
+| Where found | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| draft review | consultant (Opus 5.5) | F1: the spec's counts were wrong (17 calls = 15 `reset_rejection` + 2 `reset_success`, and 10 `omp_reset_target` sites, not 25 and 9) | counts corrected before lock |
+| draft review | consultant | F2: the local name `controller` is already a `Client` at three sites (`reset_diagnostics.rs:351`, `reset_stale_draft.rs:129` and `:279`); the mechanical rename would collide | the new local is named `reset`; the `Client` locals keep their name and read `reset.client().await` |
+| draft review | consultant | F3, F4: session-name uses and `.clone()` moves of the target string | the helper owns `target`; clones made explicit in the spec |
+| draft review | consultant | F7: helper mutants (rejection ignores the code, success accepts a first Failed) may be unobservable | the tester runs them and classifies the result |
+| draft review | consultant | F8: claim 4 was half true: a named return struct would still allow `setup.controller.rejection(..)`; only whole-struct methods are forbidden after `drop(bridge)` (a partial move still allows borrowing the other fields) | claim reworded, shape unchanged |
+| tester pass | tester | cleanup mistake: it removed `target/scratch/logs` wholesale, which also held older ambient mutants logs it did not own (gitignored scratch, nothing tracked; no recovery source) | recorded as a process miss; no code effect; the plan file and results were kept |
+| architect review | none | no problems found in the diff: it matches section 2, no deleted tests (81 before and after) | accepted |
+
+Times: not measured for this spec.
+
+Mutants: 12 src variants (native idle transition, `NativeGuard::drop` and `native_accept` idle_since, idle_for zero, reported dropped, three diagnostic texts, extension suffix both ways, native draft gate, native busy gate, stale margin) each run on the old and the new files: 24 runs, all killed, identical results. Helper mutants: H1 (`rejection` ignores the code) killed by six tests; H3 (`client()` uses a wrong token) killed by 12 tests; H2 (`success` accepts a first Failed) survived 34 of 34 and is classified unobservable (every `success` caller starts with an open gate, so no caller can expose a first failure), not a ledger row.
+
+CodeScene: 356 to 355 (`main.rs` Excess Number of Function Arguments 2 to 1; nothing added). Remaining in these files: the OMP duplication pair in `reset_diagnostics.rs`. Tags: `engineering` (a named controller replaces a five-argument pair of free helpers and a loose tuple; the call sites read as what they ask the daemon to do). Fresh checks by the architect: full `cargo test` 75 `test result: ok`, `exit=0`; clippy, fmt, `git diff --check` clean; no suppressions in `tests/broker`.
