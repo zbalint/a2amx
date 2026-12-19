@@ -70,4 +70,23 @@ The other dry-run tests (they use `run_binary` with one directory and have no re
 
 ## Review record
 
-(to be written by the architect at acceptance)
+Models: architect Claude Sonnet 5.5; consultant Claude Opus 5.5; developer Antigravity CLI, Gemini Helium (Medium); tester OMP, openai-codex/gpt-5.6-luna with its advisor.
+
+BLOCKED/amend cycles: 0.
+
+| Where found | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| draft review | consultant (Opus 5.5) | HIGH: the draft's `HomeDryRun` declared `state` before `_daemon`, so the state directory would drop before its daemon, reversing the old drop order (fourth recurrence of this trap) | fields reordered, reason stated in the spec, order made an acceptance check |
+| draft review | consultant | `dry_run_team` has four callers, not five | spec corrected |
+| draft review | consultant | claim 5 gave a false reason for creating `~/.tool-cache` (manual confinement does not depend on it) and cited a developer run before lock | claim rewritten from `src/confine/launch.rs:103-118` |
+| draft review | consultant | a likely new Code Duplication row across three success tests | `HomeDryRun::dry_run` added, mirroring `dry_run_team`; scan confirmed no new row |
+| draft review | consultant | `Daemon` is not in scope through `use super::*`; claim 6 was moot; verification-debt rows for this file not mentioned | explicit import, claim reworded, rows named out of scope |
+| implementation | developer | `unwrap()` in helper methods failed `clippy::unwrap_used` (the test allowance covers only test functions) | `unwrap_or_else(panic!)` with context, no suppression; clearer failure messages than before |
+| tester pass | tester | survivor: suppressing `auto_reason_lines` survives the 18 dry-run tests; read, not run: `tests/auto_confine/dry_run_reports.rs:44` pins `not yet accepted: cargo, cache`, which only that function prints | no ledger row: pinned by a test outside this file |
+| tester pass | tester | `ulimit -u` cannot be applied in the confined shell (hard max 306); the pgrep guard stayed under the threshold (count 1 to 1) | recorded |
+
+Times: not measured for this spec.
+
+Mutants: 14 required plus 3 extra, 16 killed, 1 survivor (above). The consultant's question is answered: `dry_run_manual_confinement_omits_the_grants_line` is the sole killer of both the grants-line and the manual-label mutants, so the split pins new behavior.
+
+CodeScene: 379 to 375 (Large Method at `dry_run.rs:64`, two Code Duplication rows, and the file's Low Cohesion row cleared; nothing added). Tags: `HomeDryRun` and the activity move are `engineering` (four copies of one four-line setup and two copies of the file's own helper); the tilde split is `engineering` (two behaviors, one was 40 lines of setup). Tests 168 to 169.
