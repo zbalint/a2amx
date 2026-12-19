@@ -64,4 +64,15 @@ The other tests of `team_config.rs` and its Low Cohesion row; other `tests/team`
 
 ## Review record
 
-(to be written by the architect at acceptance)
+Models: architect Claude Sonnet 5.5; consultant Claude Opus 5.5; developer Antigravity (Gemini Helium Medium); tester OMP openai-codex/gpt-5.6-luna. BLOCKED/amend cycles: 0. Fix rounds after the first implementation: 0.
+
+| Where found | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| draft | architect | acceptance arithmetic written as 169 then corrected to 168 in the same draft | fixed before review |
+| draft review | consultant | claim 5 said `team_config.rs` has 17 tests; it has 16 (the total 160 was right) | claim corrected |
+| draft review | consultant | claim 4 ("names occur only here") was false as worded: `spec-3ex-team-tests-split.md:48` names one in a range row | reworded; history needs no edit |
+| draft review | consultant | the third auto test name joined two unrelated behaviors ("auto ... and disabled sessions") | regrouped: `team_auto_implies_confinement_and_rejects_enabled_false` (four team-auto sites) and `enabled_false_in_team_or_session_leaves_sessions_unconfined` (two sites); `engineering` |
+| draft review | consultant | the pin's entry shapes were left implicit; dropped `expect_err` labels not stated | shapes `team-0..39` and `session-0..23` and the dropped labels written into the spec |
+| implementation | developer | scratch self-check failed to build first (`extension/` not copied for `include_str!`) | re-ran with `extension/` copied; tester used the same fix |
+
+Times: consultant about 6 min, developer about 12 min over 1 round, tester about 25 min. Scan 381 to 379: Large Method -2 (`team_config.rs`), nothing added. Tests 160 to 168 in `tests/team` (the +1 is the new pin). Mutants: 22 production mutants, all killed, including the required exact-64 boundary (`>` to `>=` killed by the new pin; the old 40+30 test passes it) and a vacuity probe (overlapping lists fail the len assertion). The verification-debt row for the team write-list limit is removed: closed. Both splits `engineering`: each old test held four or five independent behaviors. Tester note: its helper did not set `ulimit -u` internally (the baseline and final commands did); the exact-name `a2amx` count stayed 1. Fresh architect checks: `cargo test --test team` 168 passed, clippy and fmt clean, no suppressions, every expected string present in the diff.

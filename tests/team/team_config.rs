@@ -489,7 +489,7 @@ fn confine_entry_syntax_is_checked_at_parse_time() {
 }
 
 #[test]
-fn confine_auto_is_accepted_in_any_team_file_and_team_false_is_accepted() {
+fn auto_is_accepted_in_global_and_local_team_files() {
     for (text, dir, global) in [
         (
             "[confine]\nenabled = true\nauto = true\n[[session]]\nname = 'worker'\ncommand = ['cat']",
@@ -505,18 +505,26 @@ fn confine_auto_is_accepted_in_any_team_file_and_team_false_is_accepted() {
         let sessions = team::parse(text, dir, global).expect("auto in team file");
         assert!(sessions[0].auto);
     }
+}
 
+#[test]
+fn session_confine_auto_is_rejected_for_either_value() {
     for value in ["true", "false"] {
-        let error = team::parse(&format!(
-            "[confine]\nenabled = true\n[[session]]\nname = 'worker'\ncommand = ['cat']\n[session.confine]\nauto = {value}"
-        ), std::path::Path::new("/work/demo"), false)
-        .expect_err("session auto");
+        let error = parse_error(
+            &format!(
+                "[confine]\nenabled = true\n[[session]]\nname = 'worker'\ncommand = ['cat']\n[session.confine]\nauto = {value}"
+            ),
+            "/work/demo",
+        );
         assert_eq!(
-            error.to_string(),
+            error,
             "session worker: auto belongs in the team's [confine] table, not [session.confine]"
         );
     }
+}
 
+#[test]
+fn team_auto_implies_confinement_and_rejects_enabled_false() {
     let missing_enabled = team::parse(
         "[confine]\nauto = true\n[[session]]\nname = 'worker'\ncommand = ['cat']",
         Path::new("/work/project"),
@@ -550,7 +558,10 @@ fn confine_auto_is_accepted_in_any_team_file_and_team_false_is_accepted() {
         auto_disabled.to_string(),
         "[confine] auto needs confinement; remove enabled = false"
     );
+}
 
+#[test]
+fn enabled_false_in_team_or_session_leaves_sessions_unconfined() {
     let disabled = team::parse(
         "[confine]\nenabled = false\n[[session]]\nname = 'worker'\ncommand = ['cat']",
         Path::new("/work/project"),
@@ -587,7 +598,7 @@ fn confine_table_requires_enabled_for_own_options_and_deduplicates_lists() {
 }
 
 #[test]
-fn confine_table_covers_disabled_and_merged_limit_rules() {
+fn session_options_override_a_disabled_team_and_merge_its_lists() {
     let inherited = team::parse("[confine]\nenabled = false\nwrite = ['team']\n[[session]]\nname = 'worker'\ncommand = ['cat']\n[session.confine]\nenabled = true", std::path::Path::new("/work/demo"), false)
     .expect("session enables team defaults");
     assert_eq!(
@@ -608,6 +619,10 @@ fn confine_table_covers_disabled_and_merged_limit_rules() {
             .write,
         ["team", "own"]
     );
+}
+
+#[test]
+fn team_options_and_defaults_enable_confinement_and_no_table_means_none() {
     let default_hides = team::parse(
         "[confine]\nenabled = true\n[[session]]\nname = 'worker'\ncommand = ['cat']",
         std::path::Path::new("/work/demo"),
@@ -636,19 +651,23 @@ fn confine_table_covers_disabled_and_merged_limit_rules() {
     )
     .expect("no confine table");
     assert_eq!(no_table[0].confine, None);
+}
 
+#[test]
+fn session_can_opt_out_but_not_with_options_set() {
     let disabled = team::parse("[confine]\nenabled = true\nwrite = ['team']\n[[session]]\nname = 'worker'\ncommand = ['cat']\n[session.confine]\nenabled = false", std::path::Path::new("/work/demo"), false)
     .expect("session can opt out");
     assert_eq!(disabled[0].confine, None);
 
-    let own_option = team::parse("[confine]\nenabled = true\n[[session]]\nname = 'worker'\ncommand = ['cat']\n[session.confine]\nenabled = false\nwrite = ['own']", std::path::Path::new("/work/demo"), false)
-        .expect_err("disabled session options");
-    assert!(
-        own_option
-            .to_string()
-            .contains("options are set but enabled = false")
+    let own_option = parse_error(
+        "[confine]\nenabled = true\n[[session]]\nname = 'worker'\ncommand = ['cat']\n[session.confine]\nenabled = false\nwrite = ['own']",
+        "/work/demo",
     );
+    assert!(own_option.contains("options are set but enabled = false"));
+}
 
+#[test]
+fn unknown_confine_key_and_grant_are_rejected() {
     let unknown_key = team::parse(
         "[confine]\nenabled = true\nnope = true\n[[session]]\nname = 'worker'\ncommand = ['cat']",
         std::path::Path::new("/work/demo"),
@@ -657,14 +676,15 @@ fn confine_table_covers_disabled_and_merged_limit_rules() {
     .expect_err("unknown confine key");
     assert!(format!("{unknown_key:#}").contains("unknown field"));
 
-    let unknown_grant = team::parse("[[session]]\nname = 'worker'\ncommand = ['cat']\n[session.confine]\nenabled = true\ngrants = ['container']", std::path::Path::new("/work/demo"), false)
-    .expect_err("unknown session grant");
-    assert!(
-        unknown_grant
-            .to_string()
-            .contains("closest match: containerd")
+    let unknown_grant = parse_error(
+        "[[session]]\nname = 'worker'\ncommand = ['cat']\n[session.confine]\nenabled = true\ngrants = ['container']",
+        "/work/demo",
     );
+    assert!(unknown_grant.contains("closest match: containerd"));
+}
 
+#[test]
+fn merged_write_lists_are_limited_by_entries_and_bytes() {
     let team_paths = (0..40)
         .map(|index| format!("'team-{index}'"))
         .collect::<Vec<_>>()
@@ -673,24 +693,44 @@ fn confine_table_covers_disabled_and_merged_limit_rules() {
         .map(|index| format!("'session-{index}'"))
         .collect::<Vec<_>>()
         .join(", ");
-    let merged_limit = team::parse(&format!(
-        "[confine]\nenabled = true\nwrite = [{team_paths}]\n[[session]]\nname = 'worker'\ncommand = ['cat']\n[session.confine]\nwrite = [{session_paths}]"
-    ), std::path::Path::new("/work/demo"), false)
-    .expect_err("merged write limit");
-    assert!(
-        merged_limit
-            .to_string()
-            .contains("session worker: write has at most 64 entries")
+    let merged_limit = parse_error(
+        &format!(
+            "[confine]\nenabled = true\nwrite = [{team_paths}]\n[[session]]\nname = 'worker'\ncommand = ['cat']\n[session.confine]\nwrite = [{session_paths}]"
+        ),
+        "/work/demo",
     );
+    assert!(merged_limit.contains("session worker: write has at most 64 entries"));
     let long_path = "x".repeat(4097);
-    let merged_bytes = team::parse(&format!(
-        "[confine]\nenabled = true\nwrite = ['team']\n[[session]]\nname = 'worker'\ncommand = ['cat']\n[session.confine]\nwrite = ['{long_path}']"
-    ), std::path::Path::new("/work/demo"), false)
-    .expect_err("merged write byte limit");
-    assert!(
-        merged_bytes
-            .to_string()
-            .contains("write entry exceeds 4096 bytes")
+    let merged_bytes = parse_error(
+        &format!(
+            "[confine]\nenabled = true\nwrite = ['team']\n[[session]]\nname = 'worker'\ncommand = ['cat']\n[session.confine]\nwrite = ['{long_path}']"
+        ),
+        "/work/demo",
+    );
+    assert!(merged_bytes.contains("write entry exceeds 4096 bytes"));
+}
+
+#[test]
+fn merged_write_list_of_exactly_sixty_four_entries_is_accepted() {
+    let team_paths = (0..40)
+        .map(|index| format!("'team-{index}'"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let session_paths = (0..24)
+        .map(|index| format!("'session-{index}'"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let sessions = team::parse(
+        &format!(
+            "[confine]\nenabled = true\nwrite = [{team_paths}]\n[[session]]\nname = 'worker'\ncommand = ['cat']\n[session.confine]\nwrite = [{session_paths}]"
+        ),
+        std::path::Path::new("/work/demo"),
+        false,
+    )
+    .expect("merged write limit of 64 entries");
+    assert_eq!(
+        sessions[0].confine.as_ref().expect("confined").write.len(),
+        64
     );
 }
 
