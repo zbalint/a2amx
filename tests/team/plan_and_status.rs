@@ -1,4 +1,5 @@
 use super::*;
+use team::{ResetState, ResetTarget};
 
 fn summary(name: &str, id: &str, exit_code: Option<i32>) -> SessionSummary {
     SessionSummary {
@@ -25,10 +26,9 @@ fn summary(name: &str, id: &str, exit_code: Option<i32>) -> SessionSummary {
         starting: false,
     }
 }
-#[test]
-fn reset_targets_preserve_order_and_protect_attached_sessions() {
-    use team::{ResetState, ResetTarget};
-
+/// `reset_targets` over five wanted names, `d` excluded and `unselected` an unmatched exclusion;
+/// `c` is attached and running, `b` has exited, `a` and `d` run, `e` does not exist.
+fn reset_scenario(explicit: bool, include_attached: bool) -> Vec<ResetTarget> {
     let names = ["a", "b", "c", "d", "e"].map(String::from);
     let mut attached = summary("c", "c-id", None);
     attached.attached = true;
@@ -39,66 +39,59 @@ fn reset_targets_preserve_order_and_protect_attached_sessions() {
         summary("d", "d-id", None),
     ];
     let except = ["d", "unselected"].map(String::from);
+    team::reset_targets(
+        &names,
+        team::ResetOptions {
+            explicit,
+            except: &except,
+            include_attached,
+        },
+        &existing,
+    )
+}
+
+/// The expected targets of `reset_scenario`: `a` reset, `b` exited, `e` missing, and `c` as given.
+fn scenario_targets(c: ResetState) -> Vec<ResetTarget> {
+    vec![
+        ResetTarget {
+            name: "a".into(),
+            state: ResetState::Reset { id: "a-id".into() },
+        },
+        ResetTarget {
+            name: "b".into(),
+            state: ResetState::Exited { id: "b-id".into() },
+        },
+        ResetTarget {
+            name: "c".into(),
+            state: c,
+        },
+        ResetTarget {
+            name: "e".into(),
+            state: ResetState::Missing,
+        },
+    ]
+}
+
+#[test]
+fn reset_targets_preserve_wanted_order_and_skip_an_attached_session() {
     assert_eq!(
-        team::reset_targets(
-            &names,
-            team::ResetOptions {
-                explicit: false,
-                except: &except,
-                include_attached: false,
-            },
-            &existing,
-        ),
-        vec![
-            ResetTarget {
-                name: "a".into(),
-                state: ResetState::Reset { id: "a-id".into() },
-            },
-            ResetTarget {
-                name: "b".into(),
-                state: ResetState::Exited { id: "b-id".into() },
-            },
-            ResetTarget {
-                name: "c".into(),
-                state: ResetState::SkippedAttached { id: "c-id".into() },
-            },
-            ResetTarget {
-                name: "e".into(),
-                state: ResetState::Missing,
-            },
-        ]
+        reset_scenario(false, false),
+        scenario_targets(ResetState::SkippedAttached { id: "c-id".into() })
     );
+}
+
+#[test]
+fn reset_targets_reset_an_attached_session_when_explicit_or_included() {
     for (explicit, include_attached) in [(false, true), (true, false), (true, true)] {
         assert_eq!(
-            team::reset_targets(
-                &names,
-                team::ResetOptions {
-                    explicit,
-                    except: &except,
-                    include_attached,
-                },
-                &existing,
-            ),
-            vec![
-                ResetTarget {
-                    name: "a".into(),
-                    state: ResetState::Reset { id: "a-id".into() },
-                },
-                ResetTarget {
-                    name: "b".into(),
-                    state: ResetState::Exited { id: "b-id".into() },
-                },
-                ResetTarget {
-                    name: "c".into(),
-                    state: ResetState::Reset { id: "c-id".into() },
-                },
-                ResetTarget {
-                    name: "e".into(),
-                    state: ResetState::Missing,
-                },
-            ]
+            reset_scenario(explicit, include_attached),
+            scenario_targets(ResetState::Reset { id: "c-id".into() })
         );
     }
+}
+
+#[test]
+fn reset_targets_report_an_exited_attached_session_as_exited() {
     let mut attached_exited = summary("a", "a-id", Some(1));
     attached_exited.attached = true;
     assert_eq!(
@@ -335,15 +328,17 @@ command = ["cat"]
     assert_eq!(after, before);
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn status_keeps_generic_running_note_as_the_session_id() {
-    let (dir, _daemon) = common::start_daemon().await;
-    let mut admin = Client::connect(dir.path()).await.unwrap();
+/// Starts a held, private `config`-team session named `name` with the given harness, as
+/// `team status` sees a running team member.
+async fn start_config_agent(dir: &Path, name: &str, harness: Harness) {
+    let mut admin = Client::connect(dir)
+        .await
+        .unwrap_or_else(|err| panic!("connect admin client: {err}"));
     common::new_team_agent(
         &mut admin,
-        dir.path(),
-        Some("config-plain"),
-        Harness::Generic,
+        dir,
+        Some(name),
+        harness,
         Deliver::Hold,
         Some(a2amx::messaging::TeamScope {
             name: "config".into(),
@@ -355,6 +350,12 @@ async fn status_keeps_generic_running_note_as_the_session_id() {
         &[],
     )
     .await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn status_keeps_generic_running_note_as_the_session_id() {
+    let (dir, _daemon) = common::start_daemon().await;
+    start_config_agent(dir.path(), "config-plain", Harness::Generic).await;
     std::fs::write(
         dir.path().join("config/team.toml"),
         r#"
@@ -381,23 +382,7 @@ command = ["cat"]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn status_marks_a_running_claude_session_that_is_not_ready() {
     let (dir, _daemon) = common::start_daemon().await;
-    let mut admin = Client::connect(dir.path()).await.unwrap();
-    common::new_team_agent(
-        &mut admin,
-        dir.path(),
-        Some("config-worker"),
-        Harness::Claude,
-        Deliver::Hold,
-        Some(a2amx::messaging::TeamScope {
-            name: "config".into(),
-            private: true,
-            allow: Vec::new(),
-            agents: Vec::new(),
-        }),
-        &[],
-        &[],
-    )
-    .await;
+    start_config_agent(dir.path(), "config-worker", Harness::Claude).await;
     std::fs::write(
         dir.path().join("config/team.toml"),
         r#"
@@ -493,7 +478,7 @@ async fn status_leaves_a_ready_claude_session_unmarked() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn status_reports_conflicts_without_a_generic_error_line() {
+async fn status_reports_an_exited_session_as_a_conflict_to_kill() {
     let (dir, _daemon) = common::start_daemon().await;
     assert!(
         run_binary(
@@ -542,7 +527,11 @@ async fn status_reports_conflicts_without_a_generic_error_line() {
         "{:?}",
         exited.stderr
     );
+}
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn status_reports_a_team_setting_mismatch_as_a_conflict_to_take_down() {
+    let (dir, _daemon) = common::start_daemon().await;
     let mismatch_team = r#"team = "x"
 [[session]]
 name = "same"

@@ -45,7 +45,7 @@ fn scenario_targets(c: ResetState) -> Vec<ResetTarget>
    - `reset_targets_preserve_wanted_order_and_skip_an_attached_session` asserts `reset_scenario(false, false)` equals `scenario_targets(ResetState::SkippedAttached { id: "c-id".into() })`.
    - `reset_targets_reset_an_attached_session_when_explicit_or_included`: the old loop over `(false, true), (true, false), (true, true)`, each asserting `scenario_targets(ResetState::Reset { id: "c-id".into() })`.
    - `reset_targets_report_an_exited_attached_session_as_exited`: the old third block, unchanged (its own one-session setup).
-   The `ResetState, ResetTarget` import stays where each test needs it (the helper returns `Vec<team::ResetTarget>`). Test count 3 instead of 1.
+   Test count 3 instead of 1.
 2. `status_reports_conflicts_without_a_generic_error_line` becomes:
    - `status_reports_an_exited_session_as_a_conflict_to_kill`: its own `common::start_daemon()`; the old first half through the exited assertions and the stderr check.
    - `status_reports_a_team_setting_mismatch_as_a_conflict_to_take_down`: its own daemon; the old second half (`mismatch-up.toml` up, `mismatch-status.toml` status, the four assertions and the stderr check).
@@ -87,4 +87,21 @@ The other tests in the file (including the Low Cohesion row, the `summary` fixtu
 
 ## Review record
 
-(to be written by the architect at acceptance)
+Models: architect Claude Sonnet 5.5; consultant Claude Opus 5.5; developer Antigravity CLI, Gemini Helium (Medium); tester OMP, openai-codex/gpt-5.6-luna with its advisor.
+
+BLOCKED/amend cycles: 0.
+
+| Where found | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| draft review | consultant (Opus 5.5) | F1: splitting the reset test would repeat the four-element expected vector in two functions, a likely new Code Duplication row the draft did not plan for | `scenario_targets(c)` literal builder added to the spec before lock; scan confirmed no new row |
+| draft review | consultant | F2: claim 5 said no other file calls `team::reset_targets`; `src/commands/team.rs:847` does | claim reworded to "no other test" |
+| draft review | consultant | F3: the import placement was ambiguous | module-level import specified |
+| lock | architect | my lock edit left one stale sentence about the function-local import after F3 | sentence removed at acceptance (the developer noticed it and followed the module-level directive) |
+| tester pass | tester | survivor: matching the `except` list by prefix survives; the fixture's unmatched exclusion `unselected` is a prefix of no wanted name | gap, ledger row (not a delivery or security path) |
+| tester pass | tester | two first-batch mutant regexes were no-ops and reported "survived"; the tester caught it, discarded them and reran with cmp assertions | none needed, recorded as a process catch |
+
+Times: not measured for this spec.
+
+Mutants: 8 reset and 7 status mutants plus 2 extra, 16 killed, 1 survivor. Every kill is also a kill of the pre-split monolith, so the split pins no new behavior, which the spec does not claim; it separates three reset behaviors and two conflict behaviors so a failure names the broken one.
+
+CodeScene: 375 to 371 (two Large Methods and two Code Duplication rows cleared; nothing added). Tags: all `engineering` (three scenarios in one test, two independent daemon scenarios in one test, one repeated 17-line agent starter). Tests 169 to 172.
