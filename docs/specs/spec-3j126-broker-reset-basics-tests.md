@@ -72,4 +72,19 @@ async fn wait_for_screen_text(dir: &Path, session: &str, needle: &str) -> Vec<St
 
 ## Review record
 
-(to be written by the architect at acceptance)
+Models: architect Claude Sonnet 5.5; consultant Claude Opus 5.5; developer Antigravity CLI, Gemini Helium (Medium); tester OMP, openai-codex/gpt-5.6-luna (advisor model not exposed).
+
+BLOCKED/amend cycles: 0.
+
+| Where found | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| draft review | consultant (Opus 5.5) | F1: `wait_for_screen_text(client: &mut Client, ..)` over `common::eventually` does not compile (the future escapes the `FnMut` closure) | signature changed to `dir: &Path`, a client per try as `exited_reset_target` does |
+| draft review | consultant | F2: the old self-reset step pinned nothing (sender with empty `control_from`; mutant dropping the self clause survives it) and the proposed test 2 would repeat that | test dropped, step removal stated in the spec, existing `reset_rejects_self_even_when_listed_in_control_from` named as the pin; the tester confirmed the mutant survives the old combined test and dies in the existing one |
+| draft review | consultant | F3 to F6: wrong scope end (232 vs 252), five wrong line anchors in the claims table, contradictory helper-panic wording, host-name clause for `start_daemon` | all corrected before lock |
+| tester pass | tester | the first M8c probe (hold test alone) passed; the tester widened to `cargo test --test broker reset`, which killed it in three `reset_steps` tests | recorded: a focused oracle is not enough for a step-count mutant; no survivor |
+
+Times: not measured for this spec.
+
+Mutants: 11 hand mutants in `src/` (reset permission Session arm true and false, self clause, name match, denial literal, `Session::deliver` while resetting, admission `deliver_hold` reason, default step list, `total` off by one, loop one step short, step typing, a denied reset still typing), all killed by the new tests plus the existing suite; the same 11 against the old file: also all killed (the old combined test missed the self-clause mutant and the denial literal, which other existing tests kill). No survivors. Each new test passes alone twice.
+
+CodeScene: 366 to 362 (Large Method at `reset_basics.rs:4` and `143`, Complex Method and Bumpy Road Ahead at 143 cleared; nothing added). Tags: `engineering` (three duplicated 25-line literals and five identical reads removed in favor of the existing `spawn_reset_target` and two named helpers; two behaviors named; a no-op step removed with its reason stated).

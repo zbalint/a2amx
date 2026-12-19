@@ -1,18 +1,38 @@
 use super::*;
 
+/// The screen lines of `session`, read through `client`.
+async fn screen_lines(client: &mut Client, session: &str) -> Vec<String> {
+    match client
+        .request(Request::Screen {
+            session: session.to_owned(),
+        })
+        .await
+        .unwrap_or_else(|err| panic!("screen request: {err}"))
+    {
+        Response::Screen { lines } => lines,
+        response => panic!("unexpected screen response: {response:?}"),
+    }
+}
+
+/// Polls the screen of `session` until a line contains `needle`; returns the lines.
+async fn wait_for_screen_text(dir: &Path, session: &str, needle: &str) -> Vec<String> {
+    common::eventually(|| async {
+        let mut client = Client::connect(dir)
+            .await
+            .unwrap_or_else(|err| panic!("connect client: {err}"));
+        let lines = screen_lines(&mut client, session).await;
+        lines
+            .iter()
+            .any(|line| line.contains(needle))
+            .then_some(lines)
+    })
+    .await
+}
+
 #[tokio::test]
-async fn reset_authorizes_controller_and_rejects_unlisted_or_self() {
-    let dir = tempfile::tempdir().unwrap();
-    let daemon = common::start_daemon_in(dir.path(), Some("host-a"), Limits::default()).await;
+async fn reset_denies_unlisted_and_unnamed_senders_without_touching_the_screen() {
+    let (dir, daemon) = common::start_daemon().await;
     let mut admin = Client::connect(dir.path()).await.unwrap();
-    let (sender_id, sender_token, sender_addr) = common::new_agent(
-        &mut admin,
-        dir.path(),
-        Some("controller"),
-        Harness::Generic,
-        Deliver::Hold,
-    )
-    .await;
     let (_other_id, other_token, other_addr) = common::new_agent(
         &mut admin,
         dir.path(),
@@ -29,120 +49,33 @@ async fn reset_authorizes_controller_and_rejects_unlisted_or_self() {
         Deliver::Hold,
     )
     .await;
-    let target = match admin
-        .request(Request::NewSession(NewSession {
-            argv: vec![
-                "sh".into(),
-                "-c".into(),
-                "printf '\\033[?2004h'; cat".into(),
-            ],
-            cols: 40,
-            rows: 10,
-            cwd: None,
-            env: vec![],
-            reset: vec![],
-            control_from: vec!["controller".into()],
-            watch: vec![],
-            name: Some("target".into()),
-            harness: Harness::Generic,
-            deliver: Some(Deliver::Hold),
-            heartbeat: None,
-            activity: None,
-            team: None,
-            role: None,
-            remote: None,
-        }))
-        .await
-        .unwrap()
-    {
-        Response::Created { session } => session,
-        response => panic!("unexpected target response: {response:?}"),
-    };
-    let screen_before = match admin
-        .request(Request::Screen {
-            session: target.clone(),
-        })
-        .await
-        .unwrap()
-    {
-        Response::Screen { lines } => lines,
-        response => panic!("unexpected screen response: {response:?}"),
-    };
+    let target = spawn_reset_target(
+        &mut admin,
+        Harness::Generic,
+        "printf '\\033[?2004h'; cat",
+        &[],
+    )
+    .await;
+    let screen_before = screen_lines(&mut admin, &target).await;
 
     let mut other = Client::connect_addr(other_addr, &other_token)
         .await
         .unwrap();
-    let denied = other
-        .request(Request::Reset {
-            session: target.clone(),
-        })
-        .await
-        .unwrap();
-    assert!(matches!(
-        denied,
-        Response::Failed { code, .. } if code == "not_permitted"
-    ));
-    let screen_after_other = match admin
-        .request(Request::Screen {
-            session: target.clone(),
-        })
-        .await
-        .unwrap()
-    {
-        Response::Screen { lines } => lines,
-        response => panic!("unexpected screen response: {response:?}"),
-    };
-    assert_eq!(screen_after_other, screen_before);
+    assert_reset_not_permitted(&mut other, target.clone()).await;
+    assert_eq!(screen_lines(&mut admin, &target).await, screen_before);
+
     let mut unnamed = Client::connect_addr(unnamed_addr, &unnamed_token)
         .await
         .unwrap();
-    let unnamed_denied = unnamed
-        .request(Request::Reset {
-            session: target.clone(),
-        })
-        .await
-        .unwrap();
-    assert!(matches!(
-        unnamed_denied,
-        Response::Failed { code, .. } if code == "not_permitted"
-    ));
-    let screen_after_unnamed = match admin
-        .request(Request::Screen {
-            session: target.clone(),
-        })
-        .await
-        .unwrap()
-    {
-        Response::Screen { lines } => lines,
-        response => panic!("unexpected screen response: {response:?}"),
-    };
-    assert_eq!(screen_after_unnamed, screen_before);
+    assert_reset_not_permitted(&mut unnamed, target.clone()).await;
+    assert_eq!(screen_lines(&mut admin, &target).await, screen_before);
 
-    let mut sender = Client::connect_addr(sender_addr, &sender_token)
-        .await
-        .unwrap();
-    let self_denied = sender
-        .request(Request::Reset {
-            session: sender_id.clone(),
-        })
-        .await
-        .unwrap();
-    assert!(matches!(
-        self_denied,
-        Response::Failed { code, .. } if code == "not_permitted"
-    ));
-    let allowed = sender
-        .request(Request::Reset { session: target })
-        .await
-        .unwrap();
-    assert!(matches!(allowed, Response::Reset { steps: 1 }));
     daemon.shutdown().await.unwrap();
 }
 
 #[tokio::test]
-async fn reset_holds_message_delivery_until_sequence_finishes() {
-    let dir = tempfile::tempdir().unwrap();
-    let daemon = common::start_daemon_in(dir.path(), Some("host-a"), Limits::default()).await;
+async fn reset_runs_the_sequence_for_a_listed_controller() {
+    let (dir, daemon) = common::start_daemon().await;
     let mut admin = Client::connect(dir.path()).await.unwrap();
     let (_sender_id, sender_token, sender_addr) = common::new_agent(
         &mut admin,
@@ -152,35 +85,45 @@ async fn reset_holds_message_delivery_until_sequence_finishes() {
         Deliver::Hold,
     )
     .await;
-    let target = match admin
-        .request(Request::NewSession(NewSession {
-            argv: vec![
-                "sh".into(),
-                "-c".into(),
-                "printf '\\033[?2004h'; cat".into(),
-            ],
-            cols: 40,
-            rows: 10,
-            cwd: None,
-            env: vec![],
-            reset: vec!["/clear".into(), "/second".into()],
-            control_from: vec!["controller".into()],
-            watch: vec![],
-            name: Some("target".into()),
-            harness: Harness::Generic,
-            deliver: Some(Deliver::Auto),
-            heartbeat: None,
-            activity: None,
-            team: None,
-            role: None,
-            remote: None,
-        }))
+    let target = spawn_reset_target(
+        &mut admin,
+        Harness::Generic,
+        "printf '\\033[?2004h'; cat",
+        &[],
+    )
+    .await;
+
+    let mut sender = Client::connect_addr(sender_addr, &sender_token)
         .await
-        .unwrap()
-    {
-        Response::Created { session } => session,
-        response => panic!("unexpected target response: {response:?}"),
-    };
+        .unwrap();
+    let allowed = sender
+        .request(Request::Reset { session: target })
+        .await
+        .unwrap();
+    assert!(matches!(allowed, Response::Reset { steps: 1 }));
+
+    daemon.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn reset_holds_message_delivery_until_sequence_finishes() {
+    let (dir, daemon) = common::start_daemon().await;
+    let mut admin = Client::connect(dir.path()).await.unwrap();
+    let (_sender_id, sender_token, sender_addr) = common::new_agent(
+        &mut admin,
+        dir.path(),
+        Some("controller"),
+        Harness::Generic,
+        Deliver::Hold,
+    )
+    .await;
+    let target = spawn_reset_target(
+        &mut admin,
+        Harness::Generic,
+        "printf '\\033[?2004h'; cat",
+        &["/clear", "/second"],
+    )
+    .await;
     let target_for_reset = target.clone();
     let mut resetter = Client::connect_addr(sender_addr, &sender_token)
         .await
@@ -193,25 +136,7 @@ async fn reset_holds_message_delivery_until_sequence_finishes() {
             .await
             .unwrap()
     });
-    let mut reset_started = false;
-    for _ in 0..100 {
-        let screen = match admin
-            .request(Request::Screen {
-                session: target.clone(),
-            })
-            .await
-            .unwrap()
-        {
-            Response::Screen { lines } => lines,
-            response => panic!("unexpected screen response: {response:?}"),
-        };
-        if screen.iter().any(|line| line.contains("/clear")) {
-            reset_started = true;
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
-    assert!(reset_started, "reset did not type its first step");
+    wait_for_screen_text(dir.path(), &target, "/clear").await;
     let mut sender = Client::connect_addr(sender_addr, &sender_token)
         .await
         .unwrap();
@@ -227,27 +152,7 @@ async fn reset_holds_message_delivery_until_sequence_finishes() {
         reset_task.await.unwrap(),
         Response::Reset { steps: 2 }
     ));
-    let mut screen = Vec::new();
-    for _ in 0..100 {
-        screen = match admin
-            .request(Request::Screen {
-                session: target.clone(),
-            })
-            .await
-            .unwrap()
-        {
-            Response::Screen { lines } => lines,
-            response => panic!("unexpected screen response: {response:?}"),
-        };
-        if screen.iter().any(|line| line.contains("queued")) {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
-    assert!(
-        screen.iter().any(|line| line.contains("queued")),
-        "queued message did not arrive after reset: {screen:?}"
-    );
+    wait_for_screen_text(dir.path(), &target, "queued").await;
     daemon.shutdown().await.unwrap();
 }
 
