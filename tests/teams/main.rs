@@ -7,9 +7,9 @@ use a2amx::client::Client;
 use a2amx::harness::{Deliver, Harness};
 use a2amx::messaging::TeamScope;
 use a2amx::wire::{NewSession, Request, Response};
+use common::dirs::Dirs;
 use common::pty::PtyHarness;
 use std::path::Path;
-use std::process::{Command, Output};
 use std::time::{Duration, Instant};
 
 fn scope(name: &str, private: bool, allow: &[&str]) -> TeamScope {

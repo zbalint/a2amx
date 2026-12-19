@@ -9,6 +9,7 @@ use a2amx::daemon::{Daemon, DaemonConfig};
 use a2amx::harness::{Deliver, Harness};
 use a2amx::messaging::{HUMAN_SESSION, HUMAN_SUBJECT, Limits, RemoteMode, TeamScope, code};
 use a2amx::wire::{NewSession, Request, Response};
+use common::dirs::Dirs;
 use common::{
     create_confined, create_confined_with_team, create_confined_with_token, error_message,
     failed_code, failed_message, gateway, issue_and_redeem, issue_code, limits_with,
@@ -18,8 +19,6 @@ use common::{
 use std::os::unix::fs::PermissionsExt;
 use std::time::{Duration, Instant};
 
-use std::path::Path;
-use std::process::{Command, Output};
 mod bot_inbound;
 mod bot_reply;
 mod gateway_capability;

@@ -54,3 +54,28 @@ Row-by-row cleanup of the Large Method rows in the listed files unless the move 
 - `rg -n "fn run_binary|fn test_dirs" tests/confine_show.rs tests/teams tests/human_inbound tests/auto_confine` finds nothing; `rg -n "struct Dirs" tests` shows one hit.
 - Whole-tree scan compared with `target/scratch/cand-3j112b`: the four rows cleared, nothing added (architect runs it).
 - Tester mutation pass (scratch snapshot; report run or skipped for each bwrap-gated test, `confine_default_hides_controls_home_visibility` in particular): `Dirs::command` without `HOME`, without `XDG_RUNTIME_DIR`, with the wrong `--home`, without null stdin; `run` using `state` as cwd; `team_up_pty` swapping `user_home` and `project`.
+
+## Review record
+
+Models: architect Claude Sonnet 5.5 (`claude-sonnet-5-5`); consultant `claude-opus-5-5`; developer harness `agy`, Gemini Helium (Medium); tester harness `omp`, `openai-codex/gpt-5.6-luna`.
+
+BLOCKED/amend cycles: 0 (one amendment before assignment, `fe4ebfb`, from the consultant's review). Fix requests after the implementation: 0.
+
+Result: eight test files (seven modified, `tests/common/dirs.rs` new), +148 / -435 lines; test counts unchanged (`auto_confine` 42, `confine_show` 14, `teams` 17, `human_inbound` 51), bwrap-gated tests ran. Whole-tree CodeScene scan 406 to 401 (tests -5), nothing added: `confine_show.rs` Excess Number of Function Arguments and one Large Method, `human_inbound/remote_mode.rs` and `teams/team_up_remote.rs` (two) Excess Number of Function Arguments. The remaining Large Method rows in the touched files are not in this spec.
+
+Time: consultant about 8 min; developer about 9 min; tester about 17 min.
+
+Mutants (tester, scratch snapshot, one named test each): killed: `--home` pointing at `project`, `run` using `state` as cwd, the second daemon using an unrelated state directory, the `CARGO_TARGET_TMPDIR` test with default tempdirs (the test ran and failed after the bwrap launch), `HOME` removed (killed at the bwrap home-visibility test). Survivors, all pre-existing (the replaced builders had the same environment and no test reads it): `XDG_RUNTIME_DIR` removed from `Dirs::command` on the paths the tester chose (the tester notes `team.rs` needs it, so it is not equivalent in general), `team_up_pty` with `user_home` and `project` swapped or `HOME` or `XDG_RUNTIME_DIR` dropped (no seam: the PTY assertions do not observe them), a `remote_mode` caller's cwd changed to `state` (no relative path in that test), inherited instead of null stdin (equivalent under a non-tty harness; claim 2). Ledger rows added for the first two groups.
+
+| Where found | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| Draft review | consultant | HIGH: `confine_default_hides_controls_home_visibility` builds its directories under `CARGO_TARGET_TMPDIR` because bwrap mounts a private `/tmp`; a `Dirs::new()` there would hang or fail only when bwrap runs | struct literal with `tempdir_in`, tester must report run or skipped |
+| Draft review | consultant | HIGH: deleting `run_binary` leaves unused `Command` and `Output` imports in `teams/main.rs` and `human_inbound/main.rs`, outside the draft's scope; clippy would fail | both files added to scope |
+| Draft review | consultant | MEDIUM: call-site counts included the definition (18, 6, 4 are 17, 5, 3); anchor in the method body | counts and anchors fixed |
+| Draft review | consultant | MEDIUM: one test starts a second daemon and needs a second `Dirs`; `team_up_pty`'s home, cwd and env mapping was incomplete; drop order unstated | mapping written in section 2 item 6 |
+| Draft review | consultant | claim 2 (null stdin) falsification: every command in these tests returns before a stdin check or passes `--yes` | recorded as read |
+| Architect | architect | the first lock commit `0616308` carried the unedited draft: the edit script raised on a wrong anchor and the commit ran in the same command chain | corrected in `fe4ebfb` before assignment; commit only after the script's result is verified |
+| Tester pass | tester | none invalid (every kill printed its test count; the CARGO_TARGET_TMPDIR kill shows the test ran) | none |
+
+Change tags: all `engineering`. One builder replaces four, `team_up_pty` loses four path arguments to the fixture that already holds them, and the removed tuple helper `test_dirs()` was the same fixture in another shape.
+

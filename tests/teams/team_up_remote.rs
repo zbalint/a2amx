@@ -21,26 +21,25 @@ fn team_up_pty_args(home: &Path, team_file: &Path, detach: bool) -> Vec<String> 
     args
 }
 
-fn team_up_pty(
-    home: &Path,
-    workspace: &Path,
-    user_home: &Path,
-    runtime: &Path,
-    team_file: &Path,
-    detach: bool,
-) -> anyhow::Result<PtyHarness> {
+fn team_up_pty(dirs: &Dirs, team_file: &Path, detach: bool) -> anyhow::Result<PtyHarness> {
     PtyHarness::spawn_with_env_in(
-        &team_up_pty_args(home, team_file, detach),
-        user_home,
-        workspace,
+        &team_up_pty_args(dirs.state.path(), team_file, detach),
+        dirs.user_home.path(),
+        dirs.project.path(),
         &[
             (
                 "HOME",
-                user_home.to_str().expect("home path is valid UTF-8"),
+                dirs.user_home
+                    .path()
+                    .to_str()
+                    .expect("home path is valid UTF-8"),
             ),
             (
                 "XDG_RUNTIME_DIR",
-                runtime.to_str().expect("runtime path is valid UTF-8"),
+                dirs.runtime
+                    .path()
+                    .to_str()
+                    .expect("runtime path is valid UTF-8"),
             ),
         ],
     )
@@ -59,18 +58,6 @@ async fn assert_waiting_before_enter(pty: &mut PtyHarness, settle: Duration) -> 
     Ok(())
 }
 
-fn run_binary(home: &Path, cwd: &Path, user_home: &Path, runtime: &Path, args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_a2amx"))
-        .arg("--home")
-        .arg(home)
-        .args(args)
-        .current_dir(cwd)
-        .env("HOME", user_home)
-        .env("XDG_RUNTIME_DIR", runtime)
-        .output()
-        .expect("run a2amx")
-}
-
 async fn gateway(dir: &Path, address: std::net::SocketAddr) -> Client {
     let token = std::fs::read_to_string(dir.join("run/gateway.token")).expect("gateway token");
     Client::connect_addr(address, token.trim())
@@ -81,11 +68,9 @@ async fn gateway(dir: &Path, address: std::net::SocketAddr) -> Client {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn team_up_validates_remote_before_start_and_carries_it_to_the_session() {
     let (dir, daemon) = common::start_daemon().await;
-    let workspace = tempfile::tempdir().unwrap();
-    let user_home = tempfile::tempdir().unwrap();
-    let runtime = tempfile::tempdir().unwrap();
+    let dirs = Dirs::with_state(dir);
     std::fs::write(
-        team_file(workspace.path()),
+        team_file(dirs.project.path()),
         r#"
         [[session]]
         name = "plain"
@@ -97,19 +82,13 @@ async fn team_up_validates_remote_before_start_and_carries_it_to_the_session() {
         "#,
     )
     .unwrap();
-    let refused = run_binary(
-        dir.path(),
-        workspace.path(),
-        user_home.path(),
-        runtime.path(),
-        &["team", "up", "--detach", "--file", "config/team.toml"],
-    );
+    let refused = dirs.run(&["team", "up", "--detach", "--file", "config/team.toml"]);
     assert!(!refused.status.success());
     assert!(
         String::from_utf8_lossy(&refused.stderr)
             .contains("remote messaging needs a confined session")
     );
-    let mut admin = Client::connect(dir.path()).await.unwrap();
+    let mut admin = Client::connect(dirs.state.path()).await.unwrap();
     let Response::Sessions { sessions } = admin.request(Request::List).await.unwrap() else {
         panic!("expected session listing");
     };
@@ -119,14 +98,15 @@ async fn team_up_validates_remote_before_start_and_carries_it_to_the_session() {
     );
     daemon.shutdown().await.unwrap();
 
-    let (dir, daemon) = common::start_daemon().await;
+    let (state2, daemon) = common::start_daemon().await;
+    let dirs = Dirs::with_state(state2);
     let Some(bwrap) = a2amx::confine::resolve_bwrap(None).ok() else {
         daemon.shutdown().await.unwrap();
         return;
     };
-    std::os::unix::fs::symlink(bwrap, dir.path().join("bwrap-path/bwrap")).unwrap();
+    std::os::unix::fs::symlink(bwrap, dirs.state.path().join("bwrap-path/bwrap")).unwrap();
     std::fs::write(
-        team_file(workspace.path()),
+        team_file(dirs.project.path()),
         r#"
         team = "team-a"
         [[session]]
@@ -146,13 +126,7 @@ async fn team_up_validates_remote_before_start_and_carries_it_to_the_session() {
         "#,
     )
     .unwrap();
-    let started = run_binary(
-        dir.path(),
-        workspace.path(),
-        user_home.path(),
-        runtime.path(),
-        &["team", "up", "--detach", "--file", "config/team.toml"],
-    );
+    let started = dirs.run(&["team", "up", "--detach", "--file", "config/team.toml"]);
     assert!(
         started.status.success(),
         "{}",
@@ -168,7 +142,7 @@ async fn team_up_validates_remote_before_start_and_carries_it_to_the_session() {
         .and_then(|line| line.rsplit_once(": "))
         .map(|(_, code)| code.to_owned())
         .expect("team up prints lease code");
-    let mut gateway = gateway(dir.path(), daemon.addrs()[0]).await;
+    let mut gateway = gateway(dirs.state.path(), daemon.addrs()[0]).await;
     assert!(matches!(
         gateway
             .request(Request::RedeemLeaseCode { code })
@@ -207,13 +181,11 @@ async fn team_up_remote_lease_output_uses_derived_team_and_not_dry_run() {
         daemon.shutdown().await.unwrap();
         return;
     };
-    std::os::unix::fs::symlink(bwrap, dir.path().join("bwrap-path/bwrap")).unwrap();
-    let workspace = tempfile::tempdir().unwrap();
-    let user_home = tempfile::tempdir().unwrap();
-    let runtime = tempfile::tempdir().unwrap();
+    let dirs = Dirs::with_state(dir);
+    std::os::unix::fs::symlink(bwrap, dirs.state.path().join("bwrap-path/bwrap")).unwrap();
 
     std::fs::write(
-        team_file(workspace.path()),
+        team_file(dirs.project.path()),
         r#"
         team = "quiet"
         [[session]]
@@ -222,13 +194,7 @@ async fn team_up_remote_lease_output_uses_derived_team_and_not_dry_run() {
         "#,
     )
     .unwrap();
-    let plain = run_binary(
-        dir.path(),
-        workspace.path(),
-        user_home.path(),
-        runtime.path(),
-        &["team", "up", "--detach", "--file", "config/team.toml"],
-    );
+    let plain = dirs.run(&["team", "up", "--detach", "--file", "config/team.toml"]);
     assert!(plain.status.success());
     let plain_output = format!(
         "{}{}",
@@ -238,7 +204,7 @@ async fn team_up_remote_lease_output_uses_derived_team_and_not_dry_run() {
     assert!(!plain_output.contains("remote messaging"));
 
     std::fs::write(
-        team_file(workspace.path()),
+        team_file(dirs.project.path()),
         r#"
         team = "dry-run"
         [[session]]
@@ -250,13 +216,7 @@ async fn team_up_remote_lease_output_uses_derived_team_and_not_dry_run() {
         "#,
     )
     .unwrap();
-    let dry = run_binary(
-        dir.path(),
-        workspace.path(),
-        user_home.path(),
-        runtime.path(),
-        &["team", "up", "--dry-run", "--file", "config/team.toml"],
-    );
+    let dry = dirs.run(&["team", "up", "--dry-run", "--file", "config/team.toml"]);
     assert!(dry.status.success());
     let dry_output = format!(
         "{}{}",
@@ -266,7 +226,7 @@ async fn team_up_remote_lease_output_uses_derived_team_and_not_dry_run() {
     assert!(!dry_output.contains("post this code in the control channel"));
 
     std::fs::write(
-        team_file(workspace.path()),
+        team_file(dirs.project.path()),
         r#"
         [[session]]
         name = "unscoped-remote"
@@ -277,13 +237,7 @@ async fn team_up_remote_lease_output_uses_derived_team_and_not_dry_run() {
         "#,
     )
     .unwrap();
-    let unscoped = run_binary(
-        dir.path(),
-        workspace.path(),
-        user_home.path(),
-        runtime.path(),
-        &["team", "up", "--detach", "--file", "config/team.toml"],
-    );
+    let unscoped = dirs.run(&["team", "up", "--detach", "--file", "config/team.toml"]);
     let unscoped_output = format!(
         "{}{}",
         String::from_utf8_lossy(&unscoped.stdout),
@@ -309,10 +263,8 @@ async fn team_up_remote_waits_before_attaching() -> anyhow::Result<()> {
     let Some((dir, daemon)) = common::start_confined_daemon().await else {
         return Ok(());
     };
-    let workspace = tempfile::tempdir()?;
-    let user_home = tempfile::tempdir()?;
-    let runtime = tempfile::tempdir()?;
-    let team_file = team_file(workspace.path());
+    let dirs = Dirs::with_state(dir);
+    let team_file = team_file(dirs.project.path());
     std::fs::write(
         &team_file,
         r#"
@@ -327,14 +279,7 @@ enabled = true
 "#,
     )?;
 
-    let mut pty = team_up_pty(
-        dir.path(),
-        workspace.path(),
-        user_home.path(),
-        runtime.path(),
-        &team_file,
-        false,
-    )?;
+    let mut pty = team_up_pty(&dirs, &team_file, false)?;
     let wait = Duration::from_secs(10);
     pty.wait_for_text("press Enter to attach to the session", wait)?;
     assert!(
@@ -356,10 +301,8 @@ async fn team_up_remote_without_team_name_still_waits_before_attaching() -> anyh
     let Some((dir, daemon)) = common::start_confined_daemon().await else {
         return Ok(());
     };
-    let workspace = tempfile::tempdir()?;
-    let user_home = tempfile::tempdir()?;
-    let runtime = tempfile::tempdir()?;
-    let team_file = team_file(workspace.path());
+    let dirs = Dirs::with_state(dir);
+    let team_file = team_file(dirs.project.path());
     std::fs::write(
         &team_file,
         r#"
@@ -373,14 +316,7 @@ enabled = true
 "#,
     )?;
 
-    let mut pty = team_up_pty(
-        dir.path(),
-        workspace.path(),
-        user_home.path(),
-        runtime.path(),
-        &team_file,
-        false,
-    )?;
+    let mut pty = team_up_pty(&dirs, &team_file, false)?;
     let wait = Duration::from_secs(10);
     pty.wait_for_text("press Enter to attach to the session", wait)?;
     assert!(
@@ -402,10 +338,8 @@ async fn team_up_remote_detach_does_not_wait_for_enter() -> anyhow::Result<()> {
     let Some((dir, daemon)) = common::start_confined_daemon().await else {
         return Ok(());
     };
-    let workspace = tempfile::tempdir()?;
-    let user_home = tempfile::tempdir()?;
-    let runtime = tempfile::tempdir()?;
-    let team_file = team_file(workspace.path());
+    let dirs = Dirs::with_state(dir);
+    let team_file = team_file(dirs.project.path());
     std::fs::write(
         &team_file,
         r#"
@@ -420,14 +354,7 @@ enabled = true
 "#,
     )?;
 
-    let mut pty = team_up_pty(
-        dir.path(),
-        workspace.path(),
-        user_home.path(),
-        runtime.path(),
-        &team_file,
-        true,
-    )?;
+    let mut pty = team_up_pty(&dirs, &team_file, true)?;
     let wait = Duration::from_secs(10);
     assert_eq!(pty.wait_exit(wait)?, 0);
     let screen = pty.screen_text();

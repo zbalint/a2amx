@@ -1,22 +1,5 @@
 use super::*;
 
-pub fn run_binary(
-    home: &Path,
-    cwd: &Path,
-    user_home: &Path,
-    runtime: &Path,
-    args: &[&str],
-) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_a2amx"))
-        .arg("--home")
-        .arg(home)
-        .args(args)
-        .current_dir(cwd)
-        .env("HOME", user_home)
-        .env("XDG_RUNTIME_DIR", runtime)
-        .output()
-        .expect("run a2amx")
-}
 #[tokio::test]
 async fn inbound_requires_explicit_both_mode_and_stores_nothing_when_refused() {
     let Some((dir, daemon)) = start_confined_daemon().await else {
@@ -83,45 +66,31 @@ async fn inbound_requires_explicit_both_mode_and_stores_nothing_when_refused() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn cli_remote_requires_confinement_and_creates_nothing() {
     let (dir, daemon) = common::start_daemon().await;
-    let cwd = tempfile::tempdir().unwrap();
-    let user_home = tempfile::tempdir().unwrap();
-    let runtime = tempfile::tempdir().unwrap();
+    let dirs = Dirs::with_state(dir);
     for mode in ["maybe", ""] {
-        let invalid = run_binary(
-            dir.path(),
-            cwd.path(),
-            user_home.path(),
-            runtime.path(),
-            &["new", "--remote", mode, "--", "true"],
-        );
+        let invalid = dirs.run(&["new", "--remote", mode, "--", "true"]);
         let stderr = String::from_utf8_lossy(&invalid.stderr);
         assert!(!invalid.status.success());
         assert!(stderr.contains("send"), "{stderr}");
         assert!(stderr.contains("both"), "{stderr}");
     }
-    let output = run_binary(
-        dir.path(),
-        cwd.path(),
-        user_home.path(),
-        runtime.path(),
-        &[
-            "new",
-            "--detach",
-            "--name",
-            "unconfined-remote",
-            "--remote",
-            "both",
-            "--",
-            "sleep",
-            "30",
-        ],
-    );
+    let output = dirs.run(&[
+        "new",
+        "--detach",
+        "--name",
+        "unconfined-remote",
+        "--remote",
+        "both",
+        "--",
+        "sleep",
+        "30",
+    ]);
     assert!(!output.status.success());
     assert!(
         String::from_utf8_lossy(&output.stderr)
             .contains("remote messaging needs a confined session")
     );
-    let mut admin = Client::connect(dir.path()).await.unwrap();
+    let mut admin = Client::connect(dirs.state.path()).await.unwrap();
     let Response::Sessions { sessions } = admin.request(Request::List).await.unwrap() else {
         panic!("expected session listing");
     };
@@ -138,36 +107,28 @@ async fn cli_remote_mode_reaches_new_session_and_controls_inbound_direction() {
     let Some((dir, daemon)) = start_confined_daemon().await else {
         return;
     };
-    let cwd = tempfile::tempdir().unwrap();
-    let user_home = tempfile::tempdir().unwrap();
-    let runtime = tempfile::tempdir().unwrap();
+    let dirs = Dirs::with_state(dir);
     for mode in ["send", "both"] {
         let name = format!("cli-{mode}");
-        let output = run_binary(
-            dir.path(),
-            cwd.path(),
-            user_home.path(),
-            runtime.path(),
-            &[
-                "new",
-                "--detach",
-                "--name",
-                &name,
-                "--confine",
-                "--remote",
-                mode,
-                "--",
-                "sleep",
-                "30",
-            ],
-        );
+        let output = dirs.run(&[
+            "new",
+            "--detach",
+            "--name",
+            &name,
+            "--confine",
+            "--remote",
+            mode,
+            "--",
+            "sleep",
+            "30",
+        ]);
         assert!(
             output.status.success(),
             "{}",
             String::from_utf8_lossy(&output.stderr)
         );
     }
-    let mut gateway = gateway(dir.path(), daemon.addrs()[0]).await;
+    let mut gateway = gateway(dirs.state.path(), daemon.addrs()[0]).await;
     assert_eq!(
         failed_message(
             gateway
