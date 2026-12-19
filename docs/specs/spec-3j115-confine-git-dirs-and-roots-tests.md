@@ -64,4 +64,15 @@ All new helpers are private to `git_dirs_and_roots.rs`.
 
 ## Review record
 
-(to be written by the architect at acceptance)
+Models: architect Claude Sonnet 5.5; consultant Claude Opus 5.5; developer Antigravity (Gemini Helium Medium); tester OMP openai-codex/gpt-5.6-luna. BLOCKED/amend cycles: 0 (one FIX round, below, widened section 2's helper list without changing a rule).
+
+| Where found | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| draft review | consultant | "5 other `Ok(_) => panic!` blocks stay": 5 of the 8 are inside the split tests, 3 stay | spec: 3, with line numbers |
+| draft review | consultant | shared-state claims wrong (which scenarios share a Fixture; which need `direct`) | claims row 3 rewritten from the file |
+| draft review | consultant | `link_claude_todos_to` sites not named (five links, spec said four) | five sites named, helper does not create the target |
+| draft review | consultant | test names that did not say what they prove; duplication handling and test-count basis unstated | names changed, duplication note and `-- --list` basis added |
+| architect review | architect | first implementation scanned 400: four Code Duplication rows on the four successful-plan tests | FIX round: `plan_in` and `assert_writable` helpers at all matching sites; scan 396 (`engineering`: one success twin of `plan_refusal`) |
+| tester pass | tester | first two mutants did not touch the hidden-path guard; not credited and rerun as builder guard bypasses; a filter-only bypass survived because `release_operator_writes` removed the entry, rerun as the shared-predicate mutant | none needed |
+
+Times: consultant about 6 min, developer about 20 min over 2 rounds, tester about 25 min. Scan 399 to 396: three Large Method rows cleared in `git_dirs_and_roots.rs`, none added. Confine tests 263 to 274. Tester: 13 isolated mutants, all killed, no survivors. Architect fresh checks: `cargo test --test confine` 274 passed, clippy `-D warnings`, `cargo fmt --check` and `git diff --check` clean, zero suppressions added. Beyond the spec's list the developer also used `plan_in` and `assert_writable` at six matching sites in other tests of the same file, as the FIX message asked; no behavior changed. Change tags: all `engineering` (each test is one named scenario; the helpers remove repeated setup).
