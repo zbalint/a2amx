@@ -189,6 +189,16 @@ fn populate_omp_overlay(fixture: &Fixture) {
     std::fs::write(root.join("config.yml"), "config").expect("OMP config");
 }
 
+fn plan_ok(fixture: &Fixture, request: ConfineRequest, what: &str) -> confine::Plan {
+    confine::plan(&request, Harness::Generic, &fixture.cwd, &fixture.host()).expect(what)
+}
+
+fn plan_error(fixture: &Fixture, request: ConfineRequest, what: &str) -> anyhow::Error {
+    confine::plan(&request, Harness::Generic, &fixture.cwd, &fixture.host())
+        .err()
+        .expect(what)
+}
+
 mod bwrap_probe_messages;
 mod git_config_case;
 mod git_dirs_and_roots;
@@ -200,10 +210,11 @@ mod harness_config;
 mod harness_prepare;
 mod harnesses;
 mod hide_unhide_messages;
-mod limits_and_hides;
+mod hides_and_finish_order;
 mod notices_and_preflight;
 mod overlay_symlinked_agent;
 mod paths_and_git_config;
 mod plan_basics;
+mod plan_limits;
 mod real_bwrap;
 mod wrap_and_sockets;

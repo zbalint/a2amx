@@ -63,4 +63,24 @@ Alternatives rejected: a table of `(request, expected)` pairs for the precedence
 
 ## Review record
 
-(to be written by the architect at acceptance)
+Models: architect Claude Sonnet 5.5 (`claude-sonnet-5-5`); consultant `claude-opus-5-5`; developer harness `agy`, Gemini Helium (Medium); tester harness `omp`, `openai-codex/gpt-5.6-luna`.
+
+BLOCKED/amend cycles: 0 before assignment; two amendments by fix request after the first scans (below). Fix rounds: 2.
+
+Result: `limits_and_hides.rs` (1,101 lines, 17 tests) is now `plan_limits.rs` (12 tests, 554 lines) and `hides_and_finish_order.rs` (14 tests, 628 lines); `plan_ok` and `plan_error` live in `main.rs`; confine tests 254 to 263. Whole-tree scan 401 to 399: the three Large Method rows and the old Low Cohesion row cleared, two Low Cohesion rows added (false-positive row 23 in `docs/cs-false-positive-candidates.md`). No suppressions. Final shape differs from sections 2.3 and 2.4 in two places, both architect amendments: the list-limit test is two tests (`path_list_limits_are_reported_in_order_write_hide_unhide`, `grants_and_keep_env_limits_are_reported_in_order`), the grant-conflict test is two (`harness_config_conflicts_are_reported_before_hidden_implicit_writes`, `grant_hide_conflict_is_reported_before_hidden_implicit_writes`) over a shared `hidden_git_cwd` fixture helper, and the four hide-list tests are one looped test, `default_hide_names_are_the_literal_list_for_each_harness`.
+
+Time: consultant about 6 min; developer 3 rounds about 20 min; tester about 25 min.
+
+Mutants (tester, scratch snapshot, ten, each ran a named test): all killed (list-limit order, keep_env limit 65, Agy name dropped, harness-list order, antigravity added to Agy, finish-order swap, empty-file before cwd, `skipped` sort removed, `keep_env` sort removed, readonly retain removed). No survivors. The tester's first harness had no-op substitutions and was not credited; it reran with non-empty diffs.
+
+| Where found | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| Draft review | consultant | HIGH: the test name `cwd_checks_follow_the_empty_file_check` inverted the order the assertions pin (cwd checks run first); a developer giving the empty-file assertion its own test would have kept both passing and silently dropped the order pin | renamed `cwd_checks_precede_the_empty_file_check`; the spec says the non-empty write stays before the cwd assertions in one test |
+| Draft review | consultant | HIGH: the grant-conflict test needs the hidden git directory and gitfile, the state that makes conflict-before-implicit-write observable; the draft omitted them | named in 2.4 |
+| Draft review | consultant | MEDIUM: the literal-multiset acceptance cannot pass (hide lists shrink from 99 to 44 literals; panic texts disappear) | acceptance compares expected values and the lists element for element |
+| Draft review | consultant | LOW: 21 assertions, there are 20; "two Harness variants" wrong; single-caller `over_limit_list`; sorted-outputs test would lose `~/.claude`; "other 33" panic sites | all fixed in the spec |
+| Architect review | architect | the first implementation scanned at 405 (+4): four default-hide tests and two Large Methods the split created | fix round 1 (helper, shared fixture, split) |
+| Architect review | architect | round 1 still scanned 402: three Code Duplication rows on the near-identical per-harness tests | fix round 2: one looped test |
+| Tester pass | tester | split shape differs from 2.3 (twelve instead of eleven tests in `plan_limits.rs`) | adjudicated as intentional, recorded here |
+
+Change tags: the split by theme, the shared `plan_ok`/`plan_error` and the named tests are `engineering`. The shared `hidden_git_cwd` helper removes a real duplicate setup (`engineering`). The looped hide-list test and the split of the list-limit test were made to clear Code Duplication and Large Method rows and read about as well as before (`cs-driven`, accepted: a table of four literal lists in one named test is the contract in one place; the two list-limit tests each name one rule).

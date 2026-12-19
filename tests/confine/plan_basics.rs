@@ -1,20 +1,10 @@
 use super::*;
 
-fn plan_ok(fixture: &Fixture, request: ConfineRequest, what: &str) -> confine::Plan {
-    confine::plan(&request, Harness::Generic, &fixture.cwd, &fixture.host()).expect(what)
-}
-
 fn assert_one_unresolved(plan: &confine::Plan, option: &str, path: &Path, reason: &str) {
     assert_eq!(plan.unresolved.len(), 1);
     assert_eq!(plan.unresolved[0].option, option);
     assert_eq!(plan.unresolved[0].path, path);
     assert_eq!(plan.unresolved[0].reason, reason);
-}
-
-fn plan_error(fixture: &Fixture, request: ConfineRequest, what: &str) -> anyhow::Error {
-    confine::plan(&request, Harness::Generic, &fixture.cwd, &fixture.host())
-        .err()
-        .expect(what)
 }
 
 #[test]
