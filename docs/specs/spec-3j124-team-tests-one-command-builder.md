@@ -66,4 +66,23 @@ The command builders in other test binaries (`tests/attach_cli`, `tests/explain.
 
 ## Review record
 
-(to be written by the architect at acceptance)
+Models: architect Claude Sonnet 5.5; consultant Claude Opus 5.5; developer Antigravity CLI, Gemini Helium (Medium); tester OMP, openai-codex/gpt-5.6-luna (advisor model not exposed).
+
+BLOCKED/amend cycles: 0.
+
+| Where found | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| draft review | consultant (Opus 5.5) | F1: caller counts included the definition lines (16 and 13 instead of 15 and 12) | counts corrected, `run_binary` count (65) added |
+| draft review | consultant | F2: test count read as 174 from attribute lines; the measured list is 175 (one test comes from `tests/common/fake_discord.rs` through `#[path]`) | spec states the measured 175 and why |
+| draft review | consultant | F3: dropping `.stdin(Stdio::null())` is an equivalent mutant (`.output()` defaults stdin to null) | classified up front; the explicit null stays because the builder returns a `Command` a caller could spawn |
+| draft review | consultant | F4: the import step looked for an unused import that cannot occur | reworded: no import changes expected |
+| draft review | consultant | F7/F9/F10: the pass-through question needed a defense, claim 5 missed `spec-3j113:21`, the tester plan lacked the `parse_and_guards.rs` env and `run_binary` cwd mutants | defense and counts added to section 1, claim 5 completed, mutants added |
+| implementation | developer | the spec said "13 callers" in section 2.2 and "12" in claim 3 (my own leftover) | developer noticed and reported it; the true count is 12 calls (13 with the definition); no code effect |
+| tester pass | tester | the initial `.stdin` mutant run showed 3 failures that did not reproduce (3 reruns of the restored mutant passed 175/175); a test flake under load, reported honestly | recorded as a flake, not a kill; not a regression of this diff |
+| tester pass | tester | ambient probe: with `HOME` unset `lifecycle::team_up_start_validation_precedence` fails with `a2amx: HOME not set` | pre-existing (the old `run_binary` also inherited `HOME`), recorded here, not fixed (the suite is documented to run with the ambient environment) |
+
+Times: not measured for this spec.
+
+Mutants: 10 hand mutants, 7 killed (swap `home`/`cwd` 13 tests, no `--home` 54, no args 54, no `HOME` in `run_binary_in_with_home` 1, no `HOME` in `HomeDryRun::run` 2, `run_binary` from a fresh cwd 31, `run_binary_in` cwd 6), 3 survived: `XDG_RUNTIME_DIR` dropped in `HomeDryRun::run`, and `XDG_RUNTIME_DIR` and `HOME` dropped at `parse_and_guards.rs:179`. All three are gaps the old helper had (the same lines; the guard rejects before the env is read, and no dry-run caller reaches the env-consuming path); they are on no security or delivery path and are recorded in `docs/verification-debt.md`. The `.stdin` mutant is equivalent.
+
+CodeScene: 370 to 367 (Excess Number of Function Arguments at `main.rs:28` and both Code Duplication rows in `team_file_lookup.rs` cleared; nothing added). Tags: `engineering` (four near-identical builders become one; the five-argument helper is replaced by two named `.env` calls at the call).

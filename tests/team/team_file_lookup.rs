@@ -281,23 +281,8 @@ fn run_binary_in_with_home(
     user_home: &Path,
     args: &[&str],
 ) -> std::io::Result<Output> {
-    Command::new(env!("CARGO_BIN_EXE_a2amx"))
-        .arg("--home")
-        .arg(home)
-        .args(args)
-        .current_dir(cwd)
+    a2amx_command(home, cwd, args)
         .env("HOME", user_home)
-        .stdin(Stdio::null())
-        .output()
-}
-
-fn run_binary_in(home: &Path, cwd: &Path, args: &[&str]) -> std::io::Result<Output> {
-    Command::new(env!("CARGO_BIN_EXE_a2amx"))
-        .arg("--home")
-        .arg(home)
-        .args(args)
-        .current_dir(cwd)
-        .stdin(Stdio::null())
         .output()
 }
 

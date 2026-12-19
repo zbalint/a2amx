@@ -176,14 +176,11 @@ fn new_confine_options_require_confine_before_daemon_connection() {
         ("--confine-grant", "docker"),
     ] {
         let args = ["new", option, value, "--", "true"];
-        let output = run_binary_in_with_home_and_runtime(
-            state.path(),
-            project.path(),
-            user_home.path(),
-            runtime_dir.path(),
-            &args,
-        )
-        .unwrap();
+        let output = a2amx_command(state.path(), project.path(), &args)
+            .env("HOME", user_home.path())
+            .env("XDG_RUNTIME_DIR", runtime_dir.path())
+            .output()
+            .unwrap();
         assert!(!output.status.success());
         let stderr = String::from_utf8_lossy(&output.stderr);
         assert!(

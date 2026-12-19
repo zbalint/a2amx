@@ -26,14 +26,11 @@ impl HomeDryRun {
     }
 
     fn run(&self, args: &[&str]) -> Output {
-        run_binary_in_with_home_and_runtime(
-            self.state.path(),
-            self.project.path(),
-            self.user_home.path(),
-            self.runtime_dir.path(),
-            args,
-        )
-        .unwrap_or_else(|err| panic!("run a2amx {args:?}: {err}"))
+        a2amx_command(self.state.path(), self.project.path(), args)
+            .env("HOME", self.user_home.path())
+            .env("XDG_RUNTIME_DIR", self.runtime_dir.path())
+            .output()
+            .unwrap_or_else(|err| panic!("run a2amx {args:?}: {err}"))
     }
 
     fn dry_run(&self, args: &[&str]) -> String {

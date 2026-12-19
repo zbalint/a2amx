@@ -15,32 +15,25 @@ use a2amx::messaging::RemoteMode;
 use a2amx::team::{self, TeamSession};
 use a2amx::wire::{NewSession, Request, Response, SessionSummary};
 
-fn run_binary(home: &Path, args: &[&str]) -> std::io::Result<Output> {
-    Command::new(env!("CARGO_BIN_EXE_a2amx"))
-        .arg("--home")
-        .arg(home)
-        .args(args)
-        .current_dir(home)
-        .stdin(Stdio::null())
-        .output()
-}
-
-fn run_binary_in_with_home_and_runtime(
-    home: &Path,
-    cwd: &Path,
-    user_home: &Path,
-    runtime_dir: &Path,
-    args: &[&str],
-) -> std::io::Result<Output> {
-    Command::new(env!("CARGO_BIN_EXE_a2amx"))
+/// The `a2amx` binary against the root `home`, run from `cwd` with no stdin; callers add the
+/// environment they need before `.output()`.
+fn a2amx_command(home: &Path, cwd: &Path, args: &[&str]) -> Command {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_a2amx"));
+    command
         .arg("--home")
         .arg(home)
         .args(args)
         .current_dir(cwd)
-        .env("HOME", user_home)
-        .env("XDG_RUNTIME_DIR", runtime_dir)
-        .stdin(Stdio::null())
-        .output()
+        .stdin(Stdio::null());
+    command
+}
+
+fn run_binary_in(home: &Path, cwd: &Path, args: &[&str]) -> std::io::Result<Output> {
+    a2amx_command(home, cwd, args).output()
+}
+
+fn run_binary(home: &Path, args: &[&str]) -> std::io::Result<Output> {
+    run_binary_in(home, home, args)
 }
 
 fn parse_error(text: &str, dir: &str) -> String {
