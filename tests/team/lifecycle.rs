@@ -477,7 +477,7 @@ attach = true
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn team_up_and_down_characterize_exact_conflict_abort_and_missing_outputs() {
+async fn team_up_over_an_exited_member_prints_the_exact_conflict_stderr() {
     let (dir, _daemon) = common::start_daemon().await;
     let file = dir.path().join("config/team.toml");
     let file_arg = file.to_str().unwrap();
@@ -494,23 +494,24 @@ async fn team_up_and_down_characterize_exact_conflict_abort_and_missing_outputs(
     );
 
     // Wait for alpha to exit, then re-run `team up` to characterize exact conflict stderr.
-    let mut waited = 0;
-    loop {
+    common::eventually(|| async {
         let status = run_binary(dir.path(), &["team", "status", "--file", file_arg]).unwrap();
-        if String::from_utf8_lossy(&status.stdout).contains("exited") {
-            break;
-        }
-        assert!(waited < 50);
-        waited += 1;
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    }
+        String::from_utf8_lossy(&status.stdout)
+            .contains("exited")
+            .then_some(())
+    })
+    .await;
     let conflict = run_binary(dir.path(), &["team", "up", "--detach", "--file", file_arg]).unwrap();
     assert!(!conflict.status.success());
     assert_eq!(
         String::from_utf8(conflict.stderr).unwrap(),
         "session demo-alpha has exited (s1); run a2amx kill demo-alpha first\na2amx: team has session conflicts\n"
     );
+}
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn team_down_with_a_missing_explicit_name_prints_the_hint_and_exits_zero() {
+    let (dir, _daemon) = common::start_daemon().await;
     // `team down` with missing explicit name prints `no session`, hint, and exits 0.
     let down_missing = run_binary(dir.path(), &["team", "down", "no-such"]).unwrap();
     assert!(down_missing.status.success());
@@ -522,7 +523,11 @@ async fn team_up_and_down_characterize_exact_conflict_abort_and_missing_outputs(
         String::from_utf8(down_missing.stderr).unwrap(),
         "hint: names given to team down are full session names (with any team prefix); see a2amx list\n"
     );
+}
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn team_down_with_a_file_naming_a_missing_member_prints_no_hint() {
+    let (dir, _daemon) = common::start_daemon().await;
     // `team down` using team file with a missing session prints `no session` and no hint.
     let missing_file = dir.path().join("config/missing-member.toml");
     std::fs::write(
@@ -541,7 +546,11 @@ async fn team_up_and_down_characterize_exact_conflict_abort_and_missing_outputs(
         "no session demo-ghost\n"
     );
     assert_eq!(String::from_utf8(down_file.stderr).unwrap(), "");
+}
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn team_up_spawn_failure_prints_the_started_session_and_the_exact_failed_line() {
+    let (dir, _daemon) = common::start_daemon().await;
     // P13 abort: first session starts, second fails create_session (`failed NAME: ...`), exits non-zero.
     let abort_file = dir.path().join("config/abort.toml");
     std::fs::write(
@@ -563,7 +572,7 @@ async fn team_up_and_down_characterize_exact_conflict_abort_and_missing_outputs(
     assert!(!aborted.status.success());
     assert_eq!(
         String::from_utf8(aborted.stdout).unwrap(),
-        "started abort-one s2\n"
+        "started abort-one s1\n"
     );
     let abort_err = String::from_utf8(aborted.stderr).unwrap();
     assert_eq!(

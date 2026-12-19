@@ -58,4 +58,19 @@ The Large Assertion Blocks rows at 166, 218 and 576; the Low Cohesion row; every
 
 ## Review record
 
-(to be written by the architect at acceptance)
+Models: architect Claude Sonnet 5.5; consultant Claude Opus 5.5; developer Antigravity CLI, Gemini Helium (Medium); tester OMP, openai-codex/gpt-5.6-luna with its advisor.
+
+BLOCKED/amend cycles: 0.
+
+| Where found | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| draft review | consultant (Opus 5.5) | F1: claim 5 and the rg acceptance were false: the review record of `spec-3gu` names the old test, so the acceptance grep over `docs` could not pass | acceptance narrowed to `fn <name>` over `tests`, claim corrected (a recalled "nowhere in docs" claim, not probed across review records) |
+| draft review | consultant | F2: the `Duration` import wording named an import `lifecycle.rs` does not have (it comes from `main.rs`) | reworded: no import changes |
+| draft review | consultant | F3: claim 2 garbled for scenarios (2) and (3) | reworded, fresh-daemon `config/` fact added |
+| tester pass | tester | first mutation script had four unapplied patterns and one false verification token, reported as survivors/kills | tester caught it, discarded them, reran with cmp/diff checks (process catch) |
+
+Times: not measured for this spec.
+
+Mutants: 11 required plus 2 extra and the wait-timeout probe, all killed, no survivors. Every kill would also have killed the old combined test (the split pins no new behavior, as the spec says); the hint-for-a-file mutant fails test 3 only and the dropped-hint mutant fails test 2 only, so the split makes a failure name its scenario. The converted wait fails in 10.3 s with `condition becomes true` instead of hanging.
+
+CodeScene: 371 to 370 (Large Method at 480 cleared; the Large Assertion Blocks row there is not promised and the scan did not list it as changed). Tags: `engineering` (four independent scenarios named by behavior; the hand-written wait duplicated `common::eventually`). Tests 172 to 175.
