@@ -9,7 +9,7 @@ use std::path::Path;
 use std::process::{Child, Command};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use a2amx::client::{AttachMode, BridgeLink, Client};
+use a2amx::client::{AttachMode, Attachment, BridgeLink, Client};
 use a2amx::emulator::Size;
 use a2amx::harness::{Deliver, Harness};
 use a2amx::messaging::Limits;
@@ -274,13 +274,62 @@ async fn omp_reset_target_bridge(
     )
 }
 
-async fn omp_reset_target(
-    admin: &mut Client,
-    dir: &Path,
-    daemon_address: SocketAddr,
-) -> (String, BridgeLink, SocketAddr, String, String) {
-    let (target, mut bridge, controller_address, controller_token, target_token) =
-        omp_reset_target_bridge(admin, dir, daemon_address).await;
+/// The three flags of a native `State` report that the reset gate reads.
+#[derive(Clone, Copy)]
+struct NativeFlags {
+    idle: bool,
+    pending: bool,
+    draft: bool,
+}
+
+impl NativeFlags {
+    const BUSY: Self = Self {
+        idle: false,
+        pending: false,
+        draft: false,
+    };
+    const IDLE: Self = Self {
+        idle: true,
+        ..Self::BUSY
+    };
+    const IN_FLIGHT: Self = Self {
+        pending: true,
+        ..Self::BUSY
+    };
+    const IDLE_IN_FLIGHT: Self = Self {
+        idle: true,
+        pending: true,
+        ..Self::BUSY
+    };
+    const IDLE_DRAFT: Self = Self {
+        idle: true,
+        draft: true,
+        ..Self::BUSY
+    };
+    const IN_FLIGHT_DRAFT: Self = Self {
+        pending: true,
+        draft: true,
+        ..Self::BUSY
+    };
+}
+
+/// Sends one native `State` report with `flags`: no extension queue, no host pending, no provider.
+async fn send_native_state(bridge: &mut BridgeLink, flags: NativeFlags) {
+    bridge
+        .send(BridgeUp::State {
+            idle: flags.idle,
+            pending: flags.pending,
+            draft: flags.draft,
+            queue: None,
+            host_pending: None,
+            provider: None,
+        })
+        .await
+        .unwrap();
+}
+
+/// Sends the protocol-1 `Hello` of OMP 18.4.5 and asserts the daemon answers `Ready`.
+async fn bridge_hello(bridge: &mut BridgeLink) {
     bridge
         .send(BridgeUp::Hello {
             protocol: 1,
@@ -289,10 +338,39 @@ async fn omp_reset_target(
         })
         .await
         .unwrap();
-    assert!(matches!(
-        bridge.recv().await.unwrap(),
-        Some(BridgeDown::Ready)
-    ));
+    let ready = bridge.recv().await.unwrap();
+    assert!(matches!(ready, Some(BridgeDown::Ready)), "{ready:?}");
+}
+
+/// Attaches to `target` (not forced, 40x10, plain) and types `input`; keep the
+/// returned attachment alive for as long as the typed state must hold.
+async fn attach_and_type(dir: &Path, target: &str, input: &[u8]) -> Attachment {
+    let mut attachment = Client::connect(dir)
+        .await
+        .unwrap()
+        .attach(
+            target,
+            false,
+            Size { cols: 40, rows: 10 },
+            AttachMode::Plain,
+        )
+        .await
+        .unwrap();
+    attachment
+        .send(ClientFrame::Input(input.to_vec()))
+        .await
+        .unwrap();
+    attachment
+}
+
+async fn omp_reset_target(
+    admin: &mut Client,
+    dir: &Path,
+    daemon_address: SocketAddr,
+) -> (String, BridgeLink, SocketAddr, String, String) {
+    let (target, mut bridge, controller_address, controller_token, target_token) =
+        omp_reset_target_bridge(admin, dir, daemon_address).await;
+    bridge_hello(&mut bridge).await;
     (
         target,
         bridge,

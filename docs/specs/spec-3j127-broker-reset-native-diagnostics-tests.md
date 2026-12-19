@@ -133,6 +133,27 @@ Field order `daemon` first (the daemon drops before the state directory; the les
 
 A3 (acceptance). The promised rows stay the five of section 5 (Large Method twice in `reset_in_flight.rs` is already met; Large Method at 155 now at 148, and the two duplications of the Claude pair at 341 and 357). Expected to remain, as section 5 says: the OMP pair at 259 and 295 and `Low Cohesion` (already cleared by the scan, a bonus). If the reconnect test is still a Large Method after A1, the developer reports the line count and stops; the architect decides (the next step would be the fixture struct for `omp_reset_target` and `reset_rejection`, a later spec).
 
+## Review record
+
+Models: architect Claude Sonnet 5.5; consultant Claude Opus 5.5; developer Antigravity CLI, Gemini Helium (Medium); tester OMP, openai-codex/gpt-5.6-luna (advisor model not exposed).
+
+BLOCKED/amend cycles: 0 BLOCKED, 1 amendment (architect-initiated, after the developer's report).
+
+| Where found | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| draft review | consultant (Opus 5.5) | F2: splitting the timing test would add a near-duplicate of `reset_diagnostic_busy_names_native_flags` (same state sequence) | the idle-flag half is merged into that test, renamed `..._and_idle_for`; no new test, count stays 81 |
+| draft review | consultant | F4: the spec's claim "a struct is longer than the literal it replaces" was false; a positional bool trio is a boolean trap | a named-field `NativeFlags` (later changed again, see below) |
+| draft review | consultant | F5: a single-caller `reconnect_bridge` helper breaks the AGENTS.md rule | inlined in the reconnect test |
+| draft review | consultant | F1, F3, F7, F8, F10: mutant anchors on render lines instead of `NativeGuard::drop`/`native_state`; the duplication promise contradicted itself; `let _ =` hazard; contradictory grep wording; the Ready assert lost its message | all fixed before lock |
+| architect review | architect (Sonnet 5.5) | my estimate in 2.3 was wrong: rustfmt expands each `NativeFlags { .. }` argument to 8 lines, so the reconnect test stayed a Large Method (81 lines) and the Claude duplication pair stayed; only 3 of 5 promised rows cleared. Found by the whole-tree scan, not by review of the diff, which matched the spec | Amendment 1: associated consts on `NativeFlags` (one-line calls) and a `HeldClaudeDraft` fixture for the two Claude tests; the scan then cleared 6 rows |
+| tester pass | tester | a scratch probe changing one `let _attachment =` caller to `let _ =` did not fail `reset_diagnostic_hold_names_human_draft` (the typed draft hold forms with or without the attachment alive) | recorded; the spec's warning about `let _ =` is a defensive rule, not a pinned behavior; no code change |
+
+Times: not measured for this spec.
+
+Mutants: 11 hand mutants in `src/session/native.rs` and `reset.rs` and the gate (13 variants including split ones), all killed by the new tests; the same mutants against the old files also all killed; no survivors. The idle_for carry-over mutants (`NativeGuard::drop`, `native_accept`, `native_state`) are killed by the reconnect and idle_for tests.
+
+CodeScene: 362 to 356 (`reset_in_flight.rs` Large Method x2, `reset_diagnostics.rs` Large Method at 155, Low Cohesion, two of four Code Duplication rows cleared; the OMP pair at 249 and 277 remains, as the spec predicted; the two `main.rs` argument rows only moved lines). Tags: `engineering` (16 hand-written state literals and 5 attach blocks replaced by named helpers; `omp_reset_target` reused where the test hand-rolled it; two Claude tests over a named fixture), the `NativeFlags` constants were `engineering` (readability at the call) and also shortened lines. Follow-ups: adopt the helpers in `reset_stale_draft.rs` and `agy.rs`; the fixture struct for `omp_reset_target` and `reset_rejection` (five arguments, `main.rs:57`/`:383` rows) is the next spec.
+
 ## Claims table note
 
 Line numbers in this spec are anchors at `d3d748a`; the consultant checks them.

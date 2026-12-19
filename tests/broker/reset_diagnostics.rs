@@ -1,4 +1,33 @@
 use super::*;
+use a2amx::daemon::Daemon;
+use tempfile::TempDir;
+
+/// A Claude session with `composer` in its composer and a human draft typed on top,
+/// held and then past the stale-draft margin.
+struct HeldClaudeDraft {
+    daemon: Daemon,
+    dir: TempDir,
+    target: String,
+    _attachment: Attachment,
+}
+
+async fn claude_draft_held_past_margin(composer: &str) -> HeldClaudeDraft {
+    let dir = tempfile::tempdir().unwrap();
+    let daemon = common::start_daemon_in(dir.path(), Some("host-a"), Limits::default()).await;
+    let mut admin = Client::connect(dir.path()).await.unwrap();
+    let target = claude_reset_target(&mut admin, composer).await;
+    wait_claude_ready(dir.path(), &target).await;
+    let _attachment = attach_and_type(dir.path(), &target, b"x").await;
+    wait_claude_hold(dir.path(), &target).await;
+    reset_rejection_admin(dir.path(), &target, "draft_present", "hold human_draft").await;
+    tokio::time::sleep(Duration::from_millis(2200)).await;
+    HeldClaudeDraft {
+        daemon,
+        dir,
+        target,
+        _attachment,
+    }
+}
 
 async fn claude_reset_target(admin: &mut Client, composer: &str) -> String {
     let screen = claude_ready_screen(composer);
@@ -39,24 +68,15 @@ fn timing_seconds(message: &str, field: &str) -> u64 {
 }
 
 #[tokio::test]
-async fn reset_diagnostic_busy_names_native_flags() {
+async fn reset_diagnostic_busy_names_native_flags_and_idle_for() {
     let dir = tempfile::tempdir().unwrap();
     let daemon = common::start_daemon_in(dir.path(), Some("host-a"), Limits::default()).await;
     let mut admin = Client::connect(dir.path()).await.unwrap();
     let (target, mut bridge, address, token, _target_token) =
         omp_reset_target(&mut admin, dir.path(), daemon.addrs()[0]).await;
-    bridge
-        .send(BridgeUp::State {
-            idle: false,
-            pending: false,
-            draft: false,
-            queue: None,
-            host_pending: None,
-            provider: None,
-        })
-        .await
-        .unwrap();
-    reset_rejection(
+    send_native_state(&mut bridge, NativeFlags::BUSY).await;
+    tokio::time::sleep(Duration::from_millis(2100)).await;
+    let first = reset_rejection(
         address,
         &token,
         &target,
@@ -64,18 +84,11 @@ async fn reset_diagnostic_busy_names_native_flags() {
         "reset gate rejected step 1 of 1: native busy: idle=false in_flight=false waiting=false",
     )
     .await;
-    bridge
-        .send(BridgeUp::State {
-            idle: true,
-            pending: true,
-            draft: false,
-            queue: None,
-            host_pending: None,
-            provider: None,
-        })
-        .await
-        .unwrap();
-    reset_rejection(
+    assert!(first.contains("idle_for="), "{first}");
+    assert!(first.contains("reported="), "{first}");
+    assert!(timing_seconds(&first, "idle_for=") >= 1, "{first}");
+    send_native_state(&mut bridge, NativeFlags::IDLE_IN_FLIGHT).await;
+    let second = reset_rejection(
         address,
         &token,
         &target,
@@ -83,6 +96,7 @@ async fn reset_diagnostic_busy_names_native_flags() {
         "native busy: idle=true in_flight=true waiting=false",
     )
     .await;
+    assert!(timing_seconds(&second, "idle_for=") <= 1, "{second}");
     daemon.shutdown().await.unwrap();
 }
 
@@ -158,61 +172,7 @@ async fn reset_diagnostic_native_timing_survives_reconnect() {
     let mut admin = Client::connect(dir.path()).await.unwrap();
     let (target, mut bridge, address, token, target_token) =
         omp_reset_target(&mut admin, dir.path(), daemon.addrs()[0]).await;
-    bridge
-        .send(BridgeUp::State {
-            idle: false,
-            pending: false,
-            draft: false,
-            queue: None,
-            host_pending: None,
-            provider: None,
-        })
-        .await
-        .unwrap();
-    tokio::time::sleep(Duration::from_millis(2100)).await;
-    let first = reset_rejection(
-        address,
-        &token,
-        &target,
-        "busy",
-        "native busy: idle=false in_flight=false waiting=false",
-    )
-    .await;
-    assert!(first.contains("idle_for="), "{first}");
-    assert!(first.contains("reported="), "{first}");
-    assert!(timing_seconds(&first, "idle_for=") >= 1, "{first}");
-
-    bridge
-        .send(BridgeUp::State {
-            idle: true,
-            pending: true,
-            draft: false,
-            queue: None,
-            host_pending: None,
-            provider: None,
-        })
-        .await
-        .unwrap();
-    let second = reset_rejection(
-        address,
-        &token,
-        &target,
-        "busy",
-        "native busy: idle=true in_flight=true waiting=false",
-    )
-    .await;
-    assert!(timing_seconds(&second, "idle_for=") <= 1, "{second}");
-    bridge
-        .send(BridgeUp::State {
-            idle: false,
-            pending: true,
-            draft: false,
-            queue: None,
-            host_pending: None,
-            provider: None,
-        })
-        .await
-        .unwrap();
+    send_native_state(&mut bridge, NativeFlags::IN_FLIGHT).await;
     reset_rejection(
         address,
         &token,
@@ -241,29 +201,8 @@ async fn reset_diagnostic_native_timing_survives_reconnect() {
             .ok()
     })
     .await;
-    reconnected
-        .send(BridgeUp::Hello {
-            protocol: 1,
-            omp_version: "18.4.5".into(),
-            missing: vec![],
-        })
-        .await
-        .unwrap();
-    assert!(matches!(
-        reconnected.recv().await.unwrap(),
-        Some(BridgeDown::Ready)
-    ));
-    reconnected
-        .send(BridgeUp::State {
-            idle: false,
-            pending: true,
-            draft: true,
-            queue: None,
-            host_pending: None,
-            provider: None,
-        })
-        .await
-        .unwrap();
+    bridge_hello(&mut reconnected).await;
+    send_native_state(&mut reconnected, NativeFlags::IN_FLIGHT_DRAFT).await;
     let third = reset_rejection(
         address,
         &token,
@@ -274,17 +213,7 @@ async fn reset_diagnostic_native_timing_survives_reconnect() {
     .await;
     assert!(timing_seconds(&third, "idle_for=") >= 1, "{third}");
     assert!(timing_seconds(&third, "reported=") <= 1, "{third}");
-    reconnected
-        .send(BridgeUp::State {
-            idle: true,
-            pending: true,
-            draft: false,
-            queue: None,
-            host_pending: None,
-            provider: None,
-        })
-        .await
-        .unwrap();
+    send_native_state(&mut reconnected, NativeFlags::IDLE_IN_FLIGHT).await;
     let after_reconnect = reset_rejection(
         address,
         &token,
@@ -304,17 +233,7 @@ async fn reset_diagnostic_draft_names_native_flag() {
     let mut admin = Client::connect(dir.path()).await.unwrap();
     let (target, mut bridge, address, token, _target_token) =
         omp_reset_target(&mut admin, dir.path(), daemon.addrs()[0]).await;
-    bridge
-        .send(BridgeUp::State {
-            idle: true,
-            pending: false,
-            draft: true,
-            queue: None,
-            host_pending: None,
-            provider: None,
-        })
-        .await
-        .unwrap();
+    send_native_state(&mut bridge, NativeFlags::IDLE_DRAFT).await;
     reset_rejection(
         address,
         &token,
@@ -333,17 +252,7 @@ async fn reset_diagnostic_hold_names_human_draft() {
     let mut admin = Client::connect(dir.path()).await.unwrap();
     let (target, mut bridge, address, token, _target_token) =
         omp_reset_target(&mut admin, dir.path(), daemon.addrs()[0]).await;
-    bridge
-        .send(BridgeUp::State {
-            idle: true,
-            pending: false,
-            draft: true,
-            queue: None,
-            host_pending: None,
-            provider: None,
-        })
-        .await
-        .unwrap();
+    send_native_state(&mut bridge, NativeFlags::IDLE_DRAFT).await;
     reset_rejection(
         address,
         &token,
@@ -352,21 +261,7 @@ async fn reset_diagnostic_hold_names_human_draft() {
         "native draft=true",
     )
     .await;
-    let mut attachment = Client::connect(dir.path())
-        .await
-        .unwrap()
-        .attach(
-            &target,
-            false,
-            Size { cols: 40, rows: 10 },
-            AttachMode::Plain,
-        )
-        .await
-        .unwrap();
-    attachment
-        .send(ClientFrame::Input(b"x".to_vec()))
-        .await
-        .unwrap();
+    let _attachment = attach_and_type(dir.path(), &target, b"x").await;
     let message = reset_rejection(
         address,
         &token,
@@ -385,17 +280,7 @@ async fn reset_stale_omp_draft_hold_clears_after_margin() {
     let mut admin = Client::connect(dir.path()).await.unwrap();
     let (target, mut bridge, address, token, _target_token) =
         omp_reset_target(&mut admin, dir.path(), daemon.addrs()[0]).await;
-    bridge
-        .send(BridgeUp::State {
-            idle: true,
-            pending: false,
-            draft: true,
-            queue: None,
-            host_pending: None,
-            provider: None,
-        })
-        .await
-        .unwrap();
+    send_native_state(&mut bridge, NativeFlags::IDLE_DRAFT).await;
     reset_rejection(
         address,
         &token,
@@ -404,21 +289,7 @@ async fn reset_stale_omp_draft_hold_clears_after_margin() {
         "native draft=true",
     )
     .await;
-    let mut attachment = Client::connect(dir.path())
-        .await
-        .unwrap()
-        .attach(
-            &target,
-            false,
-            Size { cols: 40, rows: 10 },
-            AttachMode::Plain,
-        )
-        .await
-        .unwrap();
-    attachment
-        .send(ClientFrame::Input(vec![0x1b]))
-        .await
-        .unwrap();
+    let _attachment = attach_and_type(dir.path(), &target, &[0x1b]).await;
     reset_rejection(
         address,
         &token,
@@ -427,17 +298,7 @@ async fn reset_stale_omp_draft_hold_clears_after_margin() {
         "hold human_draft",
     )
     .await;
-    bridge
-        .send(BridgeUp::State {
-            idle: true,
-            pending: false,
-            draft: false,
-            queue: None,
-            host_pending: None,
-            provider: None,
-        })
-        .await
-        .unwrap();
+    send_native_state(&mut bridge, NativeFlags::IDLE).await;
     tokio::time::sleep(Duration::from_millis(2200)).await;
     assert_eq!(reset_success(address, &token, &target).await, 1);
     daemon.shutdown().await.unwrap();
@@ -445,62 +306,22 @@ async fn reset_stale_omp_draft_hold_clears_after_margin() {
 
 #[tokio::test]
 async fn reset_stale_claude_draft_hold_clears_after_margin() {
-    let dir = tempfile::tempdir().unwrap();
-    let daemon = common::start_daemon_in(dir.path(), Some("host-a"), Limits::default()).await;
-    let mut admin = Client::connect(dir.path()).await.unwrap();
-    let target = claude_reset_target(&mut admin, "").await;
-    wait_claude_ready(dir.path(), &target).await;
-
-    let mut attachment = Client::connect(dir.path())
-        .await
-        .unwrap()
-        .attach(
-            &target,
-            false,
-            Size { cols: 40, rows: 10 },
-            AttachMode::Plain,
-        )
-        .await
-        .unwrap();
-    attachment
-        .send(ClientFrame::Input(b"x".to_vec()))
-        .await
-        .unwrap();
-    wait_claude_hold(dir.path(), &target).await;
-    reset_rejection_admin(dir.path(), &target, "draft_present", "hold human_draft").await;
-    tokio::time::sleep(Duration::from_millis(2200)).await;
-    assert_eq!(reset_success_admin(dir.path(), &target).await, 1);
-    daemon.shutdown().await.unwrap();
+    let held = claude_draft_held_past_margin("").await;
+    assert_eq!(reset_success_admin(held.dir.path(), &held.target).await, 1);
+    held.daemon.shutdown().await.unwrap();
 }
 
 #[tokio::test]
 async fn reset_nonempty_claude_composer_stays_held_after_margin() {
-    let dir = tempfile::tempdir().unwrap();
-    let daemon = common::start_daemon_in(dir.path(), Some("host-a"), Limits::default()).await;
-    let mut admin = Client::connect(dir.path()).await.unwrap();
-    let target = claude_reset_target(&mut admin, "draft").await;
-    wait_claude_ready(dir.path(), &target).await;
-
-    let mut attachment = Client::connect(dir.path())
-        .await
-        .unwrap()
-        .attach(
-            &target,
-            false,
-            Size { cols: 40, rows: 10 },
-            AttachMode::Plain,
-        )
-        .await
-        .unwrap();
-    attachment
-        .send(ClientFrame::Input(b"x".to_vec()))
-        .await
-        .unwrap();
-    wait_claude_hold(dir.path(), &target).await;
-    reset_rejection_admin(dir.path(), &target, "draft_present", "hold human_draft").await;
-    tokio::time::sleep(Duration::from_millis(2200)).await;
-    reset_rejection_admin(dir.path(), &target, "draft_present", "hold human_draft").await;
-    daemon.shutdown().await.unwrap();
+    let held = claude_draft_held_past_margin("draft").await;
+    reset_rejection_admin(
+        held.dir.path(),
+        &held.target,
+        "draft_present",
+        "hold human_draft",
+    )
+    .await;
+    held.daemon.shutdown().await.unwrap();
 }
 
 #[tokio::test]
