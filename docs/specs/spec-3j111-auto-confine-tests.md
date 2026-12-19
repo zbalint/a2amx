@@ -64,3 +64,32 @@ Other test directories with a local `run_binary` (`tests/confine_show.rs`, `test
 - Per file, `cs check <file>` shows no finding that is new against the base list; the developer reports each of the 14 rows as gone or remaining with the reason.
 - The architect runs the whole-tree scan (the developer leaves everything unstaged): `scripts/codescene-count.sh scan --out target/scratch/cand-3j111 <tree>` on the tree of the reviewed diff, then `compare target/scratch/base-3j110 target/scratch/cand-3j111`. The "added" block must be empty and the total must not go up. A row counts as gone when the "changed" block shows its (path, rule) key at 0; a partial drop is read by line in `findings.tsv`.
 - Developer and tester report the time of each round.
+
+## Review record
+
+Models: architect Claude Sonnet 5.5 (`claude-sonnet-5-5`); consultant `claude-opus-5-5`; developer harness `agy`, Gemini Helium (Medium); tester harness `omp`, `openai-codex/gpt-5.6-luna`.
+
+BLOCKED/amend cycles: 0. Fix requests after the implementation: 1 (design fixes, below).
+
+Result: six test files, +465 / -1142 lines (net -677); 40 tests became 42 (two splits, no test deleted). Whole-tree CodeScene scan 429 to 417 (tests -12, src and other unchanged), nothing added; 12 of the 14 rows cleared (`main.rs`, `daemon_use.rs`, `dry_run_reports.rs`, `git_detection.rs` fully; `git_config_limits.rs` 5 to 2). The two left, `git_config_limits.rs` L83 and L94 (a worktree git config that is a directory, and one that is a symlink to a directory), are two honest named tests of one shape: false-positive candidate 22 in `docs/cs-false-positive-candidates.md`.
+
+Time: developer 5 min 41 s (implementation) plus 2 min 9 s (fix round); tester 13 min 22 s (round 1), about 8 min (H2 follow-up) and 10 min 2 s (round 2); consultant pre-lock review about 10 min.
+
+Mutants: round 1 (tester): M1, M3, M5 (`src/team/file.rs`, scratch) killed; M2/M7 (HOME not set or removed) and M6 (5 s timeout widened) survived; M4, H5, H6 are deleted assertions in the test itself (unobservable); H4 (worktree `objects` directory not created) is equivalent under the current code; H1, H3 killed (test names not recorded); H2 first reported as a survivor, then found invalid (see table) and killed on the candidate and on the base. Round 2 (tester): H7 to H12 on the new helpers all killed, with the failing test named. M2/M7 and M6 are ledger rows.
+
+| Where found | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| Draft | architect | Claim 5 ("the bubblewrap setup appears in `daemon_use.rs` only") was false: `consent_prompts.rs` has it too, and `common::start_confined_daemon()` already does it | spec reuses the common helper in all three places |
+| Draft review | consultant | HIGH: two sites run the binary on a `'static` thread to pin a 5 s timeout; a borrowing `Dirs` method cannot run there and `std::thread::scope` would hang instead of failing | `Dirs::command` returns an owned `Command`; `run_in` and the two timeout sites use it |
+| Draft review | consultant | MEDIUM: the spec's `consent_prompts.rs` item named the wrong function, the `?` on two call sites, the per-test project directory | item rewritten; `?` dropped (accepted) |
+| Draft review | consultant | MEDIUM: `run_binary_without_home` should be the same builder with `env_remove("HOME")`, not a second copy | folded into `command()`; caller uses `.env_remove("HOME")` |
+| Draft review | consultant | MEDIUM: `Dirs::with_state` flips teardown order (state drops before the daemon) | accepted and recorded, then restored for 14 tests by `global_auto_dirs` in the fix round |
+| Draft review | consultant | MEDIUM: splitting the 252-line test would drop the check that a manual session stays manual beside a running auto worker | the split keeps the coexistence (`start_auto_worker` first) |
+| Draft review | consultant | LOW: per-site `expect` text lost; the scan with `--index` needs staged files, which the developer must not stage | panic message names the args; the architect runs the scan on a temporary-index tree |
+| Implementation | developer | Report said `daemon_use.rs` was a clean 10.00 and that the six remaining duplication rows needed a table; the whole-tree scan showed one Large Method (70 lines) at `daemon_use.rs:250` and the rows needed a fixture, not a table. Cause: `cs check` ran before `cargo fmt` and was not rerun | fix round: `global_auto_dirs`, `init_git_dir`, `init_gitdir_target`, `SSH_REMOTE_CONFIG`, `start_manual_worker`; 7 more rows cleared |
+| Tester pass, round 1 | tester | H2 reported as a surviving mutant; its replacement regex had not matched the escaped Rust string, so nothing was mutated. The kills of H1 and H3 were reported without test names because the logs were deleted first | corrected in a follow-up: H2 killed on the candidate and the base; round 2 required the applied line to be printed and the names kept |
+| Tester pass, round 2 | tester | first H7 run used `--exact` with an incomplete name and ran 0 tests (exit 0) | tester noticed, reran without `--exact`, killed |
+| Architect review | architect | The spec let the developer count rows with `cs check`; the developer's `cs check` for `daemon_use.rs` disagreed with the scan. The remedy is to treat the architect's whole-tree scan as the only source | spec section 6 already says so; lesson recorded |
+
+Change tags: all `engineering`. `Dirs` removes 55 six-line path lists, `global_auto_dirs` names a fixture that 14 tests repeated and restores the original teardown order, and the helpers name the git layouts they build. None was made only to clear a finding, and the two rows left were not forced.
+

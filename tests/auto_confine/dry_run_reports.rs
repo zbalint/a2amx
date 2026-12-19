@@ -2,31 +2,15 @@ use super::*;
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn global_auto_dry_run_reports_detected_grants_once() {
-    let (state, _daemon) = start_daemon().await;
-    let project = tempfile::tempdir().expect("project");
-    let user_home = tempfile::tempdir().expect("user home");
-    let runtime = tempfile::tempdir().expect("runtime");
-    global_auto_file(state.path());
+    let (dirs, _daemon) = global_auto_dirs().await;
     std::fs::write(
-        project.path().join("Cargo.toml"),
+        dirs.project.path().join("Cargo.toml"),
         "[package]\nname='demo'\n",
     )
     .expect("cargo marker");
-    std::fs::create_dir_all(project.path().join(".git")).expect("git directory");
-    std::fs::write(
-        project.path().join(".git/config"),
-        "[remote \"origin\"]\nurl = git@host-a:team/demo.git\n",
-    )
-    .expect("git config");
+    init_git_dir(dirs.project.path(), SSH_REMOTE_CONFIG);
 
-    let output = run_binary(
-        state.path(),
-        project.path(),
-        user_home.path(),
-        runtime.path(),
-        &["team", "up", "--dry-run"],
-    )
-    .expect("dry run");
+    let output = dirs.run(&["team", "up", "--dry-run"]);
     assert!(
         output.status.success(),
         "{}",
@@ -41,23 +25,14 @@ async fn global_auto_dry_run_reports_detected_grants_once() {
         "{stderr}"
     );
 }
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn dry_run_reports_unaccepted_grants_and_respects_seeded_file() {
-    let (state, _daemon) = start_daemon().await;
-    let project = tempfile::tempdir().expect("project");
-    let user_home = tempfile::tempdir().expect("user home");
-    let runtime = tempfile::tempdir().expect("runtime");
-    global_auto_file(state.path());
-    std::fs::write(project.path().join("Cargo.toml"), "").expect("cargo marker");
+    let (dirs, _daemon) = global_auto_dirs().await;
+    std::fs::write(dirs.project.path().join("Cargo.toml"), "").expect("cargo marker");
+    let accepted = dirs.state.path().join("state/auto-grants.toml");
 
-    let output = run_binary(
-        state.path(),
-        project.path(),
-        user_home.path(),
-        runtime.path(),
-        &["team", "up", "--dry-run"],
-    )
-    .expect("dry run");
+    let output = dirs.run(&["team", "up", "--dry-run"]);
     assert!(output.status.success());
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert!(stdout.contains("  cargo: Cargo.toml found\n"), "{stdout}");
@@ -69,76 +44,47 @@ async fn dry_run_reports_unaccepted_grants_and_respects_seeded_file() {
         stdout.contains("  not yet accepted: cargo, cache\n"),
         "{stdout}"
     );
-    assert!(!state.path().join("state/auto-grants.toml").exists());
+    assert!(!accepted.exists());
 
     std::fs::write(
-        state.path().join("state/auto-grants.toml"),
+        &accepted,
         format!(
             "[projects.{:?}]\ngrants = [\"unknown\", \"cache\", \"cargo\"]\n",
-            project.path().to_string_lossy()
+            dirs.project.path().to_string_lossy()
         ),
     )
     .expect("seed accepted grants");
-    let seeded = run_binary(
-        state.path(),
-        project.path(),
-        user_home.path(),
-        runtime.path(),
-        &["team", "up", "--dry-run"],
-    )
-    .expect("seeded dry run");
+    let seeded = dirs.run(&["team", "up", "--dry-run"]);
     assert!(seeded.status.success());
     assert!(
         !String::from_utf8_lossy(&seeded.stdout).contains("not yet accepted"),
         "{}",
         String::from_utf8_lossy(&seeded.stdout)
     );
-    std::fs::write(
-        state.path().join("state/auto-grants.toml"),
-        "x".repeat(65_537),
-    )
-    .expect("oversized accepted grants");
-    let oversized = run_binary(
-        state.path(),
-        project.path(),
-        user_home.path(),
-        runtime.path(),
-        &["team", "up", "--dry-run"],
-    )
-    .expect("oversized dry run");
+    std::fs::write(&accepted, "x".repeat(65_537)).expect("oversized accepted grants");
+    let oversized = dirs.run(&["team", "up", "--dry-run"]);
     assert!(!oversized.status.success());
     assert!(
         String::from_utf8_lossy(&oversized.stderr).contains(&format!(
             "accepted auto-grants.toml file {} is larger than 65536 bytes",
-            state.path().join("state/auto-grants.toml").display()
+            accepted.display()
         ))
     );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn accepted_auto_grants_file_validates_shape_size_and_fifo() {
-    let (state, _daemon) = start_daemon().await;
-    let project = tempfile::tempdir().expect("project");
-    let user_home = tempfile::tempdir().expect("user home");
-    let runtime = tempfile::tempdir().expect("runtime");
-    global_auto_file(state.path());
-    std::fs::write(project.path().join("Cargo.toml"), "").expect("cargo marker");
-    let accepted = state.path().join("state/auto-grants.toml");
+    let (dirs, _daemon) = global_auto_dirs().await;
+    std::fs::write(dirs.project.path().join("Cargo.toml"), "").expect("cargo marker");
+    let accepted = dirs.state.path().join("state/auto-grants.toml");
     let base = format!(
         "[projects.{:?}]\ngrants = [\"cache\"]\n",
-        project.path().to_string_lossy()
+        dirs.project.path().to_string_lossy()
     );
     let exact = format!("{base}{}", "#".repeat(65_536 - base.len()));
     assert_eq!(exact.len(), 65_536);
     std::fs::write(&accepted, exact).expect("exact-size accepted grants");
-    let valid = run_binary(
-        state.path(),
-        project.path(),
-        user_home.path(),
-        runtime.path(),
-        &["team", "up", "--dry-run"],
-    )
-    .expect("exact-size dry run");
+    let valid = dirs.run(&["team", "up", "--dry-run"]);
     assert!(
         valid.status.success(),
         "{}",
@@ -146,24 +92,10 @@ async fn accepted_auto_grants_file_validates_shape_size_and_fifo() {
     );
     std::fs::write(&accepted, "[projects.\"/p\"]\ngrants = \"cache\"\n")
         .expect("invalid accepted grants");
-    let invalid = run_binary(
-        state.path(),
-        project.path(),
-        user_home.path(),
-        runtime.path(),
-        &["team", "up", "--dry-run"],
-    )
-    .expect("invalid dry run");
+    let invalid = dirs.run(&["team", "up", "--dry-run"]);
     assert_eq!(invalid.status.code(), Some(1));
     assert!(String::from_utf8_lossy(&invalid.stderr).contains(&accepted.display().to_string()));
-    let invalid_normal = run_binary(
-        state.path(),
-        project.path(),
-        user_home.path(),
-        runtime.path(),
-        &["team", "up"],
-    )
-    .expect("invalid normal run");
+    let invalid_normal = dirs.run(&["team", "up"]);
     assert_eq!(invalid_normal.status.code(), Some(1));
     assert!(
         String::from_utf8_lossy(&invalid_normal.stderr).contains(&accepted.display().to_string())
@@ -176,21 +108,10 @@ async fn accepted_auto_grants_file_validates_shape_size_and_fifo() {
         .await
         .expect("mkfifo");
     assert!(fifo.success(), "mkfifo status: {fifo}");
-    let state_path = state.path().to_owned();
-    let project_path = project.path().to_owned();
-    let home_path = user_home.path().to_owned();
-    let runtime_path = runtime.path().to_owned();
+    let mut fifo_cmd = dirs.command(dirs.project.path(), &["team", "up", "--dry-run"]);
     let fifo_result = tokio::time::timeout(
         Duration::from_secs(5),
-        tokio::task::spawn_blocking(move || {
-            run_binary(
-                &state_path,
-                &project_path,
-                &home_path,
-                &runtime_path,
-                &["team", "up", "--dry-run"],
-            )
-        }),
+        tokio::task::spawn_blocking(move || fifo_cmd.output()),
     )
     .await
     .expect("FIFO check hung")
@@ -203,9 +124,9 @@ async fn accepted_auto_grants_file_validates_shape_size_and_fifo() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn non_utf8_project_directory_is_rejected_by_dry_run() {
     let (state, _daemon) = start_daemon().await;
-    let root = tempfile::tempdir().expect("root");
+    let dirs = Dirs::with_state(state);
     let bad_name = std::ffi::OsString::from_vec(vec![b'p', 0x80]);
-    let bad = root.path().join(&bad_name);
+    let bad = dirs.project.path().join(&bad_name);
     std::fs::create_dir(&bad).expect("non-UTF-8 project");
     std::fs::write(bad.join("Cargo.toml"), "").expect("cargo marker");
     std::fs::write(
@@ -213,16 +134,7 @@ async fn non_utf8_project_directory_is_rejected_by_dry_run() {
         "[confine]\nenabled = true\nauto = true\n[[session]]\nname = \"worker\"\ncommand = [\"cat\"]\n",
     )
     .expect("local team file");
-    let user_home = tempfile::tempdir().expect("user home");
-    let runtime = tempfile::tempdir().expect("runtime");
-    let output = run_binary(
-        state.path(),
-        &bad,
-        user_home.path(),
-        runtime.path(),
-        &["team", "up", "--dry-run"],
-    )
-    .expect("non-UTF-8 dry run");
+    let output = dirs.run_in(&bad, &["team", "up", "--dry-run"]);
     assert_eq!(output.status.code(), Some(1));
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(stderr.contains("project directory is not valid UTF-8"));
@@ -231,83 +143,52 @@ async fn non_utf8_project_directory_is_rejected_by_dry_run() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn symlinked_accepted_file_is_read_and_trailing_slash_key_does_not_match() {
-    let (state, _daemon) = start_daemon().await;
-    let project = tempfile::tempdir().expect("project");
-    let user_home = tempfile::tempdir().expect("user home");
-    let runtime = tempfile::tempdir().expect("runtime");
-    global_auto_file(state.path());
-    std::fs::write(project.path().join("Cargo.toml"), "").expect("cargo marker");
-    let accepted = state.path().join("state/auto-grants.toml");
-    let target = state.path().join("accepted-real.toml");
+    let (dirs, _daemon) = global_auto_dirs().await;
+    std::fs::write(dirs.project.path().join("Cargo.toml"), "").expect("cargo marker");
+    let accepted = dirs.state.path().join("state/auto-grants.toml");
+    let target = dirs.state.path().join("accepted-real.toml");
     std::fs::write(
         &target,
         format!(
             "[projects.{:?}]\ngrants = [\"cache\", \"cargo\"]\n",
-            project.path().to_string_lossy()
+            dirs.project.path().to_string_lossy()
         ),
     )
     .expect("real accepted file");
     std::os::unix::fs::symlink(&target, &accepted).expect("accepted symlink");
-    let honored = run_binary(
-        state.path(),
-        project.path(),
-        user_home.path(),
-        runtime.path(),
-        &["team", "up", "--dry-run"],
-    )
-    .expect("symlink dry run");
+    let honored = dirs.run(&["team", "up", "--dry-run"]);
     assert!(honored.status.success());
     assert!(!String::from_utf8_lossy(&honored.stdout).contains("not yet accepted"));
     std::fs::write(
         &target,
         format!(
             "[projects.{:?}]\ngrants = [\"cache\", \"cargo\"]\n",
-            format!("{}/", project.path().display())
+            format!("{}/", dirs.project.path().display())
         ),
     )
     .expect("trailing slash accepted key");
-    let noncanonical = run_binary(
-        state.path(),
-        project.path(),
-        user_home.path(),
-        runtime.path(),
-        &["team", "up", "--dry-run"],
-    )
-    .expect("noncanonical dry run");
+    let noncanonical = dirs.run(&["team", "up", "--dry-run"]);
     assert!(noncanonical.status.success());
     assert!(String::from_utf8_lossy(&noncanonical.stdout).contains("not yet accepted"));
 }
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn auto_merge_preserves_explicit_grant_and_reports_added_reasons() {
     let (state, _daemon) = start_daemon().await;
-    let project = tempfile::tempdir().expect("project");
-    let user_home = tempfile::tempdir().expect("user home");
-    let runtime = tempfile::tempdir().expect("runtime");
+    let dirs = Dirs::with_state(state);
     std::fs::write(
-        state.path().join("config/team.toml"),
+        dirs.state.path().join("config/team.toml"),
         "[confine]\nenabled = true\nauto = true\n[[session]]\nname = \"worker\"\ncommand = [\"cat\"]\n[session.confine]\ngrants = [\"cargo\"]\n",
     )
     .expect("global team file");
     std::fs::write(
-        project.path().join("Cargo.toml"),
+        dirs.project.path().join("Cargo.toml"),
         "[package]\nname = \"demo\"\n",
     )
     .expect("cargo marker");
-    std::fs::create_dir_all(project.path().join(".git")).expect("git directory");
-    std::fs::write(
-        project.path().join(".git/config"),
-        "[remote \"origin\"]\nurl = git@host-a:team/demo.git\n",
-    )
-    .expect("git config");
+    init_git_dir(dirs.project.path(), SSH_REMOTE_CONFIG);
 
-    let output = run_binary(
-        state.path(),
-        project.path(),
-        user_home.path(),
-        runtime.path(),
-        &["team", "up", "--dry-run"],
-    )
-    .expect("dry run");
+    let output = dirs.run(&["team", "up", "--dry-run"]);
     assert!(
         output.status.success(),
         "{}",
@@ -327,23 +208,14 @@ async fn auto_merge_preserves_explicit_grant_and_reports_added_reasons() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn explicit_container_grant_reports_escape_notice_in_dry_run() {
     let (state, _daemon) = start_daemon().await;
-    let project = tempfile::tempdir().expect("project");
-    let user_home = tempfile::tempdir().expect("user home");
-    let runtime = tempfile::tempdir().expect("runtime");
+    let dirs = Dirs::with_state(state);
     std::fs::write(
-        project.path().join("a2amx.toml"),
+        dirs.project.path().join("a2amx.toml"),
         "team = \"worker-test\"\n[confine]\nenabled = true\n[[session]]\nname = \"worker\"\ncommand = [\"cat\"]\n[session.confine]\ngrants = [\"docker\"]\n",
     )
     .expect("local team file");
 
-    let output = run_binary(
-        state.path(),
-        project.path(),
-        user_home.path(),
-        runtime.path(),
-        &["team", "up", "--dry-run"],
-    )
-    .expect("dry run");
+    let output = dirs.run(&["team", "up", "--dry-run"]);
     assert!(
         output.status.success(),
         "{}",
@@ -356,18 +228,11 @@ async fn explicit_container_grant_reports_escape_notice_in_dry_run() {
     );
 
     std::fs::write(
-        project.path().join("a2amx.toml"),
+        dirs.project.path().join("a2amx.toml"),
         "team = \"worker-test\"\n[confine]\nenabled = true\n[[session]]\nname = \"worker\"\ncommand = [\"cat\"]\n[session.confine]\ngrants = [\"cargo\"]\n",
     )
     .expect("local team file");
-    let output = run_binary(
-        state.path(),
-        project.path(),
-        user_home.path(),
-        runtime.path(),
-        &["team", "up", "--dry-run"],
-    )
-    .expect("dry run");
+    let output = dirs.run(&["team", "up", "--dry-run"]);
     assert!(
         output.status.success(),
         "{}",

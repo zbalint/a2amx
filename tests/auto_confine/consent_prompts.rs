@@ -1,6 +1,5 @@
 use super::*;
 use std::path::PathBuf;
-use tempfile::TempDir;
 
 const REFUSED_AUTO_STDERR: &str = "auto confinement would open: cargo, cache; run a2amx team up on a terminal to accept them, or pass --yes for this run";
 const DOCKER_ESCAPE_TEAM: &str = "team = \"t\"\n[confine]\nenabled = true\nauto = true\n[[session]]\nname = \"worker\"\ncommand = [\"cat\"]\n[session.confine]\ngrants = [\"docker\"]\n";
@@ -8,21 +7,7 @@ const DOCKER_ESCAPE_STDERR: &str = "session t-worker: grant docker can escape: a
 const TWO_SESSION_AUTO_TEAM: &str = "team = \"t\"\n[confine]\nenabled = true\nauto = true\n[[session]]\nname = \"first\"\ncommand = [\"cat\"]\n[[session]]\nname = \"second\"\ncommand = [\"cat\"]\n";
 const TWO_SESSION_AUTO_STDERR: &str = "auto confinement for session t-first: grants cargo, cache\nauto confinement for session t-second: grants cargo, cache\n";
 
-struct Dirs {
-    state: TempDir,
-    user_home: TempDir,
-    runtime: TempDir,
-}
-
 impl Dirs {
-    fn new() -> Self {
-        Self {
-            state: tempfile::tempdir().expect("state"),
-            user_home: tempfile::tempdir().expect("user home"),
-            runtime: tempfile::tempdir().expect("runtime"),
-        }
-    }
-
     fn write_team(&self, sessions: &[(&str, &Path)]) {
         let mut body = String::from("[confine]\nenabled = true\nauto = true\n");
         for (name, cwd) in sessions {
@@ -52,29 +37,17 @@ impl Dirs {
         )
     }
 
-    fn run(&self, cwd: &Path, args: &[&str]) -> std::io::Result<Output> {
-        run_binary(
-            self.state.path(),
-            cwd,
-            self.user_home.path(),
-            self.runtime.path(),
-            args,
-        )
-    }
-
     fn dry_run(&self, cwd: &Path, team_file: &Path) -> Output {
-        let out = self
-            .run(
-                cwd,
-                &[
-                    "team",
-                    "up",
-                    "--dry-run",
-                    "--file",
-                    team_file.to_str().expect("team file path"),
-                ],
-            )
-            .expect("team up");
+        let out = self.run_in(
+            cwd,
+            &[
+                "team",
+                "up",
+                "--dry-run",
+                "--file",
+                team_file.to_str().expect("team file path"),
+            ],
+        );
         assert!(
             out.status.success(),
             "stderr: {}",
@@ -134,14 +107,11 @@ async fn refusal_blocks_auto_start_without_writing() {
         return;
     }
     let dirs = Dirs::new();
-    let project = tempfile::tempdir().expect("project");
     let _daemon = in_process_daemon(dirs.state.path()).await;
     global_auto_file(dirs.state.path());
-    std::fs::write(project.path().join("Cargo.toml"), "").expect("cargo marker");
+    std::fs::write(dirs.project.path().join("Cargo.toml"), "").expect("cargo marker");
 
-    let refused = dirs
-        .run(project.path(), &["team", "up", "--detach"])
-        .expect("refused up");
+    let refused = dirs.run(&["team", "up", "--detach"]);
     assert!(!refused.status.success());
     let refused_stderr = String::from_utf8_lossy(&refused.stderr);
     assert!(
@@ -153,9 +123,7 @@ async fn refusal_blocks_auto_start_without_writing() {
         "{refused_stderr}"
     );
     assert!(!dirs.accepted_file().exists());
-    let listed = dirs
-        .run(project.path(), &["list"])
-        .expect("list after refusal");
+    let listed = dirs.run(&["list"]);
     assert!(
         !String::from_utf8_lossy(&listed.stdout).contains("worker"),
         "{}",
@@ -169,54 +137,36 @@ async fn legacy_auto_grants_file_is_ignored_by_dry_run() {
         return;
     }
     let dirs = Dirs::new();
-    let project = tempfile::tempdir().expect("project");
     let _daemon = in_process_daemon(dirs.state.path()).await;
     global_auto_file(dirs.state.path());
-    std::fs::write(project.path().join("Cargo.toml"), "").expect("cargo marker");
+    std::fs::write(dirs.project.path().join("Cargo.toml"), "").expect("cargo marker");
     std::fs::write(
         dirs.state.path().join("state/auto-grants"),
         "cache\ncargo\n",
     )
     .expect("valid legacy grant");
 
-    let legacy_ignored = dirs
-        .run(project.path(), &["team", "up", "--dry-run"])
-        .expect("legacy dry run");
+    let legacy_ignored = dirs.run(&["team", "up", "--dry-run"]);
     assert!(legacy_ignored.status.success());
     assert!(String::from_utf8_lossy(&legacy_ignored.stdout).contains("not yet accepted"));
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn yes_is_one_run_only() {
-    if bubblewrap_missing("auto consent start test").await {
+    let Some((state, _daemon)) = common::start_confined_daemon().await else {
+        eprintln!("skipping auto consent start test: bubblewrap unavailable");
         return;
-    }
-    let dirs = Dirs::new();
-    let project = tempfile::tempdir().expect("project");
-    let bwrap_path = String::from_utf8(
-        AsyncCommand::new("which")
-            .arg("bwrap")
-            .output()
-            .await
-            .expect("which bwrap")
-            .stdout,
-    )
-    .expect("bwrap path");
-    let bwrap_dir = dirs.state.path().join("bwrap-path");
-    std::fs::create_dir_all(&bwrap_dir).expect("bwrap directory");
-    std::os::unix::fs::symlink(bwrap_path.trim(), bwrap_dir.join("bwrap")).expect("bwrap symlink");
-    let _daemon = in_process_daemon(dirs.state.path()).await;
+    };
+    let dirs = Dirs::with_state(state);
     global_auto_file(dirs.state.path());
-    std::fs::write(project.path().join("Cargo.toml"), "").expect("cargo marker");
+    std::fs::write(dirs.project.path().join("Cargo.toml"), "").expect("cargo marker");
     std::fs::write(
         dirs.state.path().join("state/auto-grants"),
         "cache\ncargo\n",
     )
     .expect("valid legacy grant");
 
-    let accepted_once = dirs
-        .run(project.path(), &["team", "up", "--detach", "--yes"])
-        .expect("yes up");
+    let accepted_once = dirs.run(&["team", "up", "--detach", "--yes"]);
     assert!(
         accepted_once.status.success(),
         "stdout: {}\nstderr: {}",
@@ -243,16 +193,15 @@ async fn pty_yes_persists_accepted_grants_with_private_mode() -> anyhow::Result<
         return Ok(());
     }
     let dirs = Dirs::new();
-    let project = tempfile::tempdir()?;
     let _daemon = common::spawn_daemon_process(
         dirs.state.path(),
         dirs.user_home.path(),
         dirs.runtime.path(),
     );
-    dirs.write_team(&[("worker", project.path())]);
-    std::fs::write(project.path().join("Cargo.toml"), "")?;
+    dirs.write_team(&[("worker", dirs.project.path())]);
+    std::fs::write(dirs.project.path().join("Cargo.toml"), "")?;
 
-    let mut pty = dirs.up_pty(project.path())?;
+    let mut pty = dirs.up_pty(dirs.project.path())?;
     pty.wait_for_text("cargo: Cargo.toml found", Duration::from_secs(10))?;
     wait_for_consent(&mut pty)?;
     let screen = pty.screen_text();
@@ -264,7 +213,7 @@ async fn pty_yes_persists_accepted_grants_with_private_mode() -> anyhow::Result<
     );
     accept(&mut pty)?;
 
-    let listed = dirs.run(project.path(), &["list"])?;
+    let listed = dirs.run(&["list"]);
     assert!(
         String::from_utf8_lossy(&listed.stdout).contains("worker"),
         "{}",
@@ -273,7 +222,7 @@ async fn pty_yes_persists_accepted_grants_with_private_mode() -> anyhow::Result<
     let accepted = dirs.accepted_file();
     assert_eq!(
         std::fs::read_to_string(&accepted)?,
-        accepted_entry(project.path(), &["cache", "cargo"])
+        accepted_entry(dirs.project.path(), &["cache", "cargo"])
     );
     assert_eq!(
         std::fs::metadata(&accepted)?.permissions().mode() & 0o777,
@@ -326,21 +275,20 @@ async fn pty_yes_for_a_second_project_appends_in_sorted_order() -> anyhow::Resul
 
 async fn refuses(input: &[u8]) -> anyhow::Result<()> {
     let dirs = Dirs::new();
-    let project = tempfile::tempdir()?;
     let _daemon = common::spawn_daemon_process(
         dirs.state.path(),
         dirs.user_home.path(),
         dirs.runtime.path(),
     );
-    dirs.write_team(&[("worker", project.path())]);
-    std::fs::write(project.path().join("Cargo.toml"), "")?;
+    dirs.write_team(&[("worker", dirs.project.path())]);
+    std::fs::write(dirs.project.path().join("Cargo.toml"), "")?;
 
-    let mut pty = dirs.up_pty(project.path())?;
+    let mut pty = dirs.up_pty(dirs.project.path())?;
     wait_for_consent(&mut pty)?;
     pty.send(input)?;
     assert_ne!(pty.wait_exit(Duration::from_secs(10))?, 0);
     assert!(!dirs.accepted_file().exists());
-    let listed = dirs.run(project.path(), &["list"])?;
+    let listed = dirs.run(&["list"]);
     assert!(
         !String::from_utf8_lossy(&listed.stdout).contains("worker"),
         "{}",
@@ -425,18 +373,17 @@ async fn pty_no_new_grants_skips_the_consent_prompt() -> anyhow::Result<()> {
         return Ok(());
     }
     let dirs = Dirs::new();
-    let project = tempfile::tempdir()?;
     let _daemon = common::spawn_daemon_process(
         dirs.state.path(),
         dirs.user_home.path(),
         dirs.runtime.path(),
     );
-    let seeded = accepted_entry(project.path(), &["cache", "cargo"]);
+    let seeded = accepted_entry(dirs.project.path(), &["cache", "cargo"]);
     std::fs::write(dirs.accepted_file(), &seeded)?;
-    std::fs::write(project.path().join("Cargo.toml"), "")?;
-    dirs.write_team(&[("worker", project.path())]);
+    std::fs::write(dirs.project.path().join("Cargo.toml"), "")?;
+    dirs.write_team(&[("worker", dirs.project.path())]);
 
-    let mut pty = dirs.up_pty(project.path())?;
+    let mut pty = dirs.up_pty(dirs.project.path())?;
     assert_eq!(pty.wait_exit(Duration::from_secs(10))?, 0);
     let screen = pty.screen_text();
     assert!(!screen.contains("Accept these for auto mode"), "{screen}");
@@ -447,26 +394,24 @@ async fn pty_no_new_grants_skips_the_consent_prompt() -> anyhow::Result<()> {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn escape_notice_precedes_auto_confinement_summary() {
     let dirs = Dirs::new();
-    let project = tempfile::tempdir().expect("project");
     let _daemon = in_process_daemon(dirs.state.path()).await;
-    std::fs::write(project.path().join("Cargo.toml"), "").expect("cargo marker");
-    let team_file = project.path().join("team.toml");
+    std::fs::write(dirs.project.path().join("Cargo.toml"), "").expect("cargo marker");
+    let team_file = dirs.project.path().join("team.toml");
     std::fs::write(&team_file, DOCKER_ESCAPE_TEAM).expect("team file");
 
-    let out = dirs.dry_run(project.path(), &team_file);
+    let out = dirs.dry_run(dirs.project.path(), &team_file);
     assert_eq!(String::from_utf8_lossy(&out.stderr), DOCKER_ESCAPE_STDERR);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn write_auto_summaries_preserves_session_order() {
     let dirs = Dirs::new();
-    let project = tempfile::tempdir().expect("project");
     let _daemon = in_process_daemon(dirs.state.path()).await;
-    std::fs::write(project.path().join("Cargo.toml"), "").expect("cargo marker");
-    let team_file = project.path().join("team.toml");
+    std::fs::write(dirs.project.path().join("Cargo.toml"), "").expect("cargo marker");
+    let team_file = dirs.project.path().join("team.toml");
     std::fs::write(&team_file, TWO_SESSION_AUTO_TEAM).expect("team file");
 
-    let out = dirs.dry_run(project.path(), &team_file);
+    let out = dirs.dry_run(dirs.project.path(), &team_file);
     assert_eq!(
         String::from_utf8_lossy(&out.stderr),
         TWO_SESSION_AUTO_STDERR
@@ -476,18 +421,17 @@ async fn write_auto_summaries_preserves_session_order() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn non_auto_team_skips_loading_accepted_grants() {
     let dirs = Dirs::new();
-    let project = tempfile::tempdir().expect("project");
     let _daemon = in_process_daemon(dirs.state.path()).await;
     std::fs::create_dir_all(dirs.accepted_file()).expect("auto-grants.toml as directory");
-    let canonical_project = std::fs::canonicalize(project.path()).expect("canonical project");
-    let team_file = project.path().join("team.toml");
+    let canonical_project = std::fs::canonicalize(dirs.project.path()).expect("canonical project");
+    let team_file = dirs.project.path().join("team.toml");
     std::fs::write(
         &team_file,
         "team = \"plain\"\n[[session]]\nname = \"worker\"\ncommand = [\"cat\"]\n",
     )
     .expect("team file");
 
-    let out = dirs.dry_run(project.path(), &team_file);
+    let out = dirs.dry_run(dirs.project.path(), &team_file);
     assert_eq!(String::from_utf8_lossy(&out.stderr), "");
     assert_eq!(
         String::from_utf8_lossy(&out.stdout),

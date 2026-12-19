@@ -1,22 +1,5 @@
 use super::*;
 
-fn run_binary_without_home(
-    state: &Path,
-    cwd: &Path,
-    runtime: &Path,
-    args: &[&str],
-) -> std::io::Result<Output> {
-    Command::new(env!("CARGO_BIN_EXE_a2amx"))
-        .arg("--home")
-        .arg(state)
-        .args(args)
-        .current_dir(cwd)
-        .env_remove("HOME")
-        .env("XDG_RUNTIME_DIR", runtime)
-        .stdin(Stdio::null())
-        .output()
-}
-
 fn write_worktree_git_file(project: &Path, config: &str) {
     std::fs::create_dir_all(project.join("meta/worktree")).expect("worktree metadata");
     std::fs::create_dir_all(project.join("common.git")).expect("common git directory");
@@ -31,26 +14,8 @@ fn write_worktree_git_file(project: &Path, config: &str) {
     std::fs::write(project.join("common.git/config"), config).expect("git config");
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn global_auto_follows_worktree_git_file_for_ssh() {
-    let (state, _daemon) = start_daemon().await;
-    let project = tempfile::tempdir().expect("project");
-    let user_home = tempfile::tempdir().expect("user home");
-    let runtime = tempfile::tempdir().expect("runtime");
-    global_auto_file(state.path());
-    write_worktree_git_file(
-        project.path(),
-        "[remote \"origin\"]\nurl = git@host-a:team/demo.git\n",
-    );
-
-    let dry_run = run_binary(
-        state.path(),
-        project.path(),
-        user_home.path(),
-        runtime.path(),
-        &["team", "up", "--dry-run"],
-    )
-    .expect("dry run");
+fn assert_dry_run_and_suggest(dirs: &Dirs, cwd: &Path, grant: &str) {
+    let dry_run = dirs.run_in(cwd, &["team", "up", "--dry-run"]);
     assert!(
         dry_run.status.success(),
         "{}",
@@ -58,215 +23,79 @@ async fn global_auto_follows_worktree_git_file_for_ssh() {
     );
     let dry_stdout = String::from_utf8_lossy(&dry_run.stdout);
     assert!(
-        dry_stdout.contains("  grants: cache, ssh\n"),
+        dry_stdout.contains(&format!("  grants: cache, {grant}\n")),
         "{dry_stdout}"
     );
 
-    let suggest = run_binary(
-        state.path(),
-        project.path(),
-        user_home.path(),
-        runtime.path(),
-        &[
-            "confine",
-            "suggest",
-            project.path().to_str().expect("project path"),
-        ],
-    )
-    .expect("suggest");
-    assert!(suggest.status.success());
-    assert_eq!(
-        suggest.stdout,
-        b"# Suggested grants:\ngrants = [\"ssh\", \"cache\"]\n"
+    let suggest = dirs.run_in(
+        cwd,
+        &["confine", "suggest", cwd.to_str().expect("project path")],
     );
+    assert!(suggest.status.success());
+    let expected = format!("# Suggested grants:\ngrants = [\"{grant}\", \"cache\"]\n");
+    assert_eq!(suggest.stdout, expected.as_bytes());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn global_auto_follows_worktree_git_file_for_ssh() {
+    let (dirs, _daemon) = global_auto_dirs().await;
+    write_worktree_git_file(dirs.project.path(), SSH_REMOTE_CONFIG);
+
+    assert_dry_run_and_suggest(&dirs, dirs.project.path(), "ssh");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn global_auto_follows_submodule_git_file_for_ssh() {
-    let (state, _daemon) = start_daemon().await;
-    let project = tempfile::tempdir().expect("project");
-    let user_home = tempfile::tempdir().expect("user home");
-    let runtime = tempfile::tempdir().expect("runtime");
-    global_auto_file(state.path());
-    std::fs::create_dir_all(project.path().join("submodule-meta")).expect("submodule git");
-    std::fs::write(
-        project.path().join("submodule-meta/HEAD"),
-        "ref: refs/heads/main\n",
-    )
-    .expect("submodule HEAD");
-    std::fs::create_dir(project.path().join("submodule-meta/objects")).expect("submodule objects");
-    std::fs::write(project.path().join(".git"), "gitdir: submodule-meta\n")
-        .expect("submodule git file");
-    std::fs::write(
-        project.path().join("submodule-meta/config"),
-        "[remote \"origin\"]\nurl = git@host-a:team/demo.git\n",
-    )
-    .expect("git config");
+    let (dirs, _daemon) = global_auto_dirs().await;
+    let target = init_gitdir_target(dirs.project.path(), "submodule-meta");
+    std::fs::write(target.join("config"), SSH_REMOTE_CONFIG).expect("git config");
 
-    let dry_run = run_binary(
-        state.path(),
-        project.path(),
-        user_home.path(),
-        runtime.path(),
-        &["team", "up", "--dry-run"],
-    )
-    .expect("dry run");
-    assert!(
-        dry_run.status.success(),
-        "{}",
-        String::from_utf8_lossy(&dry_run.stderr)
-    );
-    let dry_stdout = String::from_utf8_lossy(&dry_run.stdout);
-    assert!(
-        dry_stdout.contains("  grants: cache, ssh\n"),
-        "{dry_stdout}"
-    );
-
-    let suggest = run_binary(
-        state.path(),
-        project.path(),
-        user_home.path(),
-        runtime.path(),
-        &[
-            "confine",
-            "suggest",
-            project.path().to_str().expect("project path"),
-        ],
-    )
-    .expect("suggest");
-    assert!(suggest.status.success());
-    assert_eq!(
-        suggest.stdout,
-        b"# Suggested grants:\ngrants = [\"ssh\", \"cache\"]\n"
-    );
+    assert_dry_run_and_suggest(&dirs, dirs.project.path(), "ssh");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn global_auto_follows_repository_from_subdirectory() {
-    let (state, _daemon) = start_daemon().await;
-    let root = tempfile::tempdir().expect("repository");
-    let subdirectory = root.path().join("sub");
-    let user_home = tempfile::tempdir().expect("user home");
-    let runtime = tempfile::tempdir().expect("runtime");
-    global_auto_file(state.path());
-    std::fs::create_dir_all(root.path().join(".git")).expect("git directory");
+    let (dirs, _daemon) = global_auto_dirs().await;
+    let subdirectory = dirs.project.path().join("sub");
+    init_git_dir(dirs.project.path(), SSH_REMOTE_CONFIG);
     std::fs::create_dir(&subdirectory).expect("subdirectory");
-    std::fs::write(
-        root.path().join(".git/config"),
-        "[remote \"origin\"]\nurl = git@host-a:team/demo.git\n",
-    )
-    .expect("git config");
 
-    let dry_run = run_binary(
-        state.path(),
-        &subdirectory,
-        user_home.path(),
-        runtime.path(),
-        &["team", "up", "--dry-run"],
-    )
-    .expect("dry run");
-    assert!(
-        dry_run.status.success(),
-        "{}",
-        String::from_utf8_lossy(&dry_run.stderr)
-    );
-    let dry_stdout = String::from_utf8_lossy(&dry_run.stdout);
-    assert!(
-        dry_stdout.contains("  grants: cache, ssh\n"),
-        "{dry_stdout}"
-    );
-
-    let suggest = run_binary(
-        state.path(),
-        &subdirectory,
-        user_home.path(),
-        runtime.path(),
-        &[
-            "confine",
-            "suggest",
-            subdirectory.to_str().expect("subdirectory path"),
-        ],
-    )
-    .expect("suggest");
-    assert!(suggest.status.success());
-    assert_eq!(
-        suggest.stdout,
-        b"# Suggested grants:\ngrants = [\"ssh\", \"cache\"]\n"
-    );
+    assert_dry_run_and_suggest(&dirs, &subdirectory, "ssh");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn global_auto_follows_worktree_git_file_for_https_gh() {
-    let (state, _daemon) = start_daemon().await;
-    let project = tempfile::tempdir().expect("project");
-    let user_home = tempfile::tempdir().expect("user home");
-    let runtime = tempfile::tempdir().expect("runtime");
-    global_auto_file(state.path());
-    std::fs::create_dir_all(user_home.path().join(".config/gh")).expect("gh config");
+    let (dirs, _daemon) = global_auto_dirs().await;
+    std::fs::create_dir_all(dirs.user_home.path().join(".config/gh")).expect("gh config");
     write_worktree_git_file(
-        project.path(),
+        dirs.project.path(),
         "[remote \"origin\"]\nurl = https://host-a/team/demo.git\n",
     );
 
-    let dry_run = run_binary(
-        state.path(),
-        project.path(),
-        user_home.path(),
-        runtime.path(),
-        &["team", "up", "--dry-run"],
-    )
-    .expect("dry run");
-    assert!(
-        dry_run.status.success(),
-        "{}",
-        String::from_utf8_lossy(&dry_run.stderr)
-    );
-    let dry_stdout = String::from_utf8_lossy(&dry_run.stdout);
-    assert!(dry_stdout.contains("  grants: cache, gh\n"), "{dry_stdout}");
-
-    let suggest = run_binary(
-        state.path(),
-        project.path(),
-        user_home.path(),
-        runtime.path(),
-        &[
-            "confine",
-            "suggest",
-            project.path().to_str().expect("project path"),
-        ],
-    )
-    .expect("suggest");
-    assert!(suggest.status.success());
-    assert_eq!(
-        suggest.stdout,
-        b"# Suggested grants:\ngrants = [\"gh\", \"cache\"]\n"
-    );
+    assert_dry_run_and_suggest(&dirs, dirs.project.path(), "gh");
 }
 
 #[test]
 fn suggest_does_not_probe_cwd_for_host_paths_when_home_is_unset() {
-    let state = tempfile::tempdir().expect("state");
-    let project = tempfile::tempdir().expect("project");
-    let runtime = tempfile::tempdir().expect("runtime");
-    std::fs::create_dir_all(project.path().join(".config/gh")).expect("project gh marker");
-    std::fs::create_dir_all(project.path().join(".git")).expect("git directory");
-    std::fs::write(
-        project.path().join(".git/config"),
+    let dirs = Dirs::new();
+    std::fs::create_dir_all(dirs.project.path().join(".config/gh")).expect("project gh marker");
+    init_git_dir(
+        dirs.project.path(),
         "[remote \"origin\"]\nurl = https://example.invalid/team/demo.git\n",
-    )
-    .expect("git config");
+    );
 
-    let output = run_binary_without_home(
-        state.path(),
-        project.path(),
-        runtime.path(),
-        &[
-            "confine",
-            "suggest",
-            project.path().to_str().expect("project path"),
-        ],
-    )
-    .expect("suggest");
+    let output = dirs
+        .command(
+            dirs.project.path(),
+            &[
+                "confine",
+                "suggest",
+                dirs.project.path().to_str().expect("project path"),
+            ],
+        )
+        .env_remove("HOME")
+        .output()
+        .expect("suggest");
     assert!(
         output.status.success(),
         "{}",
@@ -279,33 +108,26 @@ fn suggest_does_not_probe_cwd_for_host_paths_when_home_is_unset() {
 
 #[test]
 fn suggest_symlinked_home_repository_is_not_detected() {
-    let state = tempfile::tempdir().expect("state");
-    let home_parent = tempfile::tempdir().expect("home parent");
-    let real_home = home_parent.path().join("real-home");
-    let symlinked_home = home_parent.path().join("home-link");
+    let dirs = Dirs::new();
+    let real_home = dirs.user_home.path().join("real-home");
+    let symlinked_home = dirs.user_home.path().join("home-link");
     let project = symlinked_home.join("project");
-    let runtime = tempfile::tempdir().expect("runtime");
-    std::fs::create_dir_all(real_home.join(".git")).expect("home git directory");
+    init_git_dir(&real_home, SSH_REMOTE_CONFIG);
     std::os::unix::fs::symlink(&real_home, &symlinked_home).expect("home symlink");
     std::fs::create_dir_all(&project).expect("project");
-    std::fs::write(
-        real_home.join(".git/config"),
-        "[remote \"origin\"]\nurl = git@host-a:team/demo.git\n",
-    )
-    .expect("home git config");
 
-    let output = run_binary(
-        state.path(),
-        &project,
-        &symlinked_home,
-        runtime.path(),
-        &[
-            "confine",
-            "suggest",
-            project.to_str().expect("project path"),
-        ],
-    )
-    .expect("suggest");
+    let output = dirs
+        .command(
+            &project,
+            &[
+                "confine",
+                "suggest",
+                project.to_str().expect("project path"),
+            ],
+        )
+        .env("HOME", &symlinked_home)
+        .output()
+        .expect("suggest");
     assert!(output.status.success());
     assert_eq!(
         output.stdout,
@@ -315,34 +137,20 @@ fn suggest_symlinked_home_repository_is_not_detected() {
 
 #[test]
 fn suggest_follows_relative_gitdir_from_parent_repository() {
-    let state = tempfile::tempdir().expect("state");
-    let root = tempfile::tempdir().expect("repository");
-    let subdirectory = root.path().join("sub");
-    let user_home = tempfile::tempdir().expect("user home");
-    let runtime = tempfile::tempdir().expect("runtime");
-    std::fs::create_dir_all(root.path().join("meta")).expect("git metadata");
-    std::fs::write(root.path().join("meta/HEAD"), "ref: refs/heads/main\n").expect("git HEAD");
-    std::fs::create_dir(root.path().join("meta/objects")).expect("git objects");
+    let dirs = Dirs::new();
+    let subdirectory = dirs.project.path().join("sub");
+    let target = init_gitdir_target(dirs.project.path(), "meta");
     std::fs::create_dir(&subdirectory).expect("subdirectory");
-    std::fs::write(root.path().join(".git"), "gitdir: meta\n").expect("gitdir marker");
-    std::fs::write(
-        root.path().join("meta/config"),
-        "[remote \"origin\"]\nurl = git@host-a:team/demo.git\n",
-    )
-    .expect("git config");
+    std::fs::write(target.join("config"), SSH_REMOTE_CONFIG).expect("git config");
 
-    let output = run_binary(
-        state.path(),
+    let output = dirs.run_in(
         &subdirectory,
-        user_home.path(),
-        runtime.path(),
         &[
             "confine",
             "suggest",
             subdirectory.to_str().expect("subdirectory path"),
         ],
-    )
-    .expect("suggest");
+    );
     assert!(output.status.success());
     assert_eq!(
         output.stdout,
@@ -352,28 +160,13 @@ fn suggest_follows_relative_gitdir_from_parent_repository() {
 
 #[test]
 fn suggest_canonicalizes_relative_directory_before_git_walk() {
-    let state = tempfile::tempdir().expect("state");
-    let root = tempfile::tempdir().expect("repository parent");
-    let repository = root.path().join("repository");
-    let sibling = root.path().join("sibling");
-    let user_home = tempfile::tempdir().expect("user home");
-    let runtime = tempfile::tempdir().expect("runtime");
-    std::fs::create_dir_all(repository.join(".git")).expect("git directory");
+    let dirs = Dirs::new();
+    let repository = dirs.project.path().join("repository");
+    let sibling = dirs.project.path().join("sibling");
+    init_git_dir(&repository, SSH_REMOTE_CONFIG);
     std::fs::create_dir(&sibling).expect("sibling");
-    std::fs::write(
-        repository.join(".git/config"),
-        "[remote \"origin\"]\nurl = git@host-a:team/demo.git\n",
-    )
-    .expect("git config");
 
-    let output = run_binary(
-        state.path(),
-        &repository,
-        user_home.path(),
-        runtime.path(),
-        &["confine", "suggest", "../sibling"],
-    )
-    .expect("suggest");
+    let output = dirs.run_in(&repository, &["confine", "suggest", "../sibling"]);
     assert!(output.status.success());
     assert_eq!(
         output.stdout,
