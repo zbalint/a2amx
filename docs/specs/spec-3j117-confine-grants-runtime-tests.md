@@ -61,4 +61,16 @@ Other modules' `.windows` sites; `grant_writes_and_create.rs:52`; `grants_links_
 
 ## Review record
 
-(to be written by the architect at acceptance)
+Models: architect Claude Sonnet 5.5; consultant Claude Opus 5.5; developer Antigravity (Gemini Helium Medium); tester OMP openai-codex/gpt-5.6-luna. BLOCKED/amend cycles: 0. Fix rounds after the first implementation: 0.
+
+| Where found | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| draft review | consultant | per-test state paragraph contradicted itself (which tests need the socket file and the docker plan) | rewritten as one rule per test; the two inputs that changed against the old test justified from `src/grant.rs` |
+| draft review | consultant | claim that `argv_has` is "the one place" was false (`unsets` in `wrap_and_sockets.rs`, `bind_position`/`tmpfs_position`) | claim corrected, follow-up recorded, claims row added |
+| draft review | consultant | the three plan/wrapper splits of the credential tests would duplicate fixtures, add tests that pin nothing new and not clear the rows (metric gaming), and section 1's one-cause diagnosis was wrong | splits dropped; spec promises only the Large Method; `assert_lifted_writable` and `gh_config_dir` added for the repeated domain shapes |
+| draft review | consultant | `plan_ok` / `plan_error` scope ambiguous | sites listed by line |
+| implementation | developer | `Plan` sets are `Vec<PathBuf>`, so `contains(&Path)` does not compile | `iter().any(|entry| entry.as_path() == path)`, same meaning |
+| tester pass | tester | `/run/docker.sock` removed from `DOCKER_SOCKETS` survives; skipped-path insertion removal survives (masked by default hides) | both pre-existing (assertions and test unchanged in meaning), ledgered in `docs/verification-debt.md`; a security-path gap is not involved (test-only, plan hide lists) |
+| tester pass | tester | dropping any one check of `assert_lifted_writable` in the test code survives | classified equivalent: a deleted test assertion always survives; the checks are pinned together by the killed production mutants (writable replaced by read-only, protected derivation) |
+
+Times: consultant about 6 min, developer about 12 min over 1 round, tester about 25 min. Scan 390 to 385: Large Method -1 and Large Assertion Blocks -4 in `grants_runtime.rs`, nothing added (the spec promised only the Large Method; the four assertion-block rows cleared as well). Confine tests 283 to 286. Tester: about 25 valid production mutants killed, two survivors (ledgered), the `argv_has` always-true and always-false probes each fail 5 tests. Architect fresh checks: `cargo test --test confine` 286 passed, clippy `-D warnings`, `cargo fmt --check`, `git diff --check` clean, zero suppressions added, every removed string literal still present. Change tags: all `engineering` (one place for "this argument sequence appears", one for "writable, not read-only, not protected", one for the gh fixture; the socket test split by concern).

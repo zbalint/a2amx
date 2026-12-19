@@ -199,6 +199,11 @@ fn plan_error(fixture: &Fixture, request: ConfineRequest, what: &str) -> anyhow:
         .expect(what)
 }
 
+fn argv_has(argv: &[String], sequence: &[&str]) -> bool {
+    argv.windows(sequence.len())
+        .any(|window| window == sequence)
+}
+
 mod bwrap_probe_messages;
 mod git_config_case;
 mod git_dirs_and_roots;

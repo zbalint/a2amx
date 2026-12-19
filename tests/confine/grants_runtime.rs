@@ -1,43 +1,54 @@
 use super::*;
 
 #[test]
-fn runtime_grants_select_sockets_and_environment() {
+fn restricted_plan_unsets_the_docker_and_container_host_variables() {
+    let fixture = Fixture::new();
+    let restricted = plan_ok(&fixture, ConfineRequest::default(), "restricted plan");
+    let restricted_wrapped = restricted
+        .wrap(vec!["true".into()])
+        .expect("restricted wrapper");
+    assert!(argv_has(
+        &restricted_wrapped,
+        &["--unsetenv", "DOCKER_HOST"]
+    ));
+    assert!(argv_has(
+        &restricted_wrapped,
+        &["--unsetenv", "CONTAINER_HOST"]
+    ));
+}
+
+#[test]
+fn docker_grant_unhides_the_docker_socket_and_the_host_socket_path() {
     let fixture = Fixture::new();
     let docker_socket = fixture.home.join(".docker/run/docker.sock");
     std::fs::create_dir_all(docker_socket.parent().expect("docker parent")).expect("docker dir");
     std::fs::write(&docker_socket, "socket placeholder").expect("docker socket fixture");
-    let restricted = confine::plan(
-        &ConfineRequest::default(),
-        Harness::Generic,
-        &fixture.cwd,
-        &fixture.host(),
-    )
-    .expect("restricted plan");
-    let restricted_wrapped = restricted
-        .wrap(vec!["true".into()])
-        .expect("restricted wrapper");
-    assert!(
-        restricted_wrapped
-            .windows(2)
-            .any(|window| window == ["--unsetenv", "DOCKER_HOST"])
-    );
-    assert!(
-        restricted_wrapped
-            .windows(2)
-            .any(|window| window == ["--unsetenv", "CONTAINER_HOST"])
-    );
-    let docker = confine::plan(
-        &ConfineRequest {
+    let docker = plan_ok(
+        &fixture,
+        ConfineRequest {
             grants: vec!["docker".into()],
             ..ConfineRequest::default()
         },
-        Harness::Generic,
-        &fixture.cwd,
-        &fixture.host(),
-    )
-    .expect("docker plan");
+        "docker plan",
+    );
     let docker_socket = std::fs::canonicalize(docker_socket).expect("docker socket canonical");
     assert!(!docker.hidden_paths().contains(&docker_socket));
+    let docker_host_socket = PathBuf::from("/run/docker.sock");
+    assert!(!docker.hidden_paths().contains(&docker_host_socket));
+    assert!(!docker.skipped_paths().contains(&docker_host_socket));
+}
+
+#[test]
+fn docker_grant_keeps_the_podman_socket_hidden_or_skipped() {
+    let fixture = Fixture::new();
+    let docker = plan_ok(
+        &fixture,
+        ConfineRequest {
+            grants: vec!["docker".into()],
+            ..ConfineRequest::default()
+        },
+        "docker plan",
+    );
     let podman = PathBuf::from("/run/podman/podman.sock");
     let docker_host_socket = PathBuf::from("/run/docker.sock");
     let podman_canonical = std::fs::canonicalize(&podman).ok();
@@ -64,145 +75,134 @@ fn runtime_grants_select_sockets_and_environment() {
             "podman socket must stay hidden or skipped"
         );
     }
-    assert!(!docker.hidden_paths().contains(&docker_host_socket));
-    assert!(!docker.skipped_paths().contains(&docker_host_socket));
+}
+
+#[test]
+fn docker_grant_keeps_docker_variables_and_still_unsets_container_host() {
+    let fixture = Fixture::new();
+    let docker = plan_ok(
+        &fixture,
+        ConfineRequest {
+            grants: vec!["docker".into()],
+            ..ConfineRequest::default()
+        },
+        "docker plan",
+    );
     let docker_wrapped = docker.wrap(vec!["true".into()]).expect("docker wrapper");
+    assert!(!argv_has(&docker_wrapped, &["--unsetenv", "DOCKER_HOST"]));
+    assert!(!argv_has(
+        &docker_wrapped,
+        &["--unsetenv", "DOCKER_CONTEXT"]
+    ));
+    assert!(argv_has(&docker_wrapped, &["--unsetenv", "CONTAINER_HOST"]));
+}
+
+fn assert_lifted_writable(plan: &confine::Plan, path: &Path) {
     assert!(
-        !docker_wrapped
-            .windows(2)
-            .any(|window| window == ["--unsetenv", "DOCKER_HOST"])
+        plan.writable.iter().any(|entry| entry.as_path() == path),
+        "not writable: {path:?}"
     );
     assert!(
-        !docker_wrapped
-            .windows(2)
-            .any(|window| window == ["--unsetenv", "DOCKER_CONTEXT"])
+        !plan.readonly.iter().any(|entry| entry.as_path() == path),
+        "still readonly: {path:?}"
     );
     assert!(
-        docker_wrapped
-            .windows(2)
-            .any(|window| window == ["--unsetenv", "CONTAINER_HOST"])
+        !plan.protected.iter().any(|entry| entry.as_path() == path),
+        "still protected: {path:?}"
     );
+}
+
+fn gh_config_dir(fixture: &Fixture) -> PathBuf {
+    let gh = fixture.home.join(".config/gh");
+    std::fs::create_dir_all(&gh).expect("gh directory");
+    std::fs::write(gh.join("hosts.yml"), "github.com:\n").expect("gh hosts");
+    std::fs::canonicalize(gh).expect("gh canonical")
 }
 
 #[test]
 fn credential_grants_lift_named_paths_writable() {
     let fixture = Fixture::new();
-    let gh = fixture.home.join(".config/gh");
-    std::fs::create_dir_all(&gh).expect("gh directory");
-    std::fs::write(gh.join("hosts.yml"), "github.com:\n").expect("gh hosts");
-    let gh = std::fs::canonicalize(gh).expect("gh canonical");
+    let gh = gh_config_dir(&fixture);
 
-    let restricted = confine::plan(
-        &ConfineRequest::default(),
-        Harness::Generic,
-        &fixture.cwd,
-        &fixture.host(),
-    )
-    .expect("restricted plan");
+    let restricted = plan_ok(&fixture, ConfineRequest::default(), "restricted plan");
     assert!(restricted.hidden_paths().contains(&gh));
 
-    let granted = confine::plan(
-        &ConfineRequest {
+    let granted = plan_ok(
+        &fixture,
+        ConfineRequest {
             grants: vec!["gh".into()],
             ..ConfineRequest::default()
         },
-        Harness::Generic,
-        &fixture.cwd,
-        &fixture.host(),
-    )
-    .expect("gh plan");
-    assert!(granted.writable.contains(&gh));
-    assert!(!granted.readonly.contains(&gh));
-    assert!(!granted.protected.contains(&gh));
+        "gh plan",
+    );
+    assert_lifted_writable(&granted, &gh);
     assert!(!granted.hidden_paths().contains(&gh));
     let gh_string = gh.to_string_lossy().into_owned();
     let wrapped = granted
         .with_bwrap(PathBuf::from("bwrap"))
         .wrap(vec!["true".into()])
         .expect("gh wrapper");
-    assert!(
-        wrapped
-            .windows(3)
-            .any(|window| window == ["--bind", gh_string.as_str(), gh_string.as_str()])
-    );
-    assert!(
-        !wrapped
-            .windows(3)
-            .any(|window| window == ["--ro-bind", gh_string.as_str(), gh_string.as_str()])
-    );
-    assert!(
-        !wrapped
-            .windows(2)
-            .any(|window| window == ["--tmpfs", gh_string.as_str()])
-    );
+    assert!(argv_has(
+        &wrapped,
+        &["--bind", gh_string.as_str(), gh_string.as_str()]
+    ));
+    assert!(!argv_has(
+        &wrapped,
+        &["--ro-bind", gh_string.as_str(), gh_string.as_str()]
+    ));
+    assert!(!argv_has(&wrapped, &["--tmpfs", gh_string.as_str()]));
 }
 
 #[test]
 fn credential_grant_stays_writable_inside_writable_parent() {
     let fixture = Fixture::new();
-    let config = fixture.home.join(".config");
-    let gh = config.join("gh");
-    std::fs::create_dir_all(&gh).expect("gh directory");
-    std::fs::write(gh.join("hosts.yml"), "github.com:\n").expect("gh hosts");
-    let config = std::fs::canonicalize(config).expect("config canonical");
-    let gh = std::fs::canonicalize(gh).expect("gh canonical");
+    let gh = gh_config_dir(&fixture);
+    let config = std::fs::canonicalize(fixture.home.join(".config")).expect("config canonical");
 
-    let granted = confine::plan(
-        &ConfineRequest {
+    let granted = plan_ok(
+        &fixture,
+        ConfineRequest {
             write: vec!["~/.config".into()],
             grants: vec!["gh".into()],
             ..ConfineRequest::default()
         },
-        Harness::Generic,
-        &fixture.cwd,
-        &fixture.host(),
-    )
-    .expect("gh writable-parent plan");
+        "gh writable-parent plan",
+    );
     assert!(granted.writable.contains(&config));
-    assert!(granted.writable.contains(&gh));
-    assert!(!granted.protected.contains(&gh));
-    assert!(!granted.readonly.contains(&gh));
+    assert_lifted_writable(&granted, &gh);
     let config_string = config.to_string_lossy().into_owned();
     let gh_string = gh.to_string_lossy().into_owned();
     let wrapped = granted
         .with_bwrap(PathBuf::from("bwrap"))
         .wrap(vec!["true".into()])
         .expect("gh writable-parent wrapper");
-    assert!(
-        wrapped
-            .windows(3)
-            .any(|window| window == ["--bind", config_string.as_str(), config_string.as_str()])
-    );
-    assert!(
-        wrapped
-            .windows(3)
-            .any(|window| window == ["--bind", gh_string.as_str(), gh_string.as_str()])
-    );
-    assert!(
-        !wrapped
-            .windows(3)
-            .any(|window| window == ["--ro-bind", gh_string.as_str(), gh_string.as_str()])
-    );
+    assert!(argv_has(
+        &wrapped,
+        &["--bind", config_string.as_str(), config_string.as_str()]
+    ));
+    assert!(argv_has(
+        &wrapped,
+        &["--bind", gh_string.as_str(), gh_string.as_str()]
+    ));
+    assert!(!argv_has(
+        &wrapped,
+        &["--ro-bind", gh_string.as_str(), gh_string.as_str()]
+    ));
 }
 
 #[test]
 fn exact_write_lifts_a_granted_credential_path() {
     let fixture = Fixture::new();
-    let gh = fixture.home.join(".config/gh");
-    std::fs::create_dir_all(&gh).expect("gh directory");
-    std::fs::write(gh.join("hosts.yml"), "github.com:\n").expect("gh hosts");
-    let gh = std::fs::canonicalize(gh).expect("gh canonical");
-    let plan = confine::plan(
-        &ConfineRequest {
+    let gh = gh_config_dir(&fixture);
+    let plan = plan_ok(
+        &fixture,
+        ConfineRequest {
             write: vec!["~/.config/gh".into()],
             grants: vec!["gh".into()],
             ..ConfineRequest::default()
         },
-        Harness::Generic,
-        &fixture.cwd,
-        &fixture.host(),
-    )
-    .expect("exact-write plan");
+        "exact-write plan",
+    );
     assert!(plan.writable.contains(&gh));
     assert!(!plan.readonly.contains(&gh));
 }
@@ -253,30 +253,26 @@ fn cargo_token_grant_lifts_only_its_credential_files() {
     let credentials_toml =
         std::fs::canonicalize(credentials_toml).expect("credentials toml canonical");
 
-    let cargo_only = confine::plan(
-        &ConfineRequest {
+    let cargo_only = plan_ok(
+        &fixture,
+        ConfineRequest {
             grants: vec!["cargo".into()],
             ..ConfineRequest::default()
         },
-        Harness::Generic,
-        &fixture.cwd,
-        &fixture.host(),
-    )
-    .expect("cargo-only grant plan");
+        "cargo-only grant plan",
+    );
     assert!(cargo_only.writable.contains(&cargo));
     assert!(cargo_only.hidden_paths().contains(&credentials));
     assert!(cargo_only.hidden_paths().contains(&credentials_toml));
 
-    let cargo_and_token = confine::plan(
-        &ConfineRequest {
+    let cargo_and_token = plan_ok(
+        &fixture,
+        ConfineRequest {
             grants: vec!["cargo".into(), "cargo-token".into()],
             ..ConfineRequest::default()
         },
-        Harness::Generic,
-        &fixture.cwd,
-        &fixture.host(),
-    )
-    .expect("cargo and token grant plan");
+        "cargo and token grant plan",
+    );
     for path in [&cargo, &credentials, &credentials_toml] {
         assert!(
             cargo_and_token.writable.contains(path),
@@ -288,16 +284,14 @@ fn cargo_token_grant_lifts_only_its_credential_files() {
         );
     }
 
-    let token_only = confine::plan(
-        &ConfineRequest {
+    let token_only = plan_ok(
+        &fixture,
+        ConfineRequest {
             grants: vec!["cargo-token".into()],
             ..ConfineRequest::default()
         },
-        Harness::Generic,
-        &fixture.cwd,
-        &fixture.host(),
-    )
-    .expect("token-only grant plan");
+        "token-only grant plan",
+    );
     assert!(!token_only.writable.contains(&cargo));
     assert!(token_only.writable.contains(&credentials));
     assert!(token_only.writable.contains(&credentials_toml));
@@ -312,16 +306,14 @@ fn cache_grant_keeps_the_default_hides() {
     let cache = std::fs::canonicalize(cache).expect("cache canonical");
     let token = std::fs::canonicalize(token).expect("token canonical");
 
-    let plan = confine::plan(
-        &ConfineRequest {
+    let plan = plan_ok(
+        &fixture,
+        ConfineRequest {
             grants: vec!["cache".into()],
             ..ConfineRequest::default()
         },
-        Harness::Generic,
-        &fixture.cwd,
-        &fixture.host(),
-    )
-    .expect("cache grant plan");
+        "cache grant plan",
+    );
     assert!(plan.writable.contains(&cache));
     assert!(plan.hidden_paths().contains(&token));
 }
@@ -336,16 +328,14 @@ fn huggingface_token_grant_opens_only_the_token() {
     let cache = std::fs::canonicalize(cache).expect("cache canonical");
     let token = std::fs::canonicalize(token).expect("token canonical");
 
-    let cache_and_token = confine::plan(
-        &ConfineRequest {
+    let cache_and_token = plan_ok(
+        &fixture,
+        ConfineRequest {
             grants: vec!["cache".into(), "huggingface-token".into()],
             ..ConfineRequest::default()
         },
-        Harness::Generic,
-        &fixture.cwd,
-        &fixture.host(),
-    )
-    .expect("cache and token grant plan");
+        "cache and token grant plan",
+    );
     assert!(cache_and_token.writable.contains(&cache));
     assert!(!cache_and_token.hidden_paths().contains(&token));
     let wrapped = cache_and_token
@@ -354,23 +344,19 @@ fn huggingface_token_grant_opens_only_the_token() {
         .expect("cache and token wrapper");
     for name in ["HF_TOKEN", "HUGGING_FACE_HUB_TOKEN"] {
         assert!(
-            !wrapped
-                .windows(2)
-                .any(|window| window == ["--unsetenv", name]),
+            !argv_has(&wrapped, &["--unsetenv", name]),
             "{name} remains unset"
         );
     }
 
-    let token_only = confine::plan(
-        &ConfineRequest {
+    let token_only = plan_ok(
+        &fixture,
+        ConfineRequest {
             grants: vec!["huggingface-token".into()],
             ..ConfineRequest::default()
         },
-        Harness::Generic,
-        &fixture.cwd,
-        &fixture.host(),
-    )
-    .expect("token-only grant plan");
+        "token-only grant plan",
+    );
     assert!(!token_only.writable.contains(&cache));
     assert!(token_only.writable.contains(&token));
     assert!(!token_only.hidden_paths().contains(&token));
@@ -392,16 +378,14 @@ fn cache_grant_with_narrower_grants() {
         std::fs::create_dir_all(path).expect("cache grant directory");
     }
     let cache = std::fs::canonicalize(cache).expect("cache canonical");
-    let plan = confine::plan(
-        &ConfineRequest {
+    let plan = plan_ok(
+        &fixture,
+        ConfineRequest {
             grants: vec!["cache".into(), "go".into(), "python".into()],
             ..ConfineRequest::default()
         },
-        Harness::Generic,
-        &fixture.cwd,
-        &fixture.host(),
-    )
-    .expect("overlapping cache grants plan");
+        "overlapping cache grants plan",
+    );
     assert!(plan.writable.contains(&cache));
 }
 
@@ -497,10 +481,8 @@ fn missing_node_grant_path_is_skipped_after_preflight_without_creation() {
 #[test]
 fn gh_grant_opens_only_its_paths_and_conflicts_with_exact_hides() {
     let fixture = Fixture::new();
+    let gh = gh_config_dir(&fixture);
     let config = fixture.home.join(".config");
-    let gh = config.join("gh");
-    std::fs::create_dir_all(&gh).expect("gh directory");
-    std::fs::write(gh.join("hosts.yml"), "github.com:\n").expect("gh hosts");
     std::fs::write(
         fixture.home.join(".git-credentials"),
         "https://user:pass@example\n",
@@ -513,18 +495,15 @@ fn gh_grant_opens_only_its_paths_and_conflicts_with_exact_hides() {
         "https://user:pass@example\n",
     )
     .expect("git config credentials");
-    let gh = std::fs::canonicalize(gh).expect("gh canonical");
     let config = std::fs::canonicalize(config).expect("config canonical");
-    let plan = confine::plan(
-        &ConfineRequest {
+    let plan = plan_ok(
+        &fixture,
+        ConfineRequest {
             grants: vec!["gh".into()],
             ..ConfineRequest::default()
         },
-        Harness::Generic,
-        &fixture.cwd,
-        &fixture.host(),
-    )
-    .expect("gh-only plan");
+        "gh-only plan",
+    );
     assert!(!plan.hidden_paths().contains(&gh));
     assert!(plan.hidden_paths().contains(&fixture.home.join(".ssh")));
     assert!(!plan.writable.contains(&config));
@@ -552,10 +531,7 @@ fn gh_grant_opens_only_its_paths_and_conflicts_with_exact_hides() {
             ..ConfineRequest::default()
         },
     ] {
-        let error = match confine::plan(&request, Harness::Generic, &fixture.cwd, &fixture.host()) {
-            Ok(_) => panic!("exact hide must conflict with gh grant"),
-            Err(error) => error,
-        };
+        let error = plan_error(&fixture, request, "exact hide must conflict with gh grant");
         assert!(
             error
                 .to_string()
@@ -568,9 +544,7 @@ fn gh_grant_opens_only_its_paths_and_conflicts_with_exact_hides() {
 #[test]
 fn git_credentials_grant_lifts_both_files_only() {
     let fixture = Fixture::new();
-    let gh = fixture.home.join(".config/gh");
-    std::fs::create_dir_all(&gh).expect("gh directory");
-    std::fs::write(gh.join("hosts.yml"), "github.com:\n").expect("gh hosts");
+    let gh = gh_config_dir(&fixture);
     std::fs::write(
         fixture.home.join(".git-credentials"),
         "https://user:pass@example\n",
@@ -587,21 +561,16 @@ fn git_credentials_grant_lifts_both_files_only() {
         .expect("git credentials canonical");
     let git_config_credentials =
         std::fs::canonicalize(git_config.join("credentials")).expect("git config credentials");
-    let gh = std::fs::canonicalize(gh).expect("gh canonical");
-    let plan = confine::plan(
-        &ConfineRequest {
+    let plan = plan_ok(
+        &fixture,
+        ConfineRequest {
             grants: vec!["git-credentials".into()],
             ..ConfineRequest::default()
         },
-        Harness::Generic,
-        &fixture.cwd,
-        &fixture.host(),
-    )
-    .expect("git credentials plan");
+        "git credentials plan",
+    );
     for path in [&git_credentials, &git_config_credentials] {
-        assert!(plan.writable.contains(path));
-        assert!(!plan.readonly.contains(path));
-        assert!(!plan.protected.contains(path));
+        assert_lifted_writable(&plan, path);
     }
     assert!(!plan.hidden_paths().contains(&git_credentials));
     assert!(!plan.hidden_paths().contains(&git_config_credentials));
@@ -612,16 +581,9 @@ fn git_credentials_grant_lifts_both_files_only() {
         .expect("git credentials wrapper");
     for path in [&git_credentials, &git_config_credentials] {
         let path = path.to_string_lossy();
-        assert!(
-            wrapped
-                .windows(3)
-                .any(|window| { window[0] == "--bind" && window[1] == path && window[2] == path })
-        );
-        assert!(
-            !wrapped.windows(3).any(|window| {
-                window[0] == "--ro-bind" && window[1] == path && window[2] == path
-            })
-        );
+        let path = path.as_ref();
+        assert!(argv_has(&wrapped, &["--bind", path, path]));
+        assert!(!argv_has(&wrapped, &["--ro-bind", path, path]));
     }
 }
 
@@ -629,16 +591,14 @@ fn git_credentials_grant_lifts_both_files_only() {
 fn granted_paths_may_be_missing_without_becoming_unresolved() {
     let fixture = Fixture::new();
     let missing = fixture.home.join(".config/gh");
-    let plan = confine::plan(
-        &ConfineRequest {
+    let plan = plan_ok(
+        &fixture,
+        ConfineRequest {
             grants: vec!["gh".into()],
             ..ConfineRequest::default()
         },
-        Harness::Generic,
-        &fixture.cwd,
-        &fixture.host(),
-    )
-    .expect("missing credential path plan");
+        "missing credential path plan",
+    );
     assert!(plan.unresolved.is_empty());
     assert!(plan.skipped_paths().contains(&missing));
 }
