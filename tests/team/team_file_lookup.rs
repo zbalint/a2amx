@@ -1,4 +1,6 @@
 use super::*;
+use a2amx::daemon::Daemon;
+use std::path::PathBuf;
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn team_file_dry_run_uses_local_file_and_derived_team() {
@@ -342,132 +344,148 @@ fn team_file_lookup_characterizes_exact_error_texts_and_global_notice() {
     );
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn team_file_lookup_characterizes_global_notice_parse_and_eloop() {
-    let state = tempfile::tempdir().unwrap();
-    let _daemon = common::start_daemon_in(state.path(), Some("host-a"), Default::default()).await;
-    let user_home = tempfile::tempdir().unwrap();
-    let canonical_state = std::fs::canonicalize(state.path()).unwrap();
-    let global_file = canonical_state.join("config/team.toml");
-    std::fs::create_dir_all(global_file.parent().unwrap()).unwrap();
+/// A daemon-backed root plus a private user home and a project directory `my-proj` under it,
+/// for `team up --dry-run` runs whose output names the global team file. Fields drop in order:
+/// the daemon before its state directory.
+struct GlobalLookup {
+    _daemon: Daemon,
+    state: tempfile::TempDir,
+    user_home: tempfile::TempDir,
+    project: PathBuf,
+    global_file: PathBuf,
+}
 
-    // Global notice exact text when local a2amx.toml is absent and global team.toml is valid.
+impl GlobalLookup {
+    async fn start() -> Self {
+        let (state, _daemon) = common::start_daemon().await;
+        let user_home = tempfile::tempdir().unwrap_or_else(|err| panic!("temp user home: {err}"));
+        let canonical_state = std::fs::canonicalize(state.path())
+            .unwrap_or_else(|err| panic!("canonicalize state dir: {err}"));
+        let global_file = canonical_state.join("config/team.toml");
+        let global_dir = global_file
+            .parent()
+            .unwrap_or_else(|| panic!("global team file parent: {}", global_file.display()));
+        std::fs::create_dir_all(global_dir)
+            .unwrap_or_else(|err| panic!("create global config dir: {err}"));
+        let project = user_home.path().join("my-proj");
+        std::fs::create_dir_all(&project).unwrap_or_else(|err| panic!("create project dir: {err}"));
+        Self {
+            _daemon,
+            state,
+            user_home,
+            project,
+            global_file,
+        }
+    }
+
+    fn run(&self, cwd: &Path, args: &[&str]) -> Output {
+        let state = self.state.path();
+        let user_home = self.user_home.path();
+        run_binary_in_with_home(state, cwd, user_home, args)
+            .unwrap_or_else(|err| panic!("run a2amx {args:?}: {err}"))
+    }
+
+    fn failure_stderr(&self, cwd: &Path, args: &[&str]) -> String {
+        let output = self.run(cwd, args);
+        assert!(!output.status.success(), "{output:?}");
+        String::from_utf8(output.stderr).unwrap_or_else(|err| panic!("stderr utf-8: {err}"))
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn global_team_file_notice_names_the_file_and_the_directory_team() {
+    let fx = GlobalLookup::start().await;
     std::fs::write(
-        &global_file,
+        &fx.global_file,
         "[[session]]\nname = 'worker'\ncommand = ['cat']\n",
     )
     .unwrap();
-    let project = user_home.path().join("my-proj");
-    std::fs::create_dir_all(&project).unwrap();
-    let global_ok = run_binary_in_with_home(
-        state.path(),
-        &project,
-        user_home.path(),
-        &["team", "up", "--dry-run"],
-    )
-    .unwrap();
+    let global_ok = fx.run(&fx.project, &["team", "up", "--dry-run"]);
     assert!(global_ok.status.success(), "{global_ok:?}");
     assert_eq!(
         String::from_utf8(global_ok.stderr).unwrap(),
         format!(
             "using global team file {} as team my-proj\n",
-            global_file.display()
+            fx.global_file.display()
         )
     );
+}
 
-    // Non-derivable cwd triggers team_name_for remedy text inside the global notice.
-    let bad_cwd = user_home.path().join("---");
-    std::fs::create_dir_all(&bad_cwd).unwrap();
-    let bad_cwd_out = run_binary_in_with_home(
-        state.path(),
-        &bad_cwd,
-        user_home.path(),
-        &["team", "up", "--dry-run"],
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn global_team_file_in_a_non_derivable_directory_prints_the_derive_remedy() {
+    let fx = GlobalLookup::start().await;
+    std::fs::write(
+        &fx.global_file,
+        "[[session]]\nname = 'worker'\ncommand = ['cat']\n",
     )
     .unwrap();
-    assert!(!bad_cwd_out.status.success());
+    let bad_cwd = fx.user_home.path().join("---");
+    std::fs::create_dir_all(&bad_cwd).unwrap();
     assert_eq!(
-        String::from_utf8(bad_cwd_out.stderr).unwrap(),
+        fx.failure_stderr(&bad_cwd, &["team", "up", "--dry-run"]),
         format!(
             "a2amx: cannot derive a valid team name \"\" from directory {}: invalid name \"\": expected [a-z0-9][a-z0-9-]{{0,62}}; create an a2amx.toml here, or pass --file\n",
             bad_cwd.display()
         )
     );
+}
 
-    // team::parse rejects a global file that sets `team =`.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn global_team_file_that_sets_team_is_rejected_after_the_notice() {
+    let fx = GlobalLookup::start().await;
     std::fs::write(
-        &global_file,
+        &fx.global_file,
         "team = 'forbidden'\n[[session]]\nname = 'worker'\ncommand = ['cat']\n",
     )
     .unwrap();
-    let global_with_team = run_binary_in_with_home(
-        state.path(),
-        &project,
-        user_home.path(),
-        &["team", "up", "--dry-run"],
-    )
-    .unwrap();
-    assert!(!global_with_team.status.success());
     assert_eq!(
-        String::from_utf8(global_with_team.stderr).unwrap(),
+        fx.failure_stderr(&fx.project, &["team", "up", "--dry-run"]),
         format!(
             "using global team file {} as team my-proj\na2amx: team file {}: the global team file must not set team; the team is named after the directory\n",
-            global_file.display(),
-            global_file.display()
+            fx.global_file.display(),
+            fx.global_file.display()
         )
     );
+}
 
-    // read_team's `team file PATH: ...` parse context on explicit --file.
-    let bad_toml = user_home.path().join("bad.toml");
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn explicit_team_file_that_fails_to_parse_names_the_file() {
+    let fx = GlobalLookup::start().await;
+    let bad_toml = fx.user_home.path().join("bad.toml");
     std::fs::write(&bad_toml, "team = 'ok'\n").unwrap();
-    let bad_parse = run_binary_in_with_home(
-        state.path(),
-        &project,
-        user_home.path(),
-        &["team", "up", "--file", bad_toml.to_str().unwrap()],
-    )
-    .unwrap();
-    assert!(!bad_parse.status.success());
     assert_eq!(
-        String::from_utf8(bad_parse.stderr).unwrap(),
+        fx.failure_stderr(
+            &fx.project,
+            &["team", "up", "--file", bad_toml.to_str().unwrap()]
+        ),
         format!(
             "a2amx: team file {}: team must contain at least one session\n",
             bad_toml.display()
         )
     );
+}
 
-    // Self-referential symlink on global team.toml fails with ELOOP ("cannot inspect global team file").
-    std::fs::remove_file(&global_file).unwrap();
-    std::os::unix::fs::symlink("team.toml", &global_file).unwrap();
-    let global_eloop = run_binary_in_with_home(
-        state.path(),
-        &project,
-        user_home.path(),
-        &["team", "up", "--dry-run"],
-    )
-    .unwrap();
-    assert!(!global_eloop.status.success());
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn global_team_file_symlink_loop_reports_the_inspect_error() {
+    let fx = GlobalLookup::start().await;
+    std::os::unix::fs::symlink("team.toml", &fx.global_file).unwrap();
     assert_eq!(
-        String::from_utf8(global_eloop.stderr).unwrap(),
+        fx.failure_stderr(&fx.project, &["team", "up", "--dry-run"]),
         format!(
             "a2amx: cannot inspect global team file {}: Too many levels of symbolic links (os error 40)\n",
-            global_file.display()
+            fx.global_file.display()
         )
     );
+}
 
-    // Self-referential symlink on cwd/a2amx.toml fails with ELOOP ("cannot inspect team file").
-    let local_link = project.join("a2amx.toml");
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn local_team_file_symlink_loop_is_reported_before_the_global_file_is_consulted() {
+    let fx = GlobalLookup::start().await;
+    std::os::unix::fs::symlink("team.toml", &fx.global_file).unwrap();
+    let local_link = fx.project.join("a2amx.toml");
     std::os::unix::fs::symlink("a2amx.toml", &local_link).unwrap();
-    let local_eloop = run_binary_in_with_home(
-        state.path(),
-        &project,
-        user_home.path(),
-        &["team", "up", "--dry-run"],
-    )
-    .unwrap();
-    assert!(!local_eloop.status.success());
     assert_eq!(
-        String::from_utf8(local_eloop.stderr).unwrap(),
+        fx.failure_stderr(&fx.project, &["team", "up", "--dry-run"]),
         format!(
             "a2amx: cannot inspect team file {}: Too many levels of symbolic links (os error 40)\n",
             local_link.display()

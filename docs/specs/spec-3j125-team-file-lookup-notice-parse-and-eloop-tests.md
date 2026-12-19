@@ -71,8 +71,8 @@ impl GlobalLookup {
 | 4 | every run uses `run_binary_in_with_home(state, cwd, user_home, args)` | same | read |
 | 5 | no other test or source names `team_file_lookup_characterizes_global_notice_parse_and_eloop` (docs: only the history in `spec-3gu:58` and this spec) | `rg -n` over `docs tests src` | probed |
 | 6 | in `tests`, the derive remedy, both `cannot inspect` ELOOP texts and the `team must contain at least one session` parse context appear only in this test; `tests/team/parse_and_guards.rs:241` asserts the substring `must not set team` on `team::parse` (not the CLI text), `tests/gateway_file_errors.rs:249` is the unrelated gateway file | `rg -n "must not set team\|cannot derive a valid team name\|cannot inspect\|team must contain at least one session" tests` | probed |
-| 7a | `read_team`'s source lookup inspects the local `a2amx.toml` before the global file (ELOOP on either surfaces as `cannot inspect [global ]team file`) | `src/commands/team.rs:123-157` | read |
 | 7 | `team up --dry-run` connects to the daemon (`Client::connect`, `client.sessions()`) after the team file is loaded and before the dry-run report, so test 1 (success) needs the daemon; tests 2 to 6 fail inside `load_team_up_inputs` before the connect and would pass without one. Keep the daemon in every test (behavior-preserving; one fixture) | `src/commands/team.rs:540-565` | read |
+| 8 | `read_team`'s source lookup inspects the local `a2amx.toml` before the global file (ELOOP on either surfaces as `cannot inspect [global ]team file`) | `src/commands/team.rs:123-157` | read |
 
 ## 4. Out of scope
 
@@ -88,4 +88,20 @@ The sync test at 289; the Low Cohesion row of this file; moving the fixture to `
 
 ## Review record
 
-(to be written by the architect at acceptance)
+Models: architect Claude Sonnet 5.5; consultant Claude Opus 5.5; developer Antigravity CLI, Gemini Helium (Medium); tester OMP, openai-codex/gpt-5.6-luna (advisor model not exposed).
+
+BLOCKED/amend cycles: 0.
+
+| Where found | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| draft review | consultant (Opus 5.5) | F1: claim 7 was false: `team up --dry-run` connects to the daemon before the report, so test 1 (success) needs it (read at `src/commands/team.rs:540-565`, not recalled by me) | claim rewritten; the daemon stays in every test |
+| draft review | consultant | F2: the `PathBuf` import was left undecided ("if clippy asks") | spec says to add `use std::path::PathBuf;` |
+| draft review | consultant | F3: tests 2 to 6 would repeat the run, assert-failure and stderr-to-string shape (likely new Duplication row) | `failure_stderr` fixture method added before lock (as `HomeDryRun::dry_run`) |
+| draft review | consultant | F4/F5/F6: which `--home` path `run` passes, the acceptance sentence on changed setup was not literally true, claim rows misnumbered | reworded; the numbering nit (row 7 after 7a) fixed at acceptance |
+| implementation | developer | the developer noticed the spec's base sha line (`40240e0`) differs from the lock commit | harmless; base was the tree before the lock commit |
+
+Times: not measured for this spec.
+
+Mutants: 11 hand mutants in `src/` (notice text, notice team name, derive remedy, derive failure return, `must not set team` text, read_team parse context, global ELOOP arm, local ELOOP arm, lookup order, two inspect labels), all killed by the new tests; the same 11 also fail the old combined test, so the split loses no kill and (as the spec says) pins nothing new beyond naming. The six new tests each pass alone twice. No survivors.
+
+CodeScene: 367 to 366 (Large Method at `team_file_lookup.rs:346` cleared; nothing added). Tags: `engineering` (six scenarios named by behavior, each with the file state it needs; the hidden order between scenarios is gone).
