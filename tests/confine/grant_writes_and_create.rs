@@ -49,21 +49,19 @@ fn grant_count_limit_precedes_grant_lookup() {
     assert_eq!(error.to_string(), "grants has more than 64 entries");
 }
 #[test]
-fn write_home_is_allowed_and_keeps_hides_on_top() {
+fn hides_follow_an_ancestor_writable_bind_in_the_wrapped_argv() {
     let fixture = Fixture::new();
     let root = std::fs::canonicalize(fixture._root.path()).expect("fixture root");
     let netrc = fixture.home.join(".netrc");
     std::fs::write(&netrc, []).expect("netrc");
-    let plan = confine::plan(
-        &ConfineRequest {
+    let plan = plan_ok(
+        &fixture,
+        ConfineRequest {
             write: vec![root.to_string_lossy().into_owned()],
             ..ConfineRequest::default()
         },
-        Harness::Generic,
-        &fixture.cwd,
-        &fixture.host(),
-    )
-    .expect("ancestor write plan");
+        "ancestor write plan",
+    );
     let root = root.to_string_lossy().into_owned();
     let empty = std::fs::canonicalize(&fixture.empty)
         .expect("empty canonical")
@@ -101,17 +99,20 @@ fn write_home_is_allowed_and_keeps_hides_on_top() {
             "hide mount must follow ancestor writable mount"
         );
     }
+}
 
-    let plan = confine::plan(
-        &ConfineRequest {
+#[test]
+fn writing_home_keeps_ssh_and_netrc_hidden_and_home_writable() {
+    let fixture = Fixture::new();
+    std::fs::write(fixture.home.join(".netrc"), []).expect("netrc");
+    let plan = plan_ok(
+        &fixture,
+        ConfineRequest {
             write: vec!["~".into()],
             ..ConfineRequest::default()
         },
-        Harness::Generic,
-        &fixture.cwd,
-        &fixture.host(),
-    )
-    .expect("home write plan");
+        "home write plan",
+    );
     assert!(plan.writable.contains(&fixture.home));
     for path in [fixture.home.join(".ssh"), fixture.home.join(".netrc")] {
         assert!(

@@ -345,6 +345,33 @@ fn new_help_lists_positive_default_hides_option() {
     assert!(!stdout.contains("--confine-no-default-hides"), "{stdout}");
 }
 
+fn start_marker_session(dirs: &Dirs, name: &str, extra: &[&str]) {
+    let script = format!(
+        "if test -e \"$HOME/.ssh/marker\"; then echo visible > out-{name}; else echo hidden > out-{name}; fi; sleep 30"
+    );
+    let mut args = vec!["new", "--detach", "--name", name, "--confine"];
+    args.extend_from_slice(extra);
+    args.extend(["--", "sh", "-c", script.as_str()]);
+    let output = dirs.run(&args);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+async fn wait_for_output(dirs: &Dirs, name: &str, expected: &str) {
+    let path = dirs.project.path().join(format!("out-{name}"));
+    common::eventually(|| {
+        let path = path.clone();
+        async move {
+            let text = std::fs::read_to_string(path).ok()?;
+            (text.trim() == expected).then_some(())
+        }
+    })
+    .await;
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn confine_default_hides_controls_home_visibility() {
     if !bwrap_available() {
@@ -367,59 +394,11 @@ async fn confine_default_hides_controls_home_visibility() {
         dirs.runtime.path(),
     );
 
-    let hidden = dirs.run(&[
-        "new",
-        "--detach",
-        "--name",
-        "hidden",
-        "--confine",
-        "--",
-        "sh",
-        "-c",
-        "if test -e \"$HOME/.ssh/marker\"; then echo visible > out-hidden; else echo hidden > out-hidden; fi; sleep 30",
-    ]);
-    assert!(
-        hidden.status.success(),
-        "{}",
-        String::from_utf8_lossy(&hidden.stderr)
-    );
+    start_marker_session(&dirs, "hidden", &[]);
+    start_marker_session(&dirs, "visible", &["--confine-default-hides=false"]);
 
-    let visible = dirs.run(&[
-        "new",
-        "--detach",
-        "--name",
-        "visible",
-        "--confine",
-        "--confine-default-hides=false",
-        "--",
-        "sh",
-        "-c",
-        "if test -e \"$HOME/.ssh/marker\"; then echo visible > out-visible; else echo hidden > out-visible; fi; sleep 30",
-    ]);
-    assert!(
-        visible.status.success(),
-        "{}",
-        String::from_utf8_lossy(&visible.stderr)
-    );
-
-    let hidden_output = dirs.project.path().join("out-hidden");
-    common::eventually(|| {
-        let path = hidden_output.clone();
-        async move {
-            let text = std::fs::read_to_string(path).ok()?;
-            (text.trim() == "hidden").then_some(())
-        }
-    })
-    .await;
-    let visible_output = dirs.project.path().join("out-visible");
-    common::eventually(|| {
-        let path = visible_output.clone();
-        async move {
-            let text = std::fs::read_to_string(path).ok()?;
-            (text.trim() == "visible").then_some(())
-        }
-    })
-    .await;
+    wait_for_output(&dirs, "hidden", "hidden").await;
+    wait_for_output(&dirs, "visible", "visible").await;
 
     for name in ["hidden", "visible"] {
         let killed = dirs.run(&["kill", "--now", "--yes", name]);

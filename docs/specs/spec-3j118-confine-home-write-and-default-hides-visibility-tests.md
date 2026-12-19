@@ -56,4 +56,15 @@ Alternatives rejected: a table of (name, flag, expected) cases for the visibilit
 
 ## Review record
 
-(to be written by the architect at acceptance)
+Models: architect Claude Sonnet 5.5; consultant Claude Opus 5.5; developer Antigravity (Gemini Helium Medium); tester OMP openai-codex/gpt-5.6-luna. BLOCKED/amend cycles: 0. Fix rounds after the first implementation: 0.
+
+| Where found | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| draft review | consultant | section 2.1 said "the `~/.netrc` write it needs"; a write after the plan, or none, panics at canonicalize | wording now says each test writes `~/.netrc` before the plan is built; `engineering` |
+| draft review | consultant | the third argument of `wait_for_output` equals the session name in both calls and could be dropped, making the assertion a tautology | spec states it stays explicit; tester probe (wrong expected word fails) confirmed it is observed |
+| draft review | consultant | known 10 s startup-deadline flake of the bwrap test not named in acceptance | acceptance names it and the rerun-once-alone rule; the tester hit it twice and followed the rule |
+| draft review | consultant | `harnesses/wrap.rs:77` call: agreed to record, not split | already row 20 of `docs/cs-false-positive-candidates.md`; no new row |
+| tester pass | tester | the new ancestor test does not assert the run dir; the mutant "omit mandatory run dir" is killed only by `hides_and_finish_order::mandatory_hides_remain_when_default_hides_are_disabled` | not a survivor; assertion set of the old test kept unchanged |
+| tester pass | tester | `ulimit -u` at current+300 not applicable: the confined shell's hard limit is 306 | the `pgrep -c -x a2amx` monitor ran on every mutant; no threshold reached; recorded here |
+
+Times: consultant about 6 min, developer about 20 min over 1 round, tester about 45 min. Scan 385 to 383: Large Method -2 (`grant_writes_and_create.rs`, `confine_show.rs`), nothing added. Tests 286 to 287 in `tests/confine`; `confine_show` unchanged at 13. Mutants: 9 production mutants all killed (6 spec-named, 3 more), 2 vacuity probes. Both changes `engineering`: the first test really was two scenarios, and the helpers replace a copy-paste that differed only in name, flag and expected word. Fresh architect checks: `cargo test --test confine` 287 passed, `cargo test --test confine_show` 14 passed (13 plus one from `mod common`), clippy and fmt clean, no suppressions.
