@@ -1,0 +1,50 @@
+# Spec 3j113: tests that run the `a2amx` binary share one `Dirs` fixture in `tests/common`
+
+## 0. Status
+
+DRAFT. Context `a2amx-shared-cli-dirs-3j113-2026-12-19`. Location: main checkout `/home/zbalint/workspace/a2amx`, branch `develop`, base `3a51c0b` (spec 3j112 committed).
+
+Scope (may edit): `tests/common/mod.rs` (one `pub mod dirs;` line), new `tests/common/dirs.rs`, `tests/auto_confine/main.rs`, `tests/confine_show.rs`, `tests/teams/team_up_remote.rs`, `tests/human_inbound/remote_mode.rs`. Does not touch: any file under `src/`, any other test file (`tests/explain.rs`, `tests/team/`, `tests/refs_and_list.rs`, `tests/attach_cli/` keep their own helpers: other shapes, see section 5), `docs/` (the architect adds the review record), `Cargo.toml`.
+
+Public test seams: the `a2amx` binary and the daemon through `common`, unchanged. Behavior-preserving test refactor: every test keeps its name, inputs and asserted values. A bug found on the way goes to `docs/backlog.md`.
+
+## 1. Why
+
+`target/scratch/cand-3j112b/findings.tsv` (406 findings) has four Excess Number of Function Arguments rows from one cause: `tests/confine_show.rs:8` `run_binary`, `tests/teams/team_up_remote.rs:62` `run_binary` and `:24` `team_up_pty` (6 arguments), `tests/human_inbound/remote_mode.rs:3` `run_binary`. Spec 3j111 added the same four-path fixture, `Dirs { state, project, user_home, runtime }` with `command`, `run_in`, `run`, to `tests/auto_confine/main.rs`, and left `tests/common` alone because only that directory used it. Now four test binaries (`auto_confine`, `confine_show`, `teams`, `human_inbound`) hand-write the same builder (`--home <state>`, args, `current_dir`, `HOME`, `XDG_RUNTIME_DIR`) and the same three tempdirs at the top of tests, so the one copy belongs in `tests/common`.
+
+What the code does today:
+- `confine_show.rs` has 18 `run_binary(state.path(), cwd.path(), user_home.path(), runtime.path(), &args)` sites, each a six-line call, plus a tuple helper `test_dirs()` returning four `TempDir`s.
+- `teams/team_up_remote.rs` has 6 `run_binary` sites and 3 `team_up_pty(dir, workspace, user_home, runtime, &team_file, detach)` sites; `team_up_pty` passes `HOME` and `XDG_RUNTIME_DIR` to `PtyHarness::spawn_with_env_in`.
+- `human_inbound/remote_mode.rs` has 4 `run_binary` sites.
+- Three of the four copies leave `stdin` inherited; `auto_confine`'s sets it to null (`Dirs::command`). Moving them to `Dirs` makes their stdin null. `src/terminal.rs:13` `stdin_is_terminal()` exists, so an inherited terminal stdin can differ from null when the suite runs by hand; which of these tests' commands reach it is not verified here (claim 2).
+
+Alternatives rejected: a free `a2amx_command(home)` in `common` that callers chain (the four files all pass the same four paths 30 times; a type that owns them is the clearer shape, and `auto_confine` already proved it); touching `explain.rs`, `team/`, `attach_cli`, `refs_and_list.rs` (their helpers take `home` only, use the home as cwd, or take an environment slice).
+
+## 2. Target shape
+
+1. `tests/common/dirs.rs` (`pub mod dirs;` in `common/mod.rs`) owns `pub struct Dirs { pub state: TempDir, pub project: TempDir, pub user_home: TempDir, pub runtime: TempDir }` moved verbatim from `auto_confine/main.rs`: `new()`, `with_state(state)`, `command(&self, cwd, args) -> Command` (owned, null stdin), `run_in(&self, cwd, args) -> Output` (panics with `a2amx {args:?}: {error}`), `run(&self, args) -> Output` (cwd = `project`).
+2. `auto_confine/main.rs` deletes its `Dirs` and imports `common::dirs::Dirs`; `consent_prompts.rs`'s `impl Dirs` block (an inherent impl in the same crate) keeps compiling.
+3. `confine_show.rs`: `run_binary` and `test_dirs()` are deleted; tests build `Dirs::with_state(state)` or `Dirs::new()` and call `dirs.run(&args)`. `run_new_without_daemon` uses `Dirs::new().run(..)`.
+4. `teams/team_up_remote.rs`: `run_binary` is deleted; `team_up_pty(dirs: &Dirs, team_file: &Path, detach: bool)` (home = `dirs.state`, workspace = `dirs.project`).
+5. `human_inbound/remote_mode.rs`: `run_binary` is deleted; callers use `Dirs`.
+6. Drop order and the `cwd`: where a test passed a differently named cwd tempdir (`workspace`, `cwd`, `fixture`), `dirs.project` is that directory; a test that needs another cwd uses `run_in`.
+
+## 3. Claims about existing code
+
+| # | Claim | Where | Verified how |
+| --- | --- | --- | --- |
+| 1 | the four hand-written builders differ only in `expect` text and `stdin` | `confine_show.rs:8`, `team_up_remote.rs:62`, `remote_mode.rs:3`, `auto_confine/main.rs:44` | read |
+| 2 | `stdin_is_terminal` exists and is used by the CLI | `src/terminal.rs:13` | read (its callers: the consultant checks) |
+| 3 | `common/mod.rs` allows `dead_code` for the whole module, so a helper unused by a binary does not warn | `tests/common/mod.rs:4` | read |
+| 4 | the four binaries include `common` with `mod common;` or `#[path]` | `confine_show.rs:3`, `human_inbound/main.rs:4`, `auto_confine/main.rs:4`; `teams/main.rs` (consultant checks) | read |
+
+## 4. Out of scope
+
+Row-by-row cleanup of the Large Method rows in the listed files unless the move shortens them below the threshold on its own; `Dirs` for the five other binaries; `common::spawn_daemon_process`.
+
+## 5. Acceptance
+
+- `cargo test --test auto_confine --test confine_show --test teams --test human_inbound` passes twice; `cargo clippy --all-targets -- -D warnings`; `cargo fmt --check`; `git diff --check`.
+- `rg -n "fn run_binary|fn test_dirs" tests/confine_show.rs tests/teams tests/human_inbound tests/auto_confine` finds nothing; `rg -n "struct Dirs" tests` shows one hit.
+- Whole-tree scan compared with `target/scratch/cand-3j112b`: the four rows cleared, nothing added (architect runs it).
+- Tester mutation pass (scratch snapshot): `Dirs::command` without `HOME`, without `XDG_RUNTIME_DIR`, with the wrong `--home`, without null stdin; `run` using `state` as cwd; `team_up_pty` swapping home and workspace.
