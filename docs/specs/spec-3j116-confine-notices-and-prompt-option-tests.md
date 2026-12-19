@@ -68,4 +68,14 @@ All helpers are private to `notices_and_preflight.rs`.
 
 ## Review record
 
-(to be written by the architect at acceptance)
+Models: architect Claude Sonnet 5.5; consultant Claude Opus 5.5; developer Antigravity (Gemini Helium Medium); tester OMP openai-codex/gpt-5.6-luna. BLOCKED/amend cycles: 0. Fix rounds after the first implementation: 0.
+
+| Where found | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| draft review | consultant | omp separator and Codex/Agy acceptance cases would be vacuous without `prompt.txt` written in the temp dir (`is_file()`); spec named only "a temp dir" | spec states the file state per case; the tester then proved it by deleting the write in scratch (the mutants survive without it) |
+| draft review | consultant | spec said "five exact error texts" (four) and "the same values are asserted" (the line-126 slice adds `claude` and the length) | spec corrected; stronger pin declared intended |
+| draft review | consultant | line 38 rewrite would leave four consecutive asserts and was cs-driven | dropped from the spec; line 38 left unchanged |
+| draft review | consultant | the three refusals were an expected duplication cluster, names lost the precedence they pin | helpers `append_notice`, `prompt_error`, `prompt_accepted` added up front, names changed |
+| architect review | architect | spec predicted the line-38 row would stay; the scan cleared it too (all five Large Assertion Block rows, 396 to 390) | no action; the row's cause was the surrounding test, not the assertions |
+
+Times: consultant about 6 min, developer about 12 min over 1 round, tester about 25 min. Scan 396 to 390: Large Method -1 and Large Assertion Blocks -5 in `notices_and_preflight.rs`, nothing added. Confine tests 274 to 283. Tester: 20 isolated mutants (11 prompt/append, 5 notice, 2 launch, plus the vacuity probes), all killed, no survivors; its first wrapper mutant did not compile and was not credited. Architect fresh checks: `cargo test --test confine` 283 passed, clippy `-D warnings`, `cargo fmt --check`, `git diff --check` clean, zero suppressions added, every removed string literal still present. Change tags: all `engineering` (the line-4 loop and line-126 and 325 slices make failures readable and the line-126 pin is stricter; the ten tests each name one scenario).

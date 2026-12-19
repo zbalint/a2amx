@@ -14,9 +14,13 @@ fn notice_describes_restrictions_and_keeps_closing_sentence() {
     )
     .expect("plan");
     let restricted_notice = confine::notice(&restricted);
-    assert!(restricted_notice.contains("Skipped missing paths:"));
-    assert!(restricted_notice.contains("Container engines are restricted."));
-    assert!(restricted_notice.contains("/tmp is private"));
+    for fragment in [
+        "Skipped missing paths:",
+        "Container engines are restricted.",
+        "/tmp is private",
+    ] {
+        assert!(restricted_notice.contains(fragment), "{fragment}");
+    }
     assert!(restricted_notice.ends_with(confine::CLOSING_NOTICE));
     let allowed = confine::plan(
         &ConfineRequest {
@@ -138,10 +142,16 @@ fn prompt_notice_preserves_bubblewrap_separator() {
     let result =
         a2amx::harness::append_system_prompt(wrapped, "notice", Harness::Claude, Path::new("."))
             .expect("append");
-    assert_eq!(result[4], "--");
-    assert_eq!(result[6], "--append-system-prompt=old\n\nnotice");
-    assert_eq!(result[7], "--");
-    assert_eq!(result[8], "after");
+    assert_eq!(
+        result[4..],
+        [
+            "--",
+            "claude",
+            "--append-system-prompt=old\n\nnotice",
+            "--",
+            "after",
+        ]
+    );
 }
 #[test]
 fn append_system_prompt_extends_the_last_occurrence() {
@@ -161,156 +171,166 @@ fn append_system_prompt_extends_the_last_occurrence() {
     assert_eq!(result[3], "--append-system-prompt=two\n\nnotice");
 }
 
+fn prompt_error(argv: &[&str], harness: Harness, cwd: &Path) -> String {
+    let args: Vec<String> = argv.iter().copied().map(String::from).collect();
+    a2amx::harness::validate_prompt_options(&args, harness, cwd)
+        .unwrap_err()
+        .to_string()
+}
+
+fn append_notice(argv: &[&str], harness: Harness, cwd: &Path) -> anyhow::Result<Vec<String>> {
+    let args: Vec<String> = argv.iter().copied().map(String::from).collect();
+    a2amx::harness::append_system_prompt(args, "notice", harness, cwd)
+}
+
+fn prompt_accepted(argv: &[&str], harness: Harness, cwd: &Path) -> bool {
+    let args: Vec<String> = argv.iter().copied().map(String::from).collect();
+    a2amx::harness::validate_prompt_options(&args, harness, cwd).is_ok()
+}
+
 #[test]
-fn prompt_file_options_are_refused_for_confined_harnesses() {
+fn append_system_prompt_refuses_the_claude_file_option() {
     assert!(
-        a2amx::harness::append_system_prompt(
-            vec![
-                "bwrap".into(),
-                "--".into(),
-                "claude".into(),
-                "--append-system-prompt-file=prompt.txt".into(),
+        append_notice(
+            &[
+                "bwrap",
+                "--",
+                "claude",
+                "--append-system-prompt-file=prompt.txt"
             ],
-            "notice",
             Harness::Claude,
             Path::new("."),
         )
         .is_err()
     );
+}
+
+#[test]
+fn append_system_prompt_refuses_an_omp_value_naming_an_existing_file() {
     let file = tempfile::NamedTempFile::new().expect("prompt file");
+    let path = file.path().to_string_lossy();
     assert!(
-        a2amx::harness::append_system_prompt(
-            vec![
-                "bwrap".into(),
-                "--".into(),
-                "omp".into(),
-                "--append-system-prompt".into(),
-                file.path().to_string_lossy().into_owned(),
-            ],
-            "notice",
+        append_notice(
+            &["bwrap", "--", "omp", "--append-system-prompt", &path],
             Harness::Omp,
             Path::new("."),
         )
         .is_err()
     );
+}
+
+#[test]
+fn append_system_prompt_refuses_an_omp_value_naming_a_relative_existing_file() {
     let root = tempfile::tempdir().expect("prompt directory");
     std::fs::write(root.path().join("prompt.txt"), "prompt").expect("relative prompt");
     assert!(
-        a2amx::harness::append_system_prompt(
-            vec![
-                "bwrap".into(),
-                "--".into(),
-                "omp".into(),
-                "--append-system-prompt=prompt.txt".into(),
-            ],
-            "notice",
+        append_notice(
+            &["bwrap", "--", "omp", "--append-system-prompt=prompt.txt"],
             Harness::Omp,
             root.path(),
         )
         .is_err()
     );
-    let claude_after_separator = vec![
-        "claude".into(),
-        "--".into(),
-        "--append-system-prompt-file=prompt.txt".into(),
-    ];
-    assert!(
-        a2amx::harness::validate_prompt_options(
-            &claude_after_separator,
-            Harness::Claude,
-            Path::new(".")
-        )
-        .is_ok()
-    );
-    let omp_after_separator = vec![
-        "omp".into(),
-        "--".into(),
-        "--append-system-prompt=prompt.txt".into(),
-    ];
-    assert!(
-        a2amx::harness::validate_prompt_options(&omp_after_separator, Harness::Omp, root.path())
-            .is_ok()
-    );
+}
 
+#[test]
+fn prompt_options_after_the_argument_separator_are_not_checked() {
+    assert!(prompt_accepted(
+        &["claude", "--", "--append-system-prompt-file=prompt.txt"],
+        Harness::Claude,
+        Path::new("."),
+    ));
+    let root = tempfile::tempdir().expect("prompt directory");
+    std::fs::write(root.path().join("prompt.txt"), "prompt").expect("relative prompt");
+    assert!(prompt_accepted(
+        &["omp", "--", "--append-system-prompt=prompt.txt"],
+        Harness::Omp,
+        root.path(),
+    ));
+}
+
+#[test]
+fn a_missing_append_system_prompt_value_is_refused_with_its_message() {
     assert_eq!(
-        a2amx::harness::validate_prompt_options(
-            &["claude".into(), "--append-system-prompt".into()],
+        prompt_error(
+            &["claude", "--append-system-prompt"],
             Harness::Claude,
             Path::new("."),
-        )
-        .unwrap_err()
-        .to_string(),
+        ),
         "--append-system-prompt is missing its value"
     );
+}
+
+#[test]
+fn the_append_system_prompt_file_option_is_refused_with_its_message_also_in_the_value_position() {
     assert_eq!(
-        a2amx::harness::validate_prompt_options(
-            &[
-                "claude".into(),
-                "--append-system-prompt-file".into(),
-                "prompt.txt".into(),
-            ],
+        prompt_error(
+            &["claude", "--append-system-prompt-file", "prompt.txt"],
             Harness::Claude,
             Path::new("."),
-        )
-        .unwrap_err()
-        .to_string(),
+        ),
         "confinement cannot be combined with --append-system-prompt-file"
     );
     assert_eq!(
-        a2amx::harness::validate_prompt_options(
+        prompt_error(
             &[
-                "claude".into(),
-                "--append-system-prompt".into(),
-                "--append-system-prompt-file".into(),
+                "claude",
+                "--append-system-prompt",
+                "--append-system-prompt-file"
             ],
             Harness::Claude,
             Path::new("."),
-        )
-        .unwrap_err()
-        .to_string(),
+        ),
         "confinement cannot be combined with --append-system-prompt-file"
     );
+}
+
+#[test]
+fn omp_existing_file_value_is_refused_before_a_trailing_missing_value() {
+    let root = tempfile::tempdir().expect("prompt directory");
+    std::fs::write(root.path().join("prompt.txt"), "prompt").expect("relative prompt");
     assert_eq!(
-        a2amx::harness::validate_prompt_options(
+        prompt_error(
             &[
-                "omp".into(),
-                "--append-system-prompt=prompt.txt".into(),
-                "--append-system-prompt".into(),
+                "omp",
+                "--append-system-prompt=prompt.txt",
+                "--append-system-prompt"
             ],
             Harness::Omp,
             root.path(),
-        )
-        .unwrap_err()
-        .to_string(),
+        ),
         "confinement cannot use an existing file as OMP's append-system-prompt value"
     );
-    assert!(
-        a2amx::harness::validate_prompt_options(
-            &["omp".into(), "--append-system-prompt=".into()],
-            Harness::Omp,
-            root.path(),
-        )
-        .is_ok()
-    );
+}
+
+#[test]
+fn omp_empty_append_system_prompt_value_is_accepted() {
+    let root = tempfile::tempdir().expect("prompt directory");
+    assert!(prompt_accepted(
+        &["omp", "--append-system-prompt="],
+        Harness::Omp,
+        root.path(),
+    ));
+}
+
+#[test]
+fn codex_and_agy_accept_append_system_prompt_file_values() {
+    let root = tempfile::tempdir().expect("prompt directory");
+    std::fs::write(root.path().join("prompt.txt"), "prompt").expect("relative prompt");
     for harness in [Harness::Codex, Harness::Agy] {
-        assert!(
-            a2amx::harness::validate_prompt_options(
-                &["cmd".into(), "--append-system-prompt=prompt.txt".into()],
-                harness,
-                root.path(),
-            )
-            .is_ok()
-        );
+        assert!(prompt_accepted(
+            &["cmd", "--append-system-prompt=prompt.txt"],
+            harness,
+            root.path(),
+        ));
     }
-    let generic_argv = vec!["sh".into(), "--append-system-prompt".into()];
+}
+
+#[test]
+fn append_system_prompt_returns_generic_argv_unchanged() {
+    let generic_argv = ["sh", "--append-system-prompt"];
     assert_eq!(
-        a2amx::harness::append_system_prompt(
-            generic_argv.clone(),
-            "notice",
-            Harness::Generic,
-            Path::new("."),
-        )
-        .unwrap(),
+        append_notice(&generic_argv, Harness::Generic, Path::new(".")).unwrap(),
         generic_argv
     );
 }
@@ -341,9 +361,10 @@ fn launch_argv_prefixes_generic_with_env_wrappers() {
         Harness::Generic,
     )
     .expect("generic launch argv");
-    assert_eq!(generic[0], "/usr/bin/env");
-    assert_eq!(generic[1], "--ignore-signal=INT");
-    assert_eq!(generic[2], "/usr/bin/bwrap");
+    assert_eq!(
+        generic[..3],
+        ["/usr/bin/env", "--ignore-signal=INT", "/usr/bin/bwrap"]
+    );
     assert!(generic.windows(4).any(|window| {
         window
             .iter()
