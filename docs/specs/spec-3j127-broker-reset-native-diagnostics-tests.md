@@ -101,6 +101,38 @@ Imports: nothing new beyond `Attachment` in `main.rs`; the sub-modules reach it 
 - Tester pass in a scratch snapshot, hand mutants in `src/` only (none touching `foreground`, `--foreground` or `current_exe`), name the test that fails: `src/session/native.rs:150-158` (`idle_for` always 0; `reported` dropped), `native_state` `native.rs:56-62` (`idle_since` reset without a flag change), `NativeGuard::drop` `native.rs:163-172` (clears `idle_since`) and `native_accept` (resets `idle_since`), `src/session/reset.rs:42-47` (the not-connected and refused texts), `reset.rs:59` (`ext_queue`/`ext_pending` suffix dropped or always printed), the draft flag in the gate, the in-flight-delivery `busy` rejection (`reset_gate_decision`), and the human-draft hold. Run the same mutants against the old files.
 - Each new or rewritten test passes alone twice; a timing flake is rerun once and recorded.
 
+## Amendment 1 (architect, after the developer's report and my whole-tree scan)
+
+Cause: the scan at the developer's tree cleared 3 of the 5 promised rows (362 to 359: `reset_in_flight.rs` Large Method twice, `Low Cohesion` once). `reset_diagnostic_native_timing_survives_reconnect` is still a Large Method (81 lines) and the four duplication rows moved to 259, 295, 341, 357. My estimate in 2.3 was wrong: rustfmt expands each `NativeFlags { .. }` literal argument to 8 lines (it does not fit one line), so the struct-literal call sites I chose in 2.1 cost about 4 lines each over the one-line positional call, and each five-argument `reset_rejection(..)` stays 7 lines. This is my error, not the developer's; the code matches the spec as written.
+
+A1 (replaces the call-site form in 2.1). `NativeFlags` keeps its three fields and drops `Default`. It gets associated constants named for the state they describe, each used by at least one call; a constant no caller uses is not defined (it would be dead code):
+
+```rust
+impl NativeFlags {
+    const BUSY: Self = Self { idle: false, pending: false, draft: false };
+    const IDLE: Self = Self { idle: true, ..Self::BUSY };
+    const IN_FLIGHT: Self = Self { pending: true, ..Self::BUSY };
+    const IDLE_IN_FLIGHT: Self = Self { idle: true, pending: true, ..Self::BUSY };
+    const IDLE_DRAFT: Self = Self { idle: true, draft: true, ..Self::BUSY };
+    const IN_FLIGHT_DRAFT: Self = Self { pending: true, draft: true, ..Self::BUSY };
+}
+```
+
+Every call is then one line, `send_native_state(&mut bridge, NativeFlags::IDLE_DRAFT).await;`. Mapping from the flags the calls send today: (idle false, pending false, draft false) is `BUSY`; (pending) is `IN_FLIGHT`; (idle, pending) is `IDLE_IN_FLIGHT`; (idle, draft) is `IDLE_DRAFT`; (pending, draft) is `IN_FLIGHT_DRAFT`; (idle) is `IDLE`. The spec text above that names `NativeFlags { .. }` literals is superseded by these constants.
+
+A2 (new, in `reset_diagnostics.rs`). The two Claude tests `reset_stale_claude_draft_hold_clears_after_margin` and `reset_nonempty_claude_composer_stays_held_after_margin` repeat 12 lines (daemon, admin, `claude_reset_target`, `wait_claude_ready`, `attach_and_type(.., b"x")`, `wait_claude_hold`, the `hold human_draft` rejection, the 2200 ms sleep) and differ in the composer text and the last assertion. They share one private fixture:
+
+```rust
+/// A Claude session with `composer` in its composer and a human draft typed on top,
+/// held and then past the stale-draft margin.
+struct HeldClaudeDraft { daemon: Daemon, dir: TempDir, target: String, _attachment: Attachment }
+async fn claude_draft_held_past_margin(composer: &str) -> HeldClaudeDraft
+```
+
+Field order `daemon` first (the daemon drops before the state directory; the lesson of spec 3j121). The fixture does what the 12 lines do, including the `hold human_draft` rejection before the sleep. Each test then reads: build the fixture, one assertion (`reset_success_admin(..) == 1` for the stale case, `reset_rejection_admin(.., "draft_present", "hold human_draft")` for the non-empty case), `held.daemon.shutdown().await.unwrap()`. Imports for the struct fields come through `use super::*` (`Daemon` is imported in `main.rs`; if not, add `use a2amx::daemon::Daemon;` and `use tempfile::TempDir;` in `reset_diagnostics.rs`, the compiler tells).
+
+A3 (acceptance). The promised rows stay the five of section 5 (Large Method twice in `reset_in_flight.rs` is already met; Large Method at 155 now at 148, and the two duplications of the Claude pair at 341 and 357). Expected to remain, as section 5 says: the OMP pair at 259 and 295 and `Low Cohesion` (already cleared by the scan, a bonus). If the reconnect test is still a Large Method after A1, the developer reports the line count and stops; the architect decides (the next step would be the fixture struct for `omp_reset_target` and `reset_rejection`, a later spec).
+
 ## Claims table note
 
 Line numbers in this spec are anchors at `d3d748a`; the consultant checks them.
