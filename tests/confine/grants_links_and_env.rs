@@ -1,7 +1,7 @@
 use super::*;
 use a2amx::confine::Plan;
 
-const CREDENTIAL_ENV: [&str; 29] = [
+pub(super) const CREDENTIAL_ENV: [&str; 29] = [
     "GH_TOKEN",
     "GITHUB_TOKEN",
     "GH_ENTERPRISE_TOKEN",

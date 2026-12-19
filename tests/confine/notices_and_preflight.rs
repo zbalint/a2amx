@@ -382,16 +382,10 @@ fn preflight_env_refuses_an_env_without_the_flags() {
 
     let recorder = tempfile::tempdir().expect("env recorder directory");
     let recorder_script = recorder.path().join("env");
-    std::fs::write(
+    write_executable(
         &recorder_script,
         "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"${0%/*}/args\"\n",
-    )
-    .expect("env recorder script");
-    let mut permissions = std::fs::metadata(&recorder_script)
-        .expect("env recorder metadata")
-        .permissions();
-    permissions.set_mode(0o755);
-    std::fs::set_permissions(&recorder_script, permissions).expect("env recorder permissions");
+    );
     confine::preflight_env(&recorder_script).expect("recording env probe");
     let recorded = std::fs::read_to_string(recorder.path().join("args"))
         .expect("env recorder output")

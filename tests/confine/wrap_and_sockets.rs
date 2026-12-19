@@ -1,18 +1,22 @@
+use super::grants_links_and_env::CREDENTIAL_ENV;
 use super::*;
 
+fn wrap_with_bwrap(fixture: &Fixture, request: ConfineRequest, argv: &[&str]) -> Vec<String> {
+    confine::plan(&request, Harness::Generic, &fixture.cwd, &fixture.host())
+        .expect("plan")
+        .with_bwrap(PathBuf::from("bwrap"))
+        .wrap(argv.iter().map(|arg| (*arg).to_owned()).collect())
+        .expect("wrap")
+}
+
+fn unsets(argv: &[String], name: &str) -> bool {
+    argv.windows(2).any(|window| window == ["--unsetenv", name])
+}
+
 #[test]
-fn wrap_unsets_base_and_container_environment_in_stable_order() {
+fn wrap_unsets_base_and_container_environment() {
     let fixture = Fixture::new();
-    let restricted = confine::plan(
-        &ConfineRequest::default(),
-        Harness::Generic,
-        &fixture.cwd,
-        &fixture.host(),
-    )
-    .expect("plan")
-    .with_bwrap(PathBuf::from("bwrap"))
-    .wrap(vec!["sh".into(), "-c".into(), "true".into()])
-    .expect("wrap");
+    let restricted = wrap_with_bwrap(&fixture, ConfineRequest::default(), &["sh", "-c", "true"]);
     for name in [
         "DBUS_SESSION_BUS_ADDRESS",
         "SSH_AUTH_SOCK",
@@ -28,35 +32,23 @@ fn wrap_unsets_base_and_container_environment_in_stable_order() {
         "BUILDKIT_HOST",
         "LIBVIRT_DEFAULT_URI",
     ] {
-        assert!(
-            restricted
-                .windows(2)
-                .any(|window| window == ["--unsetenv", name])
-        );
+        assert!(unsets(&restricted, name));
     }
-    let allowed = confine::plan(
-        &ConfineRequest {
+}
+
+#[test]
+fn docker_grant_keeps_docker_host_and_context_and_unsets_the_other_container_names() {
+    let fixture = Fixture::new();
+    let allowed = wrap_with_bwrap(
+        &fixture,
+        ConfineRequest {
             grants: vec!["docker".into()],
             ..ConfineRequest::default()
         },
-        Harness::Generic,
-        &fixture.cwd,
-        &fixture.host(),
-    )
-    .expect("plan")
-    .with_bwrap(PathBuf::from("bwrap"))
-    .wrap(vec!["true".into()])
-    .expect("wrap");
-    assert!(
-        !allowed
-            .windows(2)
-            .any(|window| window == ["--unsetenv", "DOCKER_HOST"])
+        &["true"],
     );
-    assert!(
-        !allowed
-            .windows(2)
-            .any(|window| window == ["--unsetenv", "DOCKER_CONTEXT"])
-    );
+    assert!(!unsets(&allowed, "DOCKER_HOST"));
+    assert!(!unsets(&allowed, "DOCKER_CONTEXT"));
     for name in [
         "CONTAINER_HOST",
         "CONTAINER_CONNECTION",
@@ -64,66 +56,35 @@ fn wrap_unsets_base_and_container_environment_in_stable_order() {
         "BUILDKIT_HOST",
         "LIBVIRT_DEFAULT_URI",
     ] {
-        assert!(
-            allowed
-                .windows(2)
-                .any(|window| window == ["--unsetenv", name])
-        );
+        assert!(unsets(&allowed, name));
     }
+}
+
+#[test]
+fn docker_grant_masks_the_runtime_directory_with_tmpfs() {
+    let fixture = Fixture::new();
+    let allowed = wrap_with_bwrap(
+        &fixture,
+        ConfineRequest {
+            grants: vec!["docker".into()],
+            ..ConfineRequest::default()
+        },
+        &["true"],
+    );
     assert!(
         allowed
             .windows(2)
             .any(|window| window == ["--tmpfs", fixture.runtime.to_string_lossy().as_ref()])
     );
 }
+
 #[test]
 fn wrap_unsets_every_credential_environment_variable_by_default() {
     let fixture = Fixture::new();
-    let wrapped = confine::plan(
-        &ConfineRequest::default(),
-        Harness::Generic,
-        &fixture.cwd,
-        &fixture.host(),
-    )
-    .expect("plan")
-    .with_bwrap(PathBuf::from("bwrap"))
-    .wrap(vec!["true".into()])
-    .expect("wrap");
-    for name in [
-        "GH_TOKEN",
-        "GITHUB_TOKEN",
-        "GH_ENTERPRISE_TOKEN",
-        "GITLAB_TOKEN",
-        "GITLAB_PRIVATE_TOKEN",
-        "CI_JOB_TOKEN",
-        "BITBUCKET_TOKEN",
-        "NPM_TOKEN",
-        "NODE_AUTH_TOKEN",
-        "PYPI_TOKEN",
-        "TWINE_PASSWORD",
-        "CARGO_REGISTRY_TOKEN",
-        "CARGO_REGISTRIES_CRATES_IO_TOKEN",
-        "AZURE_CLIENT_SECRET",
-        "ARM_CLIENT_SECRET",
-        "VAULT_TOKEN",
-        "HF_TOKEN",
-        "HUGGING_FACE_HUB_TOKEN",
-        "SONAR_TOKEN",
-        "SENTRY_AUTH_TOKEN",
-        "DIGITALOCEAN_ACCESS_TOKEN",
-        "HCLOUD_TOKEN",
-        "CLOUDFLARE_API_TOKEN",
-        "NETLIFY_AUTH_TOKEN",
-        "VERCEL_TOKEN",
-        "FLY_API_TOKEN",
-        "HEROKU_API_KEY",
-        "PGPASSWORD",
-        "MYSQL_PWD",
-    ] {
+    let wrapped = wrap_with_bwrap(&fixture, ConfineRequest::default(), &["true"]);
+    for name in CREDENTIAL_ENV {
         assert!(
-            wrapped
-                .windows(2)
-                .any(|window| window == ["--unsetenv", name]),
+            unsets(&wrapped, name),
             "missing credential environment variable {name}"
         );
     }
@@ -134,69 +95,33 @@ fn wrap_unsets_every_credential_environment_variable_by_default() {
         "OPENAI_API_KEY",
     ] {
         assert!(
-            !wrapped
-                .windows(2)
-                .any(|window| window == ["--unsetenv", name]),
+            !unsets(&wrapped, name),
             "harness environment variable {name} was unset"
         );
     }
 }
+
 #[test]
 fn wrap_keeps_requested_credentials_and_never_unsets_harness_environment() {
     let fixture = Fixture::new();
-    let kept = confine::plan(
-        &ConfineRequest {
+    let kept = wrap_with_bwrap(
+        &fixture,
+        ConfineRequest {
             keep_env: vec!["GITHUB_TOKEN".into()],
             ..ConfineRequest::default()
         },
-        Harness::Generic,
-        &fixture.cwd,
-        &fixture.host(),
-    )
-    .expect("kept plan")
-    .with_bwrap(PathBuf::from("bwrap"))
-    .wrap(vec!["true".into()])
-    .expect("kept wrap");
-    for name in [
-        "GH_TOKEN",
-        "GH_ENTERPRISE_TOKEN",
-        "GITLAB_TOKEN",
-        "GITLAB_PRIVATE_TOKEN",
-        "CI_JOB_TOKEN",
-        "BITBUCKET_TOKEN",
-        "NPM_TOKEN",
-        "NODE_AUTH_TOKEN",
-        "PYPI_TOKEN",
-        "TWINE_PASSWORD",
-        "CARGO_REGISTRY_TOKEN",
-        "CARGO_REGISTRIES_CRATES_IO_TOKEN",
-        "AZURE_CLIENT_SECRET",
-        "ARM_CLIENT_SECRET",
-        "VAULT_TOKEN",
-        "HF_TOKEN",
-        "HUGGING_FACE_HUB_TOKEN",
-        "SONAR_TOKEN",
-        "SENTRY_AUTH_TOKEN",
-        "DIGITALOCEAN_ACCESS_TOKEN",
-        "HCLOUD_TOKEN",
-        "CLOUDFLARE_API_TOKEN",
-        "NETLIFY_AUTH_TOKEN",
-        "VERCEL_TOKEN",
-        "FLY_API_TOKEN",
-        "HEROKU_API_KEY",
-        "PGPASSWORD",
-        "MYSQL_PWD",
-    ] {
+        &["true"],
+    );
+    for name in CREDENTIAL_ENV
+        .into_iter()
+        .filter(|name| *name != "GITHUB_TOKEN")
+    {
         assert!(
-            kept.windows(2).any(|window| window == ["--unsetenv", name]),
+            unsets(&kept, name),
             "missing unset for non-kept credential {name}"
         );
     }
-    assert!(
-        !kept
-            .windows(2)
-            .any(|window| window == ["--unsetenv", "GITHUB_TOKEN"])
-    );
+    assert!(!unsets(&kept, "GITHUB_TOKEN"));
     for name in [
         "ANTHROPIC_API_KEY",
         "A2AMX_TOKEN",
@@ -204,7 +129,7 @@ fn wrap_keeps_requested_credentials_and_never_unsets_harness_environment() {
         "OPENAI_API_KEY",
     ] {
         assert!(
-            !kept.windows(2).any(|window| window == ["--unsetenv", name]),
+            !unsets(&kept, name),
             "harness environment variable {name} was unset"
         );
     }
@@ -291,16 +216,7 @@ fn notice_lists_credential_environment_variables_and_kept_names() {
 #[test]
 fn wrap_enables_user_ipc_and_pid_namespaces() {
     let fixture = Fixture::new();
-    let wrapped = confine::plan(
-        &ConfineRequest::default(),
-        Harness::Generic,
-        &fixture.cwd,
-        &fixture.host(),
-    )
-    .expect("plan")
-    .with_bwrap(PathBuf::from("bwrap"))
-    .wrap(vec!["true".into()])
-    .expect("wrap");
+    let wrapped = wrap_with_bwrap(&fixture, ConfineRequest::default(), &["true"]);
     for flag in ["--unshare-user", "--unshare-ipc", "--unshare-pid"] {
         assert!(wrapped.iter().any(|argument| argument == flag), "{flag}");
     }

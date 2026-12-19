@@ -74,47 +74,23 @@ fn bwrap_path_dir(target: &Path) -> TempDir {
     dir
 }
 
-fn stub_path_dir(exit_code: i32) -> TempDir {
-    let dir = tempfile::tempdir().expect("stub directory");
-    let path = dir.path().join("bwrap");
-    std::fs::write(&path, format!("#!/bin/sh\nexit {exit_code}\n")).expect("stub");
-    let mut permissions = std::fs::metadata(&path)
-        .expect("stub metadata")
+fn write_executable(path: &Path, script: &str) {
+    std::fs::write(path, script).expect("executable script");
+    let mut permissions = std::fs::metadata(path)
+        .expect("executable script metadata")
         .permissions();
     permissions.set_mode(0o755);
-    std::fs::set_permissions(&path, permissions).expect("stub permissions");
-    dir
+    std::fs::set_permissions(path, permissions).expect("executable script permissions");
 }
-fn probe_fail_stub_path_dir() -> TempDir {
-    let dir = tempfile::tempdir().expect("probe stub directory");
-    let path = dir.path().join("bwrap");
-    std::fs::write(
-        &path,
-        "#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then exit 0; fi\nexit 42\n",
-    )
-    .expect("probe stub");
-    let mut permissions = std::fs::metadata(&path)
-        .expect("probe stub metadata")
-        .permissions();
-    permissions.set_mode(0o755);
-    std::fs::set_permissions(&path, permissions).expect("probe stub permissions");
+
+fn bwrap_stub_dir(script: &str) -> TempDir {
+    let dir = tempfile::tempdir().expect("stub directory");
+    write_executable(&dir.path().join("bwrap"), script);
     dir
 }
 
-fn bwrap_probe_fail_stub_path_dir() -> TempDir {
-    let dir = tempfile::tempdir().expect("bwrap probe stub directory");
-    let path = dir.path().join("bwrap");
-    std::fs::write(
-        &path,
-        "#!/bin/sh\ncase \"$1\" in\n--version|--ignore-signal*) exit 0 ;;\n*) exit 42 ;;\nesac\n",
-    )
-    .expect("bwrap probe stub");
-    let mut permissions = std::fs::metadata(&path)
-        .expect("bwrap probe stub metadata")
-        .permissions();
-    permissions.set_mode(0o755);
-    std::fs::set_permissions(&path, permissions).expect("bwrap probe stub permissions");
-    dir
+fn stub_path_dir(exit_code: i32) -> TempDir {
+    bwrap_stub_dir(&format!("#!/bin/sh\nexit {exit_code}\n"))
 }
 
 fn require_bwrap() -> bool {

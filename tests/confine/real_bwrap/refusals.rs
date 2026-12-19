@@ -74,10 +74,15 @@ async fn failed_bwrap_probe_refuses_confined_session() -> anyhow::Result<()> {
     Ok(())
 }
 
+const PROBE_FAIL_STUB_SCRIPT: &str =
+    "#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then exit 0; fi\nexit 42\n";
+const BWRAP_PROBE_FAIL_STUB_SCRIPT: &str =
+    "#!/bin/sh\ncase \"$1\" in\n--version|--ignore-signal*) exit 0 ;;\n*) exit 42 ;;\nesac\n";
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn bwrap_probe_that_fails_after_version_refuses_confined_session() -> anyhow::Result<()> {
     let workspace = Workspace::new()?;
-    let stub_dir = probe_fail_stub_path_dir();
+    let stub_dir = bwrap_stub_dir(PROBE_FAIL_STUB_SCRIPT);
     let _message = refused_message(&workspace, stub_dir.path(), None).await?;
     Ok(())
 }
@@ -94,7 +99,7 @@ async fn missing_bwrap_path_refuses_confined_session() -> anyhow::Result<()> {
 async fn confined_generic_session_is_refused_when_env_lacks_the_signal_flags() -> anyhow::Result<()>
 {
     let workspace = Workspace::new()?;
-    let bwrap_dir = bwrap_probe_fail_stub_path_dir();
+    let bwrap_dir = bwrap_stub_dir(BWRAP_PROBE_FAIL_STUB_SCRIPT);
     let env_dir = stub_path_dir(42);
     let message = refused_message(
         &workspace,

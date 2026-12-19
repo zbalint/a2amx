@@ -2,12 +2,7 @@ use super::*;
 
 fn write_probe_script(dir: &TempDir, name: &str, body: &str) -> PathBuf {
     let path = dir.path().join(name);
-    std::fs::write(&path, body).expect("probe script");
-    let mut permissions = std::fs::metadata(&path)
-        .expect("probe script metadata")
-        .permissions();
-    permissions.set_mode(0o755);
-    std::fs::set_permissions(&path, permissions).expect("probe script permissions");
+    write_executable(&path, body);
     std::fs::canonicalize(&path).expect("canonical probe script")
 }
 

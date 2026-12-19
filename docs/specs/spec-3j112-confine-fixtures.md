@@ -50,3 +50,31 @@ Alternatives rejected: one table over the five git-config tests (each names a di
 - `rg -n "fn probe_fail_stub_path_dir|fn bwrap_probe_fail_stub_path_dir" tests` finds nothing, and `rg -n "set_mode\(0o755\)" tests/confine/main.rs tests/confine/bwrap_probe_messages.rs tests/confine/notices_and_preflight.rs` shows one hit (in `write_executable`); `plan_basics.rs:204` restores a directory and is out of scope.
 - Whole-tree scan of the final tree via `scripts/codescene-count.sh` compared with `target/scratch/cand-3j111b`: the ten rows cleared, nothing added (architect runs it; the developer's `cs check` is not evidence).
 - Tests are the deliverable: the tester runs a mutation pass in a scratch snapshot (stub script exit code, `write_executable` mode 0644, `unsets` predicate negated, `assert_protects` always true, `git_repo` without `hooks`).
+
+## Review record
+
+Models: architect Claude Sonnet 5.5 (`claude-sonnet-5-5`); consultant `claude-opus-5-5`; developer harness `agy`, Gemini Helium (Medium); tester harness `omp`, `openai-codex/gpt-5.6-luna`.
+
+BLOCKED/amend cycles: 0. Fix requests after the implementation: 1.
+
+Result: seven test files, +138 / -304 lines; 252 tests became 254 (one split into three, none lost). Whole-tree CodeScene scan 417 to 406 (tests -11, src and other unchanged), nothing added; all 11 rows of the three files cleared (`main.rs` 3, `paths_and_git_config.rs` 5, `wrap_and_sockets.rs` 3). The spec said 10 rows while the rows it lists add up to 11 (3 + 5 + 3); the architect's total was off by one.
+
+Time: consultant about 12 min; developer about 11 min (implementation) plus about 4 min (fix round); tester about 22 min.
+
+Mutants (tester, scratch snapshot, one focused run each; architect reran two over the whole test binary in the checkout with a checksum restore): killed: `write_executable` mode 0644, `stub_path_dir` ignoring `exit_code`, `PROBE_FAIL_STUB_SCRIPT` exit after `--version` changed, `unsets` with `all` and with the first window only, `git_repo` without hooks, `assert_husky_hooks_protected` without writing the config. Survivors: `assert_protects` body `true`, the kept-credentials filter dropping a second name, `plan_rejection` returning an empty string on `Ok`, and the removed `DOCKER_CONTEXT` and `--tmpfs` assertions are mutants of the tests' own oracle (unobservable); `wrap_with_bwrap` using another bwrap path survives the whole binary (gap, same on the base, ledger row); the `*) exit 42` branch of `BWRAP_PROBE_FAIL_STUB_SCRIPT` changed to `exit 0` survives because the same test's env stub fails independently (gap, same on the base, ledger row). The tester's first batch ran in the checkout, not the scratch copy, and one probe had an invalid regex; both were rerun and excluded.
+
+| Where found | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| Draft review | consultant | HIGH: `bwrap_probe_messages.rs::write_probe_script` already did write plus chmod 0755; the draft's `write_executable` would have been a fifth copy | `write_executable` shared, `write_probe_script` calls it, file added to scope |
+| Draft review | consultant | MEDIUM: "8 tests" use the plain wrap chain; only 5 sites in 4 tests do (the others keep the plan, use Omp or assert hidden paths) | sites listed, the others stay |
+| Draft review | consultant | MEDIUM: only 10 of 13 `plan.protected` assertions have the four-line form; a test (L173) and the double-repo test (L244) were missing; two negated | line list in the spec |
+| Draft review | consultant | MEDIUM: the spec kept every test name yet split a test whose name ("stable order") claims an order no assertion checks | split names given, noted here; no order assertion added |
+| Draft review | consultant | MEDIUM: a second `plan_error` next to `plan_basics.rs:14` | local `plan_rejection` with the reason (needs a symlinked host and a custom cwd) |
+| Draft review | consultant | LOW: probe consts belong in `refusals.rs`; wrong line anchors; present-tense import claim; two returns of the same type | applied |
+| Implementation | developer | `Fixture::git_repo` and `assert_protects` left two husky-test duplication rows (L272, L301) | fix round: `assert_husky_hooks_protected(config)`, 3 tests share it |
+| Implementation | developer | `let wrapped = wrapped(..)` shadows the helper fn | renamed `wrap_with_bwrap` |
+| Architect review | architect | the row total in section 1 said 10 where the scan lists 11 | recorded here |
+| Tester pass | tester | first mutant batch ran in the checkout, one probe ran zero tests | rerun in scratch; both marked invalid |
+
+Change tags: all `engineering`. `write_executable` removes four copies of chmod code; `git_repo`, `assert_protects` and `assert_husky_hooks_protected` name what the hooks tests share; `wrap_with_bwrap` and `unsets` name the wrap tests' two repeated steps. `plan_rejection` has a nested definition and a single panic text where each of the three sites had its own: it reads shorter but names the failing site less; accepted.
+

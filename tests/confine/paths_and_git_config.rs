@@ -169,14 +169,29 @@ fn exact_writes_replace_default_hides_and_equal_depth_hides_precede_binds() {
     );
 }
 
+impl Fixture {
+    fn git_repo(&self) -> PathBuf {
+        let repo = self.cwd.join("repo");
+        std::fs::create_dir_all(repo.join(".git/hooks")).expect("git hooks");
+        repo
+    }
+}
+
+fn assert_protects(plan: &confine::Plan, path: &Path) {
+    let canonical = std::fs::canonicalize(path).expect("canonical path");
+    assert!(
+        plan.protected.contains(&canonical),
+        "expected protected path {}",
+        path.display()
+    );
+}
+
 #[test]
 fn git_hooks_and_core_hooks_path_are_protected_inside_writable_repo() {
     let fixture = Fixture::new();
-    let repo = fixture.cwd.join("repo");
+    let repo = fixture.git_repo();
     let git = repo.join(".git");
-    let git_hooks = git.join("hooks");
     let husky = repo.join(".husky");
-    std::fs::create_dir_all(&git_hooks).expect("git hooks");
     std::fs::create_dir_all(&husky).expect("husky hooks");
     std::fs::write(git.join("config"), "[core]\nhooksPath = .husky\n").expect("git config");
 
@@ -191,18 +206,9 @@ fn git_hooks_and_core_hooks_path_are_protected_inside_writable_repo() {
         plan.writable
             .contains(&std::fs::canonicalize(&repo).expect("repo canonical"))
     );
-    assert!(
-        plan.protected
-            .contains(&std::fs::canonicalize(git_hooks).expect("git hooks canonical"))
-    );
-    assert!(
-        plan.protected
-            .contains(&std::fs::canonicalize(git.join("config")).expect("config canonical"))
-    );
-    assert!(
-        plan.protected
-            .contains(&std::fs::canonicalize(husky).expect("husky canonical"))
-    );
+    assert_protects(&plan, &git.join("hooks"));
+    assert_protects(&plan, &git.join("config"));
+    assert_protects(&plan, &husky);
 }
 
 fn plan_with_timeout(repo: PathBuf, host: Host) -> anyhow::Result<confine::Plan> {
@@ -219,10 +225,8 @@ fn plan_with_timeout(repo: PathBuf, host: Host) -> anyhow::Result<confine::Plan>
 #[test]
 fn plan_does_not_hang_on_fifo_git_config() {
     let fixture = Fixture::new();
-    let repo = fixture.cwd.join("repo");
+    let repo = fixture.git_repo();
     let git = repo.join(".git");
-    let git_hooks = git.join("hooks");
-    std::fs::create_dir_all(&git_hooks).expect("git hooks");
     let status = Command::new("mkfifo")
         .arg(git.join("config"))
         .status()
@@ -230,23 +234,27 @@ fn plan_does_not_hang_on_fifo_git_config() {
     assert!(status.success(), "mkfifo status: {status}");
 
     let plan = plan_with_timeout(repo, fixture.host()).expect("plan");
-    assert!(
-        plan.protected
-            .contains(&std::fs::canonicalize(git.join("config")).expect("config canonical"))
-    );
-    assert!(
-        plan.protected
-            .contains(&std::fs::canonicalize(git_hooks).expect("git hooks canonical"))
-    );
+    assert_protects(&plan, &git.join("config"));
+    assert_protects(&plan, &git.join("hooks"));
+}
+
+fn assert_husky_hooks_protected(config: &[u8]) {
+    let fixture = Fixture::new();
+    let repo = fixture.git_repo();
+    let husky = repo.join(".husky");
+    std::fs::create_dir_all(&husky).expect("husky hooks");
+    std::fs::write(repo.join(".git/config"), config).expect("git config");
+
+    let plan = plan_with_timeout(repo, fixture.host()).expect("plan");
+    assert_protects(&plan, &husky);
 }
 
 #[test]
 fn plan_rejects_oversized_git_config() {
     let limit = 1024 * 1024;
     let fixture = Fixture::new();
-    let repo = fixture.cwd.join("repo");
+    let repo = fixture.git_repo();
     let git = repo.join(".git");
-    std::fs::create_dir_all(git.join("hooks")).expect("git hooks");
     std::fs::write(git.join("config"), vec![b'x'; limit + 1]).expect("oversized git config");
     let error = match plan_with_timeout(repo, fixture.host()) {
         Ok(_) => panic!("oversized config accepted"),
@@ -256,85 +264,34 @@ fn plan_rejects_oversized_git_config() {
     assert!(text.contains("larger than"), "unexpected error: {text}");
     assert!(text.contains("hooksPath"), "unexpected error: {text}");
 
-    let fixture = Fixture::new();
-    let repo = fixture.cwd.join("repo");
-    let git = repo.join(".git");
-    let husky = repo.join(".husky");
-    std::fs::create_dir_all(git.join("hooks")).expect("git hooks");
-    std::fs::create_dir_all(&husky).expect("husky hooks");
     let prefix = "[user]\n\tpad = ";
     let suffix = "\n[core]\n\thooksPath = .husky\n";
     let padding = limit - prefix.len() - suffix.len();
     let config = format!("{prefix}{}{suffix}", "a".repeat(padding));
     assert_eq!(config.len(), limit);
-    std::fs::write(git.join("config"), config).expect("exact-limit git config");
-    let plan = plan_with_timeout(repo, fixture.host()).expect("exact-limit plan");
-    assert!(
-        plan.protected
-            .contains(&std::fs::canonicalize(husky).expect("husky canonical"))
-    );
+    assert_husky_hooks_protected(config.as_bytes());
 }
 
 #[test]
 fn plan_protects_hooks_path_in_config_with_invalid_utf8() {
-    let fixture = Fixture::new();
-    let repo = fixture.cwd.join("repo");
-    let git = repo.join(".git");
-    let husky = repo.join(".husky");
-    std::fs::create_dir_all(git.join("hooks")).expect("git hooks");
-    std::fs::create_dir_all(&husky).expect("husky hooks");
-    std::fs::write(
-        git.join("config"),
-        b"[user]\n\tname = \xe9\n[core]\n\thooksPath = .husky\n",
-    )
-    .expect("git config");
-
-    let plan = plan_with_timeout(repo, fixture.host()).expect("plan");
-    assert!(
-        plan.protected
-            .contains(&std::fs::canonicalize(husky).expect("husky canonical"))
-    );
+    assert_husky_hooks_protected(b"[user]\n\tname = \xe9\n[core]\n\thooksPath = .husky\n");
 }
 
 #[test]
 fn plan_ignores_directory_git_config() {
     let fixture = Fixture::new();
-    let repo = fixture.cwd.join("repo");
+    let repo = fixture.git_repo();
     let git = repo.join(".git");
-    let git_hooks = git.join("hooks");
-    std::fs::create_dir_all(&git_hooks).expect("git hooks");
     std::fs::create_dir(git.join("config")).expect("config directory");
 
     let plan = plan_with_timeout(repo, fixture.host()).expect("plan");
-    assert!(
-        plan.protected
-            .contains(&std::fs::canonicalize(git.join("config")).expect("config canonical"))
-    );
-    assert!(
-        plan.protected
-            .contains(&std::fs::canonicalize(git_hooks).expect("git hooks canonical"))
-    );
+    assert_protects(&plan, &git.join("config"));
+    assert_protects(&plan, &git.join("hooks"));
 }
 
 #[test]
 fn plan_finds_hooks_path_after_lines_without_equals() {
-    let fixture = Fixture::new();
-    let repo = fixture.cwd.join("repo");
-    let git = repo.join(".git");
-    let husky = repo.join(".husky");
-    std::fs::create_dir_all(git.join("hooks")).expect("git hooks");
-    std::fs::create_dir_all(&husky).expect("husky hooks");
-    std::fs::write(
-        git.join("config"),
-        "[core]\n\n\tbare\n# note\n\thooksPath = .husky\n",
-    )
-    .expect("git config");
-
-    let plan = plan_with_timeout(repo, fixture.host()).expect("plan");
-    assert!(
-        plan.protected
-            .contains(&std::fs::canonicalize(husky).expect("husky canonical"))
-    );
+    assert_husky_hooks_protected(b"[core]\n\n\tbare\n# note\n\thooksPath = .husky\n");
 }
 
 #[test]
@@ -366,46 +323,37 @@ fn write_rules_work_through_symlinked_home_root_and_runtime_dir() {
         runtime_dir: runtime_link,
     };
 
-    let err_home = match confine::plan(
-        &ConfineRequest::default(),
-        Harness::Generic,
-        &real_home,
-        &host,
-    ) {
-        Ok(_) => panic!("writing real_home through symlinked host.home must fail"),
-        Err(e) => e.to_string(),
-    };
+    fn plan_rejection(request: ConfineRequest, cwd: &Path, host: &Host) -> String {
+        match confine::plan(&request, Harness::Generic, cwd, host) {
+            Ok(_) => panic!("expected confinement plan to reject"),
+            Err(e) => e.to_string(),
+        }
+    }
+
+    let err_home = plan_rejection(ConfineRequest::default(), &real_home, &host);
     assert_eq!(err_home, "writable path $HOME is not allowed");
 
-    let err_state = match confine::plan(
-        &ConfineRequest {
+    let err_state = plan_rejection(
+        ConfineRequest {
             write: vec![real_state.to_string_lossy().into_owned()],
             ..ConfineRequest::default()
         },
-        Harness::Generic,
         &fixture.cwd,
         &host,
-    ) {
-        Ok(_) => panic!("writing real_state through symlinked layout must fail"),
-        Err(e) => e.to_string(),
-    };
+    );
     assert!(
         err_state.contains("overlaps the a2amx directory"),
         "{err_state}"
     );
 
-    let err_runtime = match confine::plan(
-        &ConfineRequest {
+    let err_runtime = plan_rejection(
+        ConfineRequest {
             write: vec![real_runtime.to_string_lossy().into_owned()],
             ..ConfineRequest::default()
         },
-        Harness::Generic,
         &fixture.cwd,
         &host,
-    ) {
-        Ok(_) => panic!("writing real_runtime through symlinked runtime_dir must fail"),
-        Err(e) => e.to_string(),
-    };
+    );
     assert!(
         err_runtime.contains("overlaps the runtime directory"),
         "{err_runtime}"
