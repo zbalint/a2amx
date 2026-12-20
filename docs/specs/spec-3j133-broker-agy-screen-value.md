@@ -72,3 +72,26 @@ The shell text, `agy_reset_target`, the fixture's other methods, `spawn_screen_s
 - Whole-tree scan against `cand-3j132` (`git add -u tests`): `agy.rs:1` `String Heavy Function Arguments` cleared and nothing added. If the row is not cleared, or a new row appears (the two recheck tests now share about six more identical lines of a wrapped struct literal, so a Code Duplication row on that pair is the named risk), the architect reverts to the 3j131 shape (`git checkout` of the file) and records the row for the owner; no further helper is added to clear it.
 - Tester pass in a scratch snapshot: helper mutants (`command` drops the redraw clause: both recheck tests fail; `command` swaps `above` and `composer`: the composer and busy tests fail as in 3j131, the Generic spinner test survives; `start` swaps the two fields it passes: same family; `start_with` uses `Some(Deliver::Hold)`: the five tests of 3j131). The src mutants of 3j131 are not rerun: the production code and what the tests assert are unchanged. Each converted test passes alone twice. The tester uses `ulimit -S -u` only (never plain `ulimit -u`), deletes only paths it created, and leaves the owner's `AGENTS.md` alone.
 - The architect appends to spec 3j131's review record a line that the String Heavy row it accepted was reversed by this spec (and why).
+
+## Review record
+
+Models: architect Claude Sonnet 5.5; consultant Claude Opus 5.5 (the pre-lock session was not reset first: "consultant not fresh"); developer Antigravity CLI, Gemini Helium (Medium); tester OMP, openai-codex/gpt-5.6-luna (advisor model not exposed).
+
+BLOCKED/amend cycles: 0.
+
+| Where found | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| after the 3j131 commit | owner's overseer (Majel) | spec 3j131 accepted a new `String Heavy Function Arguments` row in its own review record; a row a spec introduces is new even when the net count fell, and a review record is not approval to carry it | this spec; the 3j131 record is amended below |
+| 3j131 architect review | architect | accepted the new row as "recorded" instead of fixing it (an architect miss: the spec's own fallback let it through) | fixed here |
+| draft review | consultant (Opus 5.5) | the draft justified the type with the positional-swap hazard, which `AgyFixture::start` keeps; the honest reason is the blank positional strings of the recheck tests and the arbitrary `String` parameter of `start_with` | section 1 reworded |
+| draft review | consultant | claim 3 ("`start` is not flagged") was no evidence: the rule is a file-level ratio, not a per-function flag | claim replaced by the ratio hand count (56% flagged, 45% after) |
+| draft review | consultant | the `rg -c AgyScreen` acceptance could not pass as written (rustfmt wraps the literals over several lines) | changed to `rg -n` and a list of the expected lines |
+| draft review | consultant | a new duplication row on the two recheck tests was unnamed | named in section 5 with the revert fallback |
+
+Times: not measured for this spec.
+
+Mutants (tester, scratch snapshot, `ulimit -S -u`, all isolated): 8 run, 8 killed, 0 survivors. `command` dropping the redraw clause (both recheck tests), swapping `above` and `composer` (7 tests; the Generic spinner test survives, expected), `start` swapping the two fields (the same 7), `start_with` with `Deliver::Hold` (5 tests), `start_with` ignoring `screen` (9 tests), each recheck literal dropping `redraw` (one test each), and the rules length 40 to 20 (13 tests). The first two runs were discarded by the tester (Cargo ran from the checkout directory, the edit mtime did not force a rebuild); all reported results are from rebuilt mutants.
+
+CodeScene (whole tree): 344 to 343. `tests/broker/agy.rs` String Heavy Function Arguments 1 to 0, nothing added (the wrapped recheck literals did not create a duplication row). Tag: `engineering`: the recheck tests name the one thing they vary and `start_with` takes the domain value rather than a shell string. It was found because the row was not carried, not by satisfying the metric.
+
+Fresh checks (architect): `cargo fmt --check`, `git diff --check`, `cargo clippy --all-targets -- -D warnings` clean; no new suppressions; `rg -c agy_screen_command` is 0; full `cargo test` exit 0, 75 `test result: ok`, 0 failed.

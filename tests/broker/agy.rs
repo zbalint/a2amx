@@ -1,18 +1,30 @@
 use super::*;
 
-/// The shell command a fake agy target runs: it paints `above`, the composer rules and
-/// `composer`, and, when `redraw` is given, repaints once the first input byte arrives.
-fn agy_screen_command(above: &str, composer: &str, redraw: Option<&str>) -> String {
-    let rules = "─".repeat(40);
-    let redraw = redraw.unwrap_or("");
-    format!(
-        "stty raw -echo; printf '\\033[2J\\033[?2004h\\033[1;1H{above}\\033[2;1H{rules}\\033[3;1H> {composer}\\033[4;1H{rules}\\033[3;3H\\033[?25h'; {} exec cat >/dev/null",
-        if redraw.is_empty() {
-            String::new()
-        } else {
-            format!("head -c 1 >/dev/null; printf '{redraw}';")
-        }
-    )
+/// What a fake agy target paints: `above` the composer rules, the `composer` text, and, when
+/// `redraw` is given, a repaint once the first input byte arrives.
+#[derive(Default)]
+struct AgyScreen<'a> {
+    above: &'a str,
+    composer: &'a str,
+    redraw: Option<&'a str>,
+}
+
+impl AgyScreen<'_> {
+    /// The shell command that paints it.
+    fn command(&self) -> String {
+        let rules = "─".repeat(40);
+        let redraw = self.redraw.unwrap_or("");
+        format!(
+            "stty raw -echo; printf '\\033[2J\\033[?2004h\\033[1;1H{}\\033[2;1H{rules}\\033[3;1H> {}\\033[4;1H{rules}\\033[3;3H\\033[?25h'; {} exec cat >/dev/null",
+            self.above,
+            self.composer,
+            if redraw.is_empty() {
+                String::new()
+            } else {
+                format!("head -c 1 >/dev/null; printf '{redraw}';")
+            }
+        )
+    }
 }
 
 async fn agy_reset_target(
@@ -82,14 +94,23 @@ struct AgyFixture {
 
 impl AgyFixture {
     async fn start(harness: Harness, above: &str, composer: &str) -> Self {
-        Self::start_with(harness, agy_screen_command(above, composer, None)).await
+        Self::start_with(
+            harness,
+            AgyScreen {
+                above,
+                composer,
+                redraw: None,
+            },
+        )
+        .await
     }
 
-    async fn start_with(harness: Harness, command: String) -> Self {
+    async fn start_with(harness: Harness, screen: AgyScreen<'_>) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let daemon = common::start_daemon_in(dir.path(), Some("host-a"), Limits::default()).await;
         let mut admin = Client::connect(dir.path()).await.unwrap();
-        let target = agy_reset_target(&mut admin, harness, Some(Deliver::Auto), command).await;
+        let target =
+            agy_reset_target(&mut admin, harness, Some(Deliver::Auto), screen.command()).await;
         wait_claude_ready(dir.path(), &target).await;
         Self {
             admin,
@@ -166,7 +187,7 @@ async fn agy_default_delivery_is_auto() {
         &mut admin,
         Harness::Agy,
         None,
-        agy_screen_command("", "", None),
+        AgyScreen::default().command(),
     )
     .await;
     wait_claude_ready(dir.path(), &target).await;
@@ -278,8 +299,14 @@ async fn reset_nonempty_agy_composer_stays_held_after_margin() {
 #[tokio::test]
 async fn agy_delivery_recheck_with_pasted_composer_is_submitted() {
     let redraw = "\\033[3;3Hpasted envelope\\033[3;18H";
-    let mut f =
-        AgyFixture::start_with(Harness::Agy, agy_screen_command("", "", Some(redraw))).await;
+    let mut f = AgyFixture::start_with(
+        Harness::Agy,
+        AgyScreen {
+            redraw: Some(redraw),
+            ..AgyScreen::default()
+        },
+    )
+    .await;
     let mut sender = f.sender().await;
     accepted(
         send(&mut sender, "agy-target@host-a", "subject", "body").await,
@@ -295,8 +322,14 @@ async fn agy_delivery_recheck_with_pasted_composer_is_submitted() {
 #[tokio::test]
 async fn agy_delivery_recheck_without_composer_is_unsubmitted() {
     let redraw = "\\033[2J\\033[?25l\\033[2;1HMCP\\033[3;1H> 1. Yes, allow tool call";
-    let mut f =
-        AgyFixture::start_with(Harness::Agy, agy_screen_command("", "", Some(redraw))).await;
+    let mut f = AgyFixture::start_with(
+        Harness::Agy,
+        AgyScreen {
+            redraw: Some(redraw),
+            ..AgyScreen::default()
+        },
+    )
+    .await;
     let mut sender = f.sender().await;
     accepted(
         send(&mut sender, "agy-target@host-a", "subject", "body").await,
