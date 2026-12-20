@@ -93,16 +93,9 @@ async fn resize_in_live_scroll_and_picker_modes_sends_the_pty_rows() -> anyhow::
     // Live case (width 60, rows 12 -> pty rows 8)
     let raw_before_live_resize = attached.raw_output().len();
     attached.resize(60, 12)?;
-    eventually(|| {
-        let frames = daemon.frames();
-        async move {
-            frames
-                .iter()
-                .any(|frame| matches!(frame, ClientFrame::Resize { cols: 60, rows: 8 }))
-                .then_some(())
-        }
-    })
-    .await;
+    daemon
+        .wait_for_frame(ClientFrame::Resize { cols: 60, rows: 8 })
+        .await;
     let raw_after_live = &attached.raw_output()[raw_before_live_resize..];
     assert!(
         !raw_after_live
@@ -117,16 +110,9 @@ async fn resize_in_live_scroll_and_picker_modes_sends_the_pty_rows() -> anyhow::
     attached.send(&[2, b'['])?;
     attached.wait_for_text("[scroll: q to exit]", WAIT)?;
     attached.resize(61, 12)?;
-    eventually(|| {
-        let frames = daemon.frames();
-        async move {
-            frames
-                .iter()
-                .any(|frame| matches!(frame, ClientFrame::Resize { cols: 61, rows: 8 }))
-                .then_some(())
-        }
-    })
-    .await;
+    daemon
+        .wait_for_frame(ClientFrame::Resize { cols: 61, rows: 8 })
+        .await;
     attached.send(b"q")?;
     attached.wait_for_text("ALPHA", WAIT)?;
 
@@ -134,16 +120,9 @@ async fn resize_in_live_scroll_and_picker_modes_sends_the_pty_rows() -> anyhow::
     attached.send(&[2, b'w'])?;
     attached.wait_for_text("a2amx sessions:", WAIT)?;
     attached.resize(62, 12)?;
-    eventually(|| {
-        let frames = daemon.frames();
-        async move {
-            frames
-                .iter()
-                .any(|frame| matches!(frame, ClientFrame::Resize { cols: 62, rows: 8 }))
-                .then_some(())
-        }
-    })
-    .await;
+    daemon
+        .wait_for_frame(ClientFrame::Resize { cols: 62, rows: 8 })
+        .await;
     let full_header =
         "a2amx sessions: Enter attach/fold, Esc or q cancel, / filter, Space fold, j/k move";
     attached.wait_for_raw_contains(&full_header.as_bytes()[..62], WAIT)?;

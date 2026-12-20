@@ -113,25 +113,12 @@ async fn status_separator_keeps_session_output_above_the_bar() -> anyhow::Result
     Ok(())
 }
 
+const DEMO_TEAM: &str = "team = \"demo\"\n[[session]]\nname = \"alpha\"\ncommand = [\"sh\", \"-c\", \"printf '\\\\033[?1000h\\\\033[?1006h'; printf ALPHA; stty raw -echo; cat -v\"]\n[[session]]\nname = \"beta\"\ncommand = [\"sh\", \"-c\", \"printf BETA; sleep 30\"]\n[[session]]\nname = \"dead\"\ncommand = [\"sh\", \"-c\", \"exit 0\"]\n";
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn team_line_renders_clicks_switches_and_toggles_for_real_attach() -> anyhow::Result<()> {
+async fn team_line_is_drawn_only_when_the_terminal_has_the_rows_for_it() -> anyhow::Result<()> {
     let (dir, _daemon) = common::start_daemon().await;
-    let team_file = dir.path().join("demo.toml");
-    std::fs::write(
-        &team_file,
-        "team = \"demo\"\n[[session]]\nname = \"alpha\"\ncommand = [\"sh\", \"-c\", \"printf '\\\\033[?1000h\\\\033[?1006h'; printf ALPHA; stty raw -echo; cat -v\"]\n[[session]]\nname = \"beta\"\ncommand = [\"sh\", \"-c\", \"printf BETA; sleep 30\"]\n[[session]]\nname = \"dead\"\ncommand = [\"sh\", \"-c\", \"exit 0\"]\n",
-    )?;
-    let team_file = team_file.to_string_lossy().into_owned();
-    let started = run_binary(
-        dir.path(),
-        &["team", "up", "--detach", "--file", &team_file],
-        &[],
-    )?;
-    assert!(
-        started.status.success(),
-        "team up output: {}",
-        String::from_utf8_lossy(&started.stderr)
-    );
+    team_up(dir.path(), "demo.toml", DEMO_TEAM)?;
 
     let small_command = format!(
         "stty rows 4; exec {} attach demo-alpha",
@@ -174,6 +161,13 @@ async fn team_line_renders_clicks_switches_and_toggles_for_real_attach() -> anyh
         sized.wait_for_text("[detached from s1]", WAIT)?;
         assert_eq!(sized.wait_exit(WAIT)?, 0);
     }
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn team_line_click_and_x10_click_switch_the_session() -> anyhow::Result<()> {
+    let (dir, _daemon) = common::start_daemon().await;
+    team_up(dir.path(), "demo.toml", DEMO_TEAM)?;
 
     let mut attached =
         PtyHarness::spawn(&cli_args(dir.path(), &["attach", "demo-alpha"]), dir.path())?;
@@ -214,6 +208,27 @@ async fn team_line_renders_clicks_switches_and_toggles_for_real_attach() -> anyh
     tokio::time::sleep(Duration::from_millis(200)).await;
     assert!(attached.screen_text().contains("demo-alpha@host-a"));
 
+    attached.send(&[2, b'd'])?;
+    attached.wait_for_text("[detached from s1]", WAIT)?;
+    assert_eq!(attached.wait_exit(WAIT)?, 0);
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn team_line_drags_and_rule_clicks_stay_with_the_client() -> anyhow::Result<()> {
+    let (dir, _daemon) = common::start_daemon().await;
+    team_up(dir.path(), "demo.toml", DEMO_TEAM)?;
+
+    let mut attached =
+        PtyHarness::spawn(&cli_args(dir.path(), &["attach", "demo-alpha"]), dir.path())?;
+    attached.wait_for_text("ALPHA", WAIT)?;
+    attached.wait_for_text("team demo", WAIT)?;
+    attached.send(&[2, b'2'])?;
+    attached.wait_for_text("BETA", WAIT)?;
+    attached.send(&[2, b'1'])?;
+    attached.wait_for_text("ALPHA", WAIT)?;
+    attached.wait_for_text("demo-alpha@host-a", WAIT)?;
+
     attached.send(b"\x1b[<0;18;1M\x1b[<0;10;2m")?;
     tokio::time::sleep(Duration::from_millis(200)).await;
     let team_to_rule = attached.screen_text();
@@ -246,6 +261,22 @@ async fn team_line_renders_clicks_switches_and_toggles_for_real_attach() -> anyh
     attached.send(b"\x1b[<0;11;3M\x1b[<64;11;2M\x1b[<0;11;3m")?;
     attached.wait_for_text("^[[<0;11;1m", WAIT)?;
 
+    attached.send(&[2, b'd'])?;
+    attached.wait_for_text("[detached from s1]", WAIT)?;
+    assert_eq!(attached.wait_exit(WAIT)?, 0);
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn team_line_mouse_in_the_picker_and_in_scroll_mode_keeps_the_session() -> anyhow::Result<()>
+{
+    let (dir, _daemon) = common::start_daemon().await;
+    team_up(dir.path(), "demo.toml", DEMO_TEAM)?;
+
+    let mut attached =
+        PtyHarness::spawn(&cli_args(dir.path(), &["attach", "demo-alpha"]), dir.path())?;
+    attached.wait_for_text("ALPHA", WAIT)?;
+    attached.wait_for_text("team demo", WAIT)?;
     attached.send(&[2, b'2'])?;
     attached.wait_for_text("BETA", WAIT)?;
     attached.wait_for_text("demo-beta@host-a", WAIT)?;
@@ -263,12 +294,27 @@ async fn team_line_renders_clicks_switches_and_toggles_for_real_attach() -> anyh
     attached.send(b"q")?;
     attached.wait_for_text("demo-beta@host-a", WAIT)?;
 
+    attached.send(&[2, b'd'])?;
+    attached.wait_for_text("[detached from s2]", WAIT)?;
+    assert_eq!(attached.wait_exit(WAIT)?, 0);
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn status_toggle_hides_and_restores_the_team_line_and_its_rule() -> anyhow::Result<()> {
+    let (dir, _daemon) = common::start_daemon().await;
+    team_up(dir.path(), "demo.toml", DEMO_TEAM)?;
+
+    let mut attached =
+        PtyHarness::spawn(&cli_args(dir.path(), &["attach", "demo-alpha"]), dir.path())?;
+    attached.wait_for_text("ALPHA", WAIT)?;
+    attached.wait_for_text("team demo", WAIT)?;
     attached.send(&[2, b's'])?;
     tokio::time::sleep(Duration::from_millis(300)).await;
     let hidden_screen = attached.screen_text();
     let hidden_first_line = hidden_screen.lines().next().unwrap_or_default();
     assert!(
-        hidden_first_line.contains("BETA"),
+        hidden_first_line.contains("ALPHA"),
         "hidden screen: {hidden_screen:?}"
     );
     assert!(
@@ -290,23 +336,17 @@ async fn team_line_renders_clicks_switches_and_toggles_for_real_attach() -> anyh
     );
 
     attached.send(&[2, b'd'])?;
-    attached.wait_for_text("[detached from s2]", WAIT)?;
+    attached.wait_for_text("[detached from s1]", WAIT)?;
     assert_eq!(attached.wait_exit(WAIT)?, 0);
+    Ok(())
+}
 
-    let (created, code) = run_cli(
-        dir.path(),
-        &[
-            "new",
-            "--detach",
-            "--name",
-            "plain",
-            "--",
-            "sh",
-            "-c",
-            "printf PLAIN; sleep 30",
-        ],
-    )?;
-    assert_eq!(code, 0);
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_plain_session_shows_no_team_line() -> anyhow::Result<()> {
+    let (dir, _daemon) = common::start_daemon().await;
+    team_up(dir.path(), "demo.toml", DEMO_TEAM)?;
+
+    let created = new_detached_shell(dir.path(), Some("plain"), "printf PLAIN; sleep 30")?;
     assert!(!created.is_empty());
     let mut plain = PtyHarness::spawn(&cli_args(dir.path(), &["attach", "plain"]), dir.path())?;
     plain.wait_for_text("PLAIN", WAIT)?;
@@ -321,18 +361,11 @@ async fn team_line_renders_clicks_switches_and_toggles_for_real_attach() -> anyh
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn status_toggle_clears_team_row_without_session_output() -> anyhow::Result<()> {
     let (dir, _daemon) = common::start_daemon().await;
-    let team_file = dir.path().join("silent.toml");
-    std::fs::write(
-        &team_file,
+    team_up(
+        dir.path(),
+        "silent.toml",
         "team = \"silent\"\n[[session]]\nname = \"alpha\"\ncommand = [\"sh\", \"-c\", \"sleep 30\"]\n",
     )?;
-    let team_file = team_file.to_string_lossy().into_owned();
-    let started = run_binary(
-        dir.path(),
-        &["team", "up", "--detach", "--file", &team_file],
-        &[],
-    )?;
-    assert!(started.status.success());
 
     let mut attached = PtyHarness::spawn(
         &cli_args(dir.path(), &["attach", "silent-alpha"]),

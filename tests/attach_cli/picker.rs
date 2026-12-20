@@ -212,22 +212,11 @@ async fn picker_groups_sessions_into_team_sections() -> anyhow::Result<()> {
     let (dir, _daemon) = common::start_daemon().await;
     let created = new_detached_shell(dir.path(), Some("plain"), "sleep 30")?;
     assert!(created.contains("s1"));
-    std::fs::write(
-        dir.path().join("config/team.toml"),
+    team_up(
+        dir.path(),
+        "config/team.toml",
         "team = \"demo\"\n[[session]]\nname = \"worker\"\ncommand = [\"sh\", \"-c\", \"sleep 30\"]\n",
     )?;
-    let team_file = dir.path().join("config/team.toml");
-    let team_file = team_file.to_string_lossy().into_owned();
-    let started = run_binary(
-        dir.path(),
-        &["team", "up", "--detach", "--file", &team_file],
-        &[],
-    )?;
-    assert!(
-        started.status.success(),
-        "team up output: {}",
-        String::from_utf8_lossy(&started.stderr)
-    );
 
     let mut attached = PtyHarness::spawn(&cli_args(dir.path(), &["attach", "s1"]), dir.path())?;
     attached.send(&[2, b'w'])?;
@@ -264,25 +253,13 @@ async fn picker_folds_teams_and_filters() -> anyhow::Result<()> {
         ),
         ("gamma", [("ga-1", "sleep 30"), ("ga-2", "sleep 30")]),
     ] {
-        let path = dir.path().join(format!("{team}.toml"));
         let mut file = format!("team = \"{team}\"\n");
         for (name, command) in sessions {
             file.push_str(&format!(
                 "[[session]]\nname = \"{name}\"\ncommand = [\"sh\", \"-c\", \"{command}\"]\n"
             ));
         }
-        std::fs::write(&path, file)?;
-        let path = path.to_string_lossy().into_owned();
-        let started = run_binary(
-            dir.path(),
-            &["team", "up", "--detach", "--file", &path],
-            &[],
-        )?;
-        assert!(
-            started.status.success(),
-            "team up {team} output: {}",
-            String::from_utf8_lossy(&started.stderr)
-        );
+        team_up(dir.path(), &format!("{team}.toml"), &file)?;
     }
 
     let mut attached = PtyHarness::spawn(&cli_args(dir.path(), &["attach", "s1"]), dir.path())?;

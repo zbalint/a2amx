@@ -63,3 +63,25 @@ Tests 2 to 5 each carry the old waits on their way in and a detach on their way 
 - Whole-tree scan `scripts/codescene-count.sh compare target/scratch/cand-3j139 target/scratch/cand-3j140`: both Large Method rows gone; no row added anywhere.
 - `cargo clippy --all-targets -- -D warnings`, `cargo fmt --check`, `git diff --check` clean; no added suppression.
 - Tester mutation pass: `team_up` drops `--detach`, ignores the exit code (unobservable if no test makes it fail); test 1's expected row counts (5 rows vs 6), rule presence; test 2's click column (30 to 18, which must stay on alpha) and the `^B 3` expectation and the X10 click bytes; test 3's expected `^[[<` forwarding string; test 4's expected detach id; test 5's expected rule row and the `ALPHA` first-row check; test 6's `team demo` absence; the resize test's expected `Resize` frame rows (8 to 9). A mutant that deletes an assertion is `unobservable`. Product-side (scratch snapshot, bounded): the team-line click handler selects the wrong session; the status toggle stops clearing row 2.
+
+## Review record
+
+Models: architect Claude Sonnet 5.5; consultant Claude Opus 5.5; developer Antigravity CLI, Gemini Helium (Medium); tester OMP, openai-codex/gpt-5.6-luna. BLOCKED/amend cycles: 0.
+
+| Found at | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| Draft review | consultant (Opus 5.5) | A lost pin: the old forwarding checks ran on alpha after a switch away and back, pinning mouse mode on re-attach | Test 3 starts with `^B 2` / `^B 1`; the tester later showed removing that prelude cannot fail the test (`unobservable`, see below) |
+| Draft review | consultant | False claim: "the ids after a switch" lost (test 4 keeps `s2`); the real lost pins were different | §1 sentence corrected |
+| Draft review | consultant | Test 2's "gap past the names" at column 18 is alpha's own cell; "ALPHA on row 2" was row 3 | Corrected in the spec |
+| Draft review | consultant | `docs/verification-debt.md:135` names the old test as a mutant's killer | Renamed to test 1 in the acceptance commit |
+| Draft review | consultant | Test names too long for the 100-column limit (105, 109) | Shortened |
+| Architect review | architect (Sonnet 5.5) | The spec said the resize test reaches 44 lines; the developer's result is 53 non-blank (the row cleared anyway) | Recorded; the claim counted statements, not lines |
+| Tester pass | tester (gpt-5.6-luna) | First baseline used a wrong relative runner path and one mutant omitted an argument; both corrected before any evidence was taken | Disclosed, redone |
+
+Times: not measured for this spec.
+
+Mutants (tester, 20 run, scratch snapshot, soft `ulimit -S -u`, process guard never exceeded, diff checksum unchanged): 18 killed, including both product-side mutants (the team-line click selecting the wrong session, killed by test 2; the status toggle not clearing the rule row, killed by `status_toggle_clears_team_row_without_session_output`). Survivors: `team_up` without `--detach` (`equivalent`: `src/commands/team.rs:731-733` attaches only on a terminal with an attach id, and `run_binary` is not a terminal), `team_up` ignoring the exit status (`unobservable`: no fixture makes team up fail), and test 3 without the `^B 2` / `^B 1` prelude (`unobservable`: a removed step adds a precondition and cannot make the test fail). The last one means the re-attach mouse-mode pin the consultant named is stated in the test but not independently killed: recorded in `docs/verification-debt.md` as a gap with the file and what would close it (a mutant of the client that drops the re-sent mouse mode on re-attach, which needs a product seam). No other removed assertion was found.
+
+CodeScene: 327 to 325; both Large Method rows cleared, no row added. Tags: `engineering`: one `team_up` helper for four copies of the same operation; a 190-line test split into six along its behaviors; three exact frame waits through the existing helper. Design read: one responsibility per test, `DEMO_TEAM` named const, no pass-through helper.
+
+Fresh checks (architect): full `cargo test` exit 0, 75 `test result: ok`, 0 failed; clippy `-D warnings`, `cargo fmt --check` and `git diff --check` clean; no added suppressions.

@@ -50,6 +50,20 @@ fn new_detached_shell(home: &Path, name: Option<&str>, script: &str) -> anyhow::
     Ok(screen)
 }
 
+/// Writes `toml` to `file_name` under `home` and brings the team up detached; the command must succeed.
+fn team_up(home: &Path, file_name: &str, toml: &str) -> anyhow::Result<()> {
+    let team_file = home.join(file_name);
+    std::fs::write(&team_file, toml)?;
+    let team_file = team_file.to_string_lossy().into_owned();
+    let output = run_binary(home, &["team", "up", "--detach", "--file", &team_file], &[])?;
+    anyhow::ensure!(
+        output.status.success(),
+        "team up {file_name} output: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    Ok(())
+}
+
 fn run_binary(
     home: &Path,
     command: &[&str],
