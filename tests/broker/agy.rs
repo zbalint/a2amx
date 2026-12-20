@@ -1,23 +1,26 @@
 use super::*;
 
-async fn agy_reset_target(
-    admin: &mut Client,
-    harness: Harness,
-    above: &str,
-    composer: &str,
-    deliver: Option<Deliver>,
-    post_input: Option<&str>,
-) -> String {
+/// The shell command a fake agy target runs: it paints `above`, the composer rules and
+/// `composer`, and, when `redraw` is given, repaints once the first input byte arrives.
+fn agy_screen_command(above: &str, composer: &str, redraw: Option<&str>) -> String {
     let rules = "─".repeat(40);
-    let redraw = post_input.unwrap_or("");
-    let command = format!(
+    let redraw = redraw.unwrap_or("");
+    format!(
         "stty raw -echo; printf '\\033[2J\\033[?2004h\\033[1;1H{above}\\033[2;1H{rules}\\033[3;1H> {composer}\\033[4;1H{rules}\\033[3;3H\\033[?25h'; {} exec cat >/dev/null",
         if redraw.is_empty() {
             String::new()
         } else {
             format!("head -c 1 >/dev/null; printf '{redraw}';")
         }
-    );
+    )
+}
+
+async fn agy_reset_target(
+    admin: &mut Client,
+    harness: Harness,
+    deliver: Option<Deliver>,
+    command: String,
+) -> String {
     match admin
         .request(Request::NewSession(NewSession {
             argv: vec!["sh".into(), "-c".into(), command],
@@ -79,18 +82,14 @@ struct AgyFixture {
 
 impl AgyFixture {
     async fn start(harness: Harness, above: &str, composer: &str) -> Self {
+        Self::start_with(harness, agy_screen_command(above, composer, None)).await
+    }
+
+    async fn start_with(harness: Harness, command: String) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let daemon = common::start_daemon_in(dir.path(), Some("host-a"), Limits::default()).await;
         let mut admin = Client::connect(dir.path()).await.unwrap();
-        let target = agy_reset_target(
-            &mut admin,
-            harness,
-            above,
-            composer,
-            Some(Deliver::Auto),
-            None,
-        )
-        .await;
+        let target = agy_reset_target(&mut admin, harness, Some(Deliver::Auto), command).await;
         wait_claude_ready(dir.path(), &target).await;
         Self {
             admin,
@@ -142,6 +141,16 @@ impl AgyFixture {
         assert_eq!(info.reset.reason.as_deref(), Some("turn in flight"));
     }
 
+    async fn assert_reset_rejected_composer_not_empty(&self) {
+        reset_rejection_admin(
+            self.dir.path(),
+            &self.target,
+            "draft_present",
+            "composer not empty",
+        )
+        .await;
+    }
+
     async fn finish(self) {
         self.daemon.shutdown().await.unwrap();
     }
@@ -153,7 +162,13 @@ async fn agy_default_delivery_is_auto() {
     let daemon = common::start_daemon_in(dir.path(), Some("host-a"), Limits::default()).await;
     let mut admin = Client::connect(dir.path()).await.unwrap();
     let (_, _, mut sender) = hold_session(&mut admin, dir.path(), Some("sender")).await;
-    let target = agy_reset_target(&mut admin, Harness::Agy, "", "", None, None).await;
+    let target = agy_reset_target(
+        &mut admin,
+        Harness::Agy,
+        None,
+        agy_screen_command("", "", None),
+    )
+    .await;
     wait_claude_ready(dir.path(), &target).await;
     let Response::Explain { info } = admin
         .request(Request::Explain {
@@ -180,13 +195,7 @@ async fn agy_default_delivery_is_auto() {
 #[tokio::test]
 async fn reset_nonempty_agy_composer_without_hold_is_rejected() {
     let f = AgyFixture::start(Harness::Agy, "", "draft").await;
-    reset_rejection_admin(
-        f.dir.path(),
-        &f.target,
-        "draft_present",
-        "composer not empty",
-    )
-    .await;
+    f.assert_reset_rejected_composer_not_empty().await;
     f.finish().await;
 }
 
@@ -268,58 +277,36 @@ async fn reset_nonempty_agy_composer_stays_held_after_margin() {
 
 #[tokio::test]
 async fn agy_delivery_recheck_with_pasted_composer_is_submitted() {
-    let dir = tempfile::tempdir().unwrap();
-    let daemon = common::start_daemon_in(dir.path(), Some("host-a"), Limits::default()).await;
-    let mut admin = Client::connect(dir.path()).await.unwrap();
-    let (_, _, mut sender) = hold_session(&mut admin, dir.path(), Some("sender")).await;
     let redraw = "\\033[3;3Hpasted envelope\\033[3;18H";
-    let target = agy_reset_target(
-        &mut admin,
-        Harness::Agy,
-        "",
-        "",
-        Some(Deliver::Auto),
-        Some(redraw),
-    )
-    .await;
-    wait_claude_ready(dir.path(), &target).await;
+    let mut f =
+        AgyFixture::start_with(Harness::Agy, agy_screen_command("", "", Some(redraw))).await;
+    let mut sender = f.sender().await;
     accepted(
         send(&mut sender, "agy-target@host-a", "subject", "body").await,
         "m_1",
         None,
     );
-    wait_screen_contains(dir.path(), &target, "pasted envelope").await;
+    wait_screen_contains(f.dir.path(), &f.target, "pasted envelope").await;
     let message = wait_status(&mut sender, "m_1", |message| message.state == "submitted").await;
     assert_eq!(message.state, "submitted");
-    daemon.shutdown().await.unwrap();
+    f.finish().await;
 }
 
 #[tokio::test]
 async fn agy_delivery_recheck_without_composer_is_unsubmitted() {
-    let dir = tempfile::tempdir().unwrap();
-    let daemon = common::start_daemon_in(dir.path(), Some("host-a"), Limits::default()).await;
-    let mut admin = Client::connect(dir.path()).await.unwrap();
-    let (_, _, mut sender) = hold_session(&mut admin, dir.path(), Some("sender")).await;
     let redraw = "\\033[2J\\033[?25l\\033[2;1HMCP\\033[3;1H> 1. Yes, allow tool call";
-    let target = agy_reset_target(
-        &mut admin,
-        Harness::Agy,
-        "",
-        "",
-        Some(Deliver::Auto),
-        Some(redraw),
-    )
-    .await;
-    wait_claude_ready(dir.path(), &target).await;
+    let mut f =
+        AgyFixture::start_with(Harness::Agy, agy_screen_command("", "", Some(redraw))).await;
+    let mut sender = f.sender().await;
     accepted(
         send(&mut sender, "agy-target@host-a", "subject", "body").await,
         "m_1",
         None,
     );
-    wait_screen_contains(dir.path(), &target, "MCP").await;
+    wait_screen_contains(f.dir.path(), &f.target, "MCP").await;
     let message = wait_status(&mut sender, "m_1", |message| message.state == "unsubmitted").await;
     assert_eq!(message.detail.as_deref(), Some("screen_not_ready"));
-    daemon.shutdown().await.unwrap();
+    f.finish().await;
 }
 
 #[tokio::test]
@@ -353,13 +340,7 @@ async fn reset_agy_turn_in_flight_queued_row_is_rejected_busy() {
 #[tokio::test]
 async fn reset_agy_turn_in_flight_with_draft_is_rejected_draft_present() {
     let f = AgyFixture::start(Harness::Agy, "⣷  Working...", "draft").await;
-    reset_rejection_admin(
-        f.dir.path(),
-        &f.target,
-        "draft_present",
-        "composer not empty",
-    )
-    .await;
+    f.assert_reset_rejected_composer_not_empty().await;
     f.finish().await;
 }
 

@@ -93,3 +93,26 @@ Order change to note: in the two recheck tests the sender session is now created
 - `rg -n "#\[allow|NOSONAR|nosemgrep" tests/broker` adds nothing.
 - Whole-tree scan against `target/scratch/cand-3j130`: `agy.rs:3` and the two recheck duplication rows cleared; `:181` and `:354` read, and recorded if they remain; nothing added.
 - Tester pass in a scratch snapshot: hand mutants of the tests' own helper (not `src/`): `agy_screen_command` drops the redraw clause (the two recheck tests must fail); `agy_screen_command` swaps `above` and `composer` (expected: the four tests with a `"draft"` composer and the busy tests fail, the Generic spinner test survives; name them); `start_with` uses `Some(Deliver::Hold)`; `start_with` passes `None` instead of `Some(Deliver::Auto)` (expected equivalent: the agy default is Auto, pinned by `agy_default_delivery_is_auto`); and src mutants: `src/session.rs:648` the `screen_not_ready` branch; `src/session/reset.rs` `agy_gate_reason` (about `:135-149`, the `DRAFT_PRESENT` "composer not empty" and `BUSY` "turn in flight" results), `STALE_DRAFT_MARGIN` (`:11`) and `human_draft_is_quiet` (`:78-83`) run with `cargo test --test broker agy` or, for the reset family, `cargo test --test broker reset`, each against the old and the new file. Each converted test passes alone twice. The tester uses `ulimit -S -u` only (never plain `ulimit -u`), deletes only paths it created, and leaves the owner's `AGENTS.md` alone.
+
+## Review record
+
+Models: architect Claude Sonnet 5.5; consultant Claude Opus 5.5; developer Antigravity CLI, Gemini Helium (Medium); tester OMP, openai-codex/gpt-5.6-luna (advisor model not exposed).
+
+BLOCKED/amend cycles: 0.
+
+| Where found | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| draft review | consultant (Opus 5.5) | the 6-argument finding was already accepted in spec 3j62, which named the reopen condition; the draft did not cite it | section 1 cites 3j62 and says what is new (pure builder split by role, redraw tests folded into the fixture) |
+| draft review | consultant | the recheck pair had no fallback if a duplication row remained; no ban on a further helper | fallback and ban added to section 1 |
+| draft review | consultant | tester mutant anchors named `src/session.rs` for gates that live in `src/session/reset.rs` | anchors corrected to `agy_gate_reason`, `STALE_DRAFT_MARGIN`, `human_draft_is_quiet` |
+| draft review | consultant | the `None` delivery mutant was called unobservable; it is equivalent (agy default is Auto, pinned) | wording corrected |
+| draft review | consultant | the new method name `..._for_composer_draft` could be confused with the `human_draft` hold reason | renamed `assert_reset_rejected_composer_not_empty`, tagged `cs-driven` |
+| architect review | architect | the scan shows one new row, `String Heavy Function Arguments` on `agy_screen_command` (three text inputs by nature), which section 1 had named as a risk to record | recorded as accepted; net 352 to 348; see CodeScene below |
+
+Times: not measured for this spec.
+
+Mutants (tester, scratch snapshot, `ulimit -S -u`, all isolated): 11 run. Killed: redraw clause dropped (both recheck tests), above/composer swap (7 tests; the Generic spinner test survives, expected), `start_with` Hold (5 tests), `screen_not_ready` branch (recheck-unsubmitted test, new and old file), `DRAFT_PRESENT` and `BUSY` results (2 and 2 tests), `STALE_DRAFT_MARGIN`, `human_draft_is_quiet`, and two wrong-expectation mutants of the new assertion method. One survivor: `start_with` passing `None` instead of `Some(Deliver::Auto)`, equivalent (the default is Auto, pinned by `agy_default_delivery_is_auto`). The sender-before-target order has no seam, classified unobservable (precedent in `agy_delivery_while_turn_in_flight_is_submitted`). The src mutants were run on the old and the new file: no killing power lost.
+
+CodeScene (whole tree, `scripts/codescene-count.sh`): 352 to 348. `tests/broker/agy.rs`: Code Duplication 4 to 0, Excess Number of Function Arguments 1 to 0, String Heavy Function Arguments 0 to 1 (`agy_screen_command`, `agy.rs:1`). Tags: the builder split and the fixture reuse are `engineering`; `assert_reset_rejected_composer_not_empty` is `cs-driven` (fixed-argument call over `reset_rejection_admin`, two callers, named by the reason it pins). The new String Heavy row is recorded as accepted: three text inputs are the helper's whole job, and a parameter object was rejected in 3j62 and again here.
+
+Fresh checks (architect): `cargo fmt --check`, `git diff --check`, `cargo clippy --all-targets -- -D warnings` clean; no new suppressions; full `cargo test` exit 0, 75 `test result: ok`, 0 failed.
