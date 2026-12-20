@@ -72,3 +72,18 @@ Low Cohesion: the three mouse tests (`assert_viewer_mouse_is_not_forwarded`, `vi
 - Whole-tree scan `scripts/codescene-count.sh compare target/scratch/cand-3j138 target/scratch/cand-3j139`: the two Large Method rows gone; the Low Cohesion row gone (or recorded as a candidate, see §1); no row added anywhere.
 - `cargo clippy --all-targets -- -D warnings`, `cargo fmt --check`, `git diff --check` clean; no added suppression.
 - Tester mutation pass (a mutant that deletes an assertion is `unobservable`): `wait_for_frame` waits for `viewer: false` (killed by any viewer test); `count_frames` counts every frame (killed by test 1's exactly-one count); test 1's expected count 1 to 2; test 2's expected `Redraw` replaced by `Detach`, and its mode-count expectation changed to `+1`; test 3's mode-count expectation changed to `+1`; `assert_viewer_mouse_is_not_forwarded`'s expected resize count off by one; product-side (scratch snapshot, bounded): `src/attach/model.rs` viewer keypress toggles back to interactive (test 2 must kill it through the `Mode` count) and the overlay expiry stops sending `Redraw` (test 2).
+
+## Amendment 1 (architect, after the first scan)
+
+The whole-tree scan of the first implementation (`target/scratch/cand-3j139` against `cand-3j138`) cleared both Large Method rows (329 to 329 only because it added two rows): two new Code Duplication rows at `viewer.rs:88` and `viewer.rs:146`, the tests 2 and 3 of §1, which both end in the same three asserts. The spec asked for those asserts in both tests, so the duplication is the spec's own: it is the same domain rule ("a viewer forwards nothing") stated twice. The Low Cohesion row at `viewer.rs:1` did not clear; per §1 it becomes a false-positive candidate (row 24), no further split.
+
+Change (scope: `tests/attach_cli/viewer.rs` only): add one private helper in `viewer.rs`, above test 2:
+
+```rust
+/// A viewer forwards nothing to the session: no `Release` or `Input` frame, and no `Mode` frame beyond the `mode_frame_count` taken once the viewer was on.
+fn assert_viewer_forwarded_nothing(daemon: &FakeDaemon, mode_frame_count: usize)
+```
+
+with the body being the three asserts of test 3 today (the `Mode` count equal to `mode_frame_count`, no `Release`, no `Input`, each with its current failure message built from `daemon.frames()`). Tests 2 and 3 call it in place of their three asserts. Test 2 keeps its `Redraw` assert (which reads its own `frames`). Nothing else changes; the helper has two callers now, and the three viewer mouse asserts (`viewer_mouse.rs`) say something different (`Input` only, message "mouse frame") and stay.
+
+Acceptance addition: the scan compared to `cand-3j138` shows no Code Duplication row added on `viewer.rs`. If a row remains after the helper, report it with the lines `cs` names; do not extend the helper to the setup block without a new amendment. The hand counts of §1 drop by about 14 lines each for tests 2 and 3.
