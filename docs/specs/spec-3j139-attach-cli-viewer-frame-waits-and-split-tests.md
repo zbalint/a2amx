@@ -87,3 +87,25 @@ fn assert_viewer_forwarded_nothing(daemon: &FakeDaemon, mode_frame_count: usize)
 with the body being the three asserts of test 3 today (the `Mode` count equal to `mode_frame_count`, no `Release`, no `Input`, each with its current failure message built from `daemon.frames()`). Tests 2 and 3 call it in place of their three asserts. Test 2 keeps its `Redraw` assert (which reads its own `frames`). Nothing else changes; the helper has two callers now, and the three viewer mouse asserts (`viewer_mouse.rs`) say something different (`Input` only, message "mouse frame") and stay.
 
 Acceptance addition: the scan compared to `cand-3j138` shows no Code Duplication row added on `viewer.rs`. If a row remains after the helper, report it with the lines `cs` names; do not extend the helper to the setup block without a new amendment. The hand counts of §1 drop by about 14 lines each for tests 2 and 3.
+
+## Review record
+
+Models: architect Claude Sonnet 5.5; consultant Claude Opus 5.5; developer Antigravity CLI, Gemini Helium (Medium); tester OMP, openai-codex/gpt-5.6-luna. BLOCKED/amend cycles: 0 BLOCKED, 1 amendment (architect-initiated after the first scan).
+
+| Found at | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| Draft review | consultant (Opus 5.5) | The split lost a pin: the old `Mode` count covered every action, the new tests 2 and 3 would have covered only the picker and focus report | Test 2 takes the count right after setup and asserts it unchanged |
+| Draft review | consultant | "9 identical wait blocks" was true only at one indent; 11 exist (two inside `tokio::time::timeout`) | Claim corrected, all 11 adopted |
+| Draft review | consultant | Test 1's name was wrong (the toggle sends no `Resize`; the one `Resize` comes from the terminal resize) and too long for rustfmt | Renamed `viewer_terminal_resize_sends_exactly_one_resize_frame` |
+| Draft review | consultant | Mutation list mapped mutants to the wrong tests; one mutant mutated the test, not the code | Mutation list rewritten per test |
+| Architect scan | architect (Sonnet 5.5) | The spec's own design asked for the same three asserts in tests 2 and 3, adding two Code Duplication rows (an architect miss in the spec) | Amendment 1: one `assert_viewer_forwarded_nothing` helper with two callers |
+| Architect scan | architect | The `:1` Low Cohesion row stayed after the mouse tests moved (the spec had named this fallback) | False-positive candidate row 24 |
+| Tester pass | tester (gpt-5.6-luna) | First baseline used `--exact` with unqualified names and ran 0 tests; disclosed and redone with substring filters | Recovered |
+
+Times: not measured for this spec.
+
+Mutants (tester, 13 run, scratch snapshot, soft `ulimit -S -u`, process guard never exceeded, diff checksum unchanged): killed: `wait_for_frame` waiting for the wrong frame; `count_frames` ignoring its predicate; test 1's expected count and expected resize rows; test 2's `Redraw` replaced by `Detach`; the helper's `Mode` count `+1` (killed by tests 2 and 3 independently); the mouse helper's expected resize count; both `tokio::time::timeout` adoptions; product-side, a viewer key toggling back to interactive, and the overlay expiry not sending `Redraw` (both killed by test 2). Survivors, both `unobservable`: the helper's `Input` matcher narrowed (no test makes a viewer forward input), and test 3 without the focus-out report (a removed step). No ledger rows. Not pinned by the split tests, and recorded as accepted: the stage-1 resize before the overlay sequence, and the picker round trip after an expired overlay.
+
+CodeScene: 329 to 327; both `viewer.rs` Large Method rows cleared; the Low Cohesion row remains (candidate 24). Tags: `engineering`: two `FakeDaemon` methods replacing eleven hand-written wait blocks and six count chains, a toggle test split along its three behaviors, and one assertion helper for a rule stated in two tests; the move of the mouse tests to `viewer_mouse.rs` is `engineering` as a topic split but did not clear its target row. Design read: one responsibility per method and per test; no pass-through helper.
+
+Fresh checks (architect): full `cargo test` exit 0, 75 `test result: ok`, 0 failed; clippy `-D warnings`, `cargo fmt --check` and `git diff --check` clean; no added suppressions.

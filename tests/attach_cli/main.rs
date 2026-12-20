@@ -208,6 +208,20 @@ impl FakeDaemon {
             Err(poisoned) => poisoned.into_inner().clone(),
         }
     }
+
+    /// Waits until the client has sent `wanted` to the fake daemon.
+    async fn wait_for_frame(&self, wanted: ClientFrame) {
+        eventually(|| {
+            let seen = self.frames().contains(&wanted);
+            async move { seen.then_some(()) }
+        })
+        .await;
+    }
+
+    /// Counts the frames the client has sent that satisfy `counted`.
+    fn count_frames(&self, counted: impl Fn(&ClientFrame) -> bool) -> usize {
+        self.frames().iter().filter(|frame| counted(frame)).count()
+    }
     fn schedule_data_after(&self, delay: Duration) {
         match self.data_after.lock() {
             Ok(mut value) => *value = Some(delay),
@@ -453,3 +467,4 @@ mod picker;
 mod scroll_and_mouse;
 mod status_and_team_line;
 mod viewer;
+mod viewer_mouse;

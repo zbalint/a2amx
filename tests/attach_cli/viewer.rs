@@ -48,22 +48,15 @@ async fn attach_viewer_sends_no_resize_frame() -> anyhow::Result<()> {
     Ok(())
 }
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn viewer_toggle_blocks_input_shows_overlay_and_resizes() -> anyhow::Result<()> {
+async fn viewer_terminal_resize_sends_exactly_one_resize_frame() -> anyhow::Result<()> {
     let (dir, daemon, server) = start_fake_daemon(None).await?;
     let mut attached = PtyHarness::spawn(&cli_args(dir.path(), &["attach", "s1"]), dir.path())?;
     attached.wait_for_text("ALPHA", WAIT)?;
 
     attached.send(&[2, b'v'])?;
-    eventually(|| {
-        let frames = daemon.frames();
-        async move {
-            frames
-                .iter()
-                .any(|frame| matches!(frame, ClientFrame::Mode { viewer: true }))
-                .then_some(())
-        }
-    })
-    .await;
+    daemon
+        .wait_for_frame(ClientFrame::Mode { viewer: true })
+        .await;
     attached.wait_for_text("VIEW", WAIT)?;
     let raw_before_resize = attached.raw_output().len();
     attached.resize(90, 24)?;
@@ -77,61 +70,25 @@ async fn viewer_toggle_blocks_input_shows_overlay_and_resizes() -> anyhow::Resul
     })
     .await;
     assert_eq!(
-        daemon
-            .frames()
-            .iter()
-            .filter(|frame| matches!(frame, ClientFrame::Resize { .. }))
-            .count(),
+        daemon.count_frames(|frame| matches!(frame, ClientFrame::Resize { .. })),
         1,
         "viewer resize did not send exactly one daemon frame: {:?}",
         daemon.frames()
     );
-    attached.send(b"\x1b[<0;10")?;
-    attached.send(b";5M")?;
 
-    let mode_frame_count = daemon
-        .frames()
-        .iter()
-        .filter(|frame| matches!(frame, ClientFrame::Mode { .. }))
-        .count();
-    attached.send(b"x")?;
-    attached.wait_for_text("VIEW MODE", WAIT)?;
-    attached.send(b"\x1b[200~paste\x1b[201~")?;
-    attached.send(&[2, b'r'])?;
-    attached.wait_for_text("VIEW MODE", WAIT)?;
-    attached.send(b"\x1b[<0;10")?;
-    attached.send(b";5M")?;
-    eventually(|| {
-        let absent = !attached.screen_text().contains("VIEW MODE");
-        async move { absent.then_some(()) }
-    })
-    .await;
-    assert!(
-        daemon
-            .frames()
-            .iter()
-            .any(|frame| matches!(frame, ClientFrame::Redraw)),
-        "overlay expiry did not request a repaint: {:?}",
-        daemon.frames()
-    );
-    attached.send(b"\x1b[O")?;
-    attached.send(&[2, b'w'])?;
-    attached.wait_for_text("a2amx sessions:", WAIT)?;
-    attached.send(b"\x1b")?;
-    eventually(|| {
-        let screen = attached.screen_text();
-        async move {
-            (screen.contains("ALPHA") && screen.contains("VIEW") && !screen.contains("VIEW MODE"))
-                .then_some(())
-        }
-    })
-    .await;
+    attached.send(&[2, b'd'])?;
+    attached.wait_for_text("[detached from s1]", WAIT)?;
+    assert_eq!(attached.wait_exit(WAIT)?, 0);
+    server.abort();
+    let _ = server.await;
+    Ok(())
+}
+
+/// A viewer forwards nothing to the session: no `Release` or `Input` frame, and no `Mode` frame beyond the `mode_frame_count` taken once the viewer was on.
+fn assert_viewer_forwarded_nothing(daemon: &FakeDaemon, mode_frame_count: usize) {
     let frames = daemon.frames();
     assert_eq!(
-        frames
-            .iter()
-            .filter(|frame| matches!(frame, ClientFrame::Mode { .. }))
-            .count(),
+        daemon.count_frames(|frame| matches!(frame, ClientFrame::Mode { .. })),
         mode_frame_count
     );
     assert!(
@@ -146,6 +103,76 @@ async fn viewer_toggle_blocks_input_shows_overlay_and_resizes() -> anyhow::Resul
             .any(|frame| matches!(frame, ClientFrame::Input(_))),
         "viewer forwarded an input frame: {frames:?}"
     );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn viewer_blocks_input_and_the_overlay_expiry_requests_a_repaint() -> anyhow::Result<()> {
+    let (dir, daemon, server) = start_fake_daemon(None).await?;
+    let mut attached = PtyHarness::spawn(&cli_args(dir.path(), &["attach", "s1"]), dir.path())?;
+    attached.wait_for_text("ALPHA", WAIT)?;
+
+    attached.send(&[2, b'v'])?;
+    daemon
+        .wait_for_frame(ClientFrame::Mode { viewer: true })
+        .await;
+    attached.wait_for_text("VIEW", WAIT)?;
+    let mode_frame_count = daemon.count_frames(|frame| matches!(frame, ClientFrame::Mode { .. }));
+    attached.send(b"\x1b[<0;10")?;
+    attached.send(b";5M")?;
+    attached.send(b"x")?;
+    attached.wait_for_text("VIEW MODE", WAIT)?;
+    attached.send(b"\x1b[200~paste\x1b[201~")?;
+    attached.send(&[2, b'r'])?;
+    attached.wait_for_text("VIEW MODE", WAIT)?;
+    attached.send(b"\x1b[<0;10")?;
+    attached.send(b";5M")?;
+    eventually(|| {
+        let absent = !attached.screen_text().contains("VIEW MODE");
+        async move { absent.then_some(()) }
+    })
+    .await;
+    let frames = daemon.frames();
+    assert!(
+        frames
+            .iter()
+            .any(|frame| matches!(frame, ClientFrame::Redraw)),
+        "overlay expiry did not request a repaint: {frames:?}"
+    );
+    assert_viewer_forwarded_nothing(&daemon, mode_frame_count);
+
+    attached.send(&[2, b'd'])?;
+    attached.wait_for_text("[detached from s1]", WAIT)?;
+    assert_eq!(attached.wait_exit(WAIT)?, 0);
+    server.abort();
+    let _ = server.await;
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn viewer_focus_report_and_picker_round_trip_send_no_mode_frame() -> anyhow::Result<()> {
+    let (dir, daemon, server) = start_fake_daemon(None).await?;
+    let mut attached = PtyHarness::spawn(&cli_args(dir.path(), &["attach", "s1"]), dir.path())?;
+    attached.wait_for_text("ALPHA", WAIT)?;
+
+    attached.send(&[2, b'v'])?;
+    daemon
+        .wait_for_frame(ClientFrame::Mode { viewer: true })
+        .await;
+    attached.wait_for_text("VIEW", WAIT)?;
+    let mode_frame_count = daemon.count_frames(|frame| matches!(frame, ClientFrame::Mode { .. }));
+    attached.send(b"\x1b[O")?;
+    attached.send(&[2, b'w'])?;
+    attached.wait_for_text("a2amx sessions:", WAIT)?;
+    attached.send(b"\x1b")?;
+    eventually(|| {
+        let screen = attached.screen_text();
+        async move {
+            (screen.contains("ALPHA") && screen.contains("VIEW") && !screen.contains("VIEW MODE"))
+                .then_some(())
+        }
+    })
+    .await;
+    assert_viewer_forwarded_nothing(&daemon, mode_frame_count);
 
     attached.send(&[2, b'd'])?;
     attached.wait_for_text("[detached from s1]", WAIT)?;
@@ -200,16 +227,9 @@ async fn viewer_idle_switches_once_and_toggle_redraws_after_overlay() -> anyhow:
         dir.path(),
     )?;
     attached.wait_for_text("ALPHA", WAIT)?;
-    eventually(|| {
-        let frames = daemon.frames();
-        async move {
-            frames
-                .iter()
-                .any(|frame| matches!(frame, ClientFrame::Mode { viewer: true }))
-                .then_some(())
-        }
-    })
-    .await;
+    daemon
+        .wait_for_frame(ClientFrame::Mode { viewer: true })
+        .await;
     attached.send(b"x")?;
     attached.wait_for_text("VIEW MODE", WAIT)?;
     attached.send(&[2, b'v'])?;
@@ -276,15 +296,7 @@ async fn viewer_idle_switch_ignores_daemon_data() -> anyhow::Result<()> {
     attached.wait_for_text("scheduled daemon data", WAIT)?;
     tokio::time::timeout(
         Duration::from_secs(2),
-        eventually(|| {
-            let frames = daemon.frames();
-            async move {
-                frames
-                    .iter()
-                    .any(|frame| matches!(frame, ClientFrame::Mode { viewer: true }))
-                    .then_some(())
-            }
-        }),
+        daemon.wait_for_frame(ClientFrame::Mode { viewer: true }),
     )
     .await?;
     attached.send(&[2, b'd'])?;
@@ -329,15 +341,7 @@ async fn interactive_focus_report_forwards_without_resetting_idle_clock() -> any
     .await;
     tokio::time::timeout(
         Duration::from_secs(2),
-        eventually(|| {
-            let frames = daemon.frames();
-            async move {
-                frames
-                    .iter()
-                    .any(|frame| matches!(frame, ClientFrame::Mode { viewer: true }))
-                    .then_some(())
-            }
-        }),
+        daemon.wait_for_frame(ClientFrame::Mode { viewer: true }),
     )
     .await?;
     attached.send(&[2, b'd'])?;
@@ -354,16 +358,9 @@ async fn viewer_focus_report_does_not_show_overlay() -> anyhow::Result<()> {
     let mut attached = PtyHarness::spawn(&cli_args(dir.path(), &["attach", "s1"]), dir.path())?;
     attached.wait_for_text("ALPHA", WAIT)?;
     attached.send(&[2, b'v'])?;
-    eventually(|| {
-        let frames = daemon.frames();
-        async move {
-            frames
-                .iter()
-                .any(|frame| matches!(frame, ClientFrame::Mode { viewer: true }))
-                .then_some(())
-        }
-    })
-    .await;
+    daemon
+        .wait_for_frame(ClientFrame::Mode { viewer: true })
+        .await;
     attached.wait_for_text("VIEW", WAIT)?;
     assert!(!attached.screen_text().contains("VIEW MODE"));
     let raw_before = attached.raw_output().len();
@@ -409,16 +406,9 @@ async fn viewer_status_toggle_same_top_rows_sends_resize_and_redraws() -> anyhow
     let mut attached = PtyHarness::spawn(&cli_args(dir.path(), &["attach", "s1"]), dir.path())?;
     attached.wait_for_text("ALPHA", WAIT)?;
     attached.send(&[2, b'v'])?;
-    eventually(|| {
-        let frames = daemon.frames();
-        async move {
-            frames
-                .iter()
-                .any(|frame| matches!(frame, ClientFrame::Mode { viewer: true }))
-                .then_some(())
-        }
-    })
-    .await;
+    daemon
+        .wait_for_frame(ClientFrame::Mode { viewer: true })
+        .await;
     attached.wait_for_text("VIEW", WAIT)?;
     let frames_before_hide = daemon.frames().len();
 
@@ -467,16 +457,9 @@ async fn viewer_picker_switch_and_status_toggle_keep_viewer_attach() -> anyhow::
     let mut attached = PtyHarness::spawn(&cli_args(dir.path(), &["attach", "s1"]), dir.path())?;
     attached.wait_for_text("ALPHA", WAIT)?;
     attached.send(&[2, b'v'])?;
-    eventually(|| {
-        let frames = daemon.frames();
-        async move {
-            frames
-                .iter()
-                .any(|frame| matches!(frame, ClientFrame::Mode { viewer: true }))
-                .then_some(())
-        }
-    })
-    .await;
+    daemon
+        .wait_for_frame(ClientFrame::Mode { viewer: true })
+        .await;
     attached.send(&[2, b'w'])?;
     attached.wait_for_text("a2amx sessions:", WAIT)?;
     attached.send(b"\x1b")?;
@@ -527,16 +510,9 @@ async fn viewer_switch_sends_corrective_resize_when_team_rows_refused() -> anyho
     let mut attached = PtyHarness::spawn(&cli_args(dir.path(), &["attach", "s1"]), dir.path())?;
     attached.wait_for_text("ALPHA", WAIT)?;
     attached.send(&[2, b'v'])?;
-    eventually(|| {
-        let frames = daemon.frames();
-        async move {
-            frames
-                .iter()
-                .any(|frame| matches!(frame, ClientFrame::Mode { viewer: true }))
-                .then_some(())
-        }
-    })
-    .await;
+    daemon
+        .wait_for_frame(ClientFrame::Mode { viewer: true })
+        .await;
     let frames_before_switch = daemon.frames().len();
     attached.send(&[2, b'w'])?;
     attached.wait_for_text("a2amx sessions:", WAIT)?;
@@ -558,124 +534,6 @@ async fn viewer_switch_sends_corrective_resize_when_team_rows_refused() -> anyho
     Ok(())
 }
 
-async fn assert_viewer_mouse_is_not_forwarded(top_rows: Option<u16>) -> anyhow::Result<()> {
-    let (dir, daemon, server) = start_fake_daemon(top_rows).await?;
-    let mut attached = PtyHarness::spawn(&cli_args(dir.path(), &["attach", "s1"]), dir.path())?;
-    attached.wait_for_text("ALPHA", WAIT)?;
-    attached.send(&[2, b'v'])?;
-    eventually(|| {
-        let frames = daemon.frames();
-        async move {
-            frames
-                .iter()
-                .any(|frame| matches!(frame, ClientFrame::Mode { viewer: true }))
-                .then_some(())
-        }
-    })
-    .await;
-    let resize_count = daemon
-        .frames()
-        .iter()
-        .filter(|frame| matches!(frame, ClientFrame::Resize { .. }))
-        .count();
-    if top_rows == Some(0) {
-        attached.send(&[2, b's'])?;
-        eventually(|| {
-            let count = daemon
-                .frames()
-                .iter()
-                .filter(|frame| matches!(frame, ClientFrame::Resize { .. }))
-                .count();
-            async move { (count == resize_count + 1).then_some(()) }
-        })
-        .await;
-    }
-    let expected_resize_count = resize_count + usize::from(top_rows == Some(0));
-
-    let raw_before_mouse = attached.raw_output().to_vec();
-    attached.send(b"\x1b[<0;10;5M\x1b[<0;10;5m\x1b[<35;10;5M")?;
-    attached.send(b"\x1b[<64;10;5M")?;
-    eventually(|| {
-        let changed = attached.raw_output().len() > raw_before_mouse.len();
-        async move { changed.then_some(()) }
-    })
-    .await;
-    attached.wait_for_text("[scroll: q to exit]", WAIT)?;
-    let raw_after_mouse = attached.raw_output();
-    let suffix = &raw_after_mouse[raw_before_mouse.len()..];
-    assert!(
-        !suffix
-            .windows(b"VIEW MODE".len())
-            .any(|window| window == b"VIEW MODE"),
-        "complete mouse report showed the viewer overlay in raw output"
-    );
-    attached.wait_for_text("[scroll: q to exit]", WAIT)?;
-    assert!(
-        !attached.screen_text().contains("VIEW MODE"),
-        "mouse report showed the viewer overlay"
-    );
-    assert!(
-        !daemon
-            .frames()
-            .iter()
-            .any(|frame| matches!(frame, ClientFrame::Input(_))),
-        "viewer forwarded a mouse frame: {:?}",
-        daemon.frames()
-    );
-    assert_eq!(
-        daemon
-            .frames()
-            .iter()
-            .filter(|frame| matches!(frame, ClientFrame::Resize { .. }))
-            .count(),
-        expected_resize_count,
-        "viewer status toggle or mouse path resized the daemon: {:?}",
-        daemon.frames()
-    );
-    attached.send(b"q")?;
-    attached.wait_for_text("ALPHA", WAIT)?;
-    attached.send(&[2, b'd'])?;
-    attached.wait_for_text("[detached from s1]", WAIT)?;
-    assert_eq!(attached.wait_exit(WAIT)?, 0);
-    server.abort();
-    let _ = server.await;
-    Ok(())
-}
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn viewer_team_click_acts_on_release_and_keeps_viewer_mode() -> anyhow::Result<()> {
-    let (dir, daemon, server) = start_fake_daemon(None).await?;
-    let mut attached = PtyHarness::spawn(&cli_args(dir.path(), &["attach", "s1"]), dir.path())?;
-    attached.wait_for_text("ALPHA", WAIT)?;
-    attached.send(&[2, b'v'])?;
-    eventually(|| {
-        let frames = daemon.frames();
-        async move {
-            frames
-                .iter()
-                .any(|frame| matches!(frame, ClientFrame::Mode { viewer: true }))
-                .then_some(())
-        }
-    })
-    .await;
-    attached.send(b"\x1b[<0;30;1M\x1b[<0;30;1m")?;
-    attached.wait_for_text("BETA", WAIT)?;
-    let attaches = daemon.attach_viewers();
-    assert_eq!(attaches.get(1).map(|(_, viewer)| *viewer), Some(true));
-    assert!(
-        !daemon
-            .frames()
-            .iter()
-            .any(|frame| matches!(frame, ClientFrame::Input(_))),
-        "viewer team click forwarded input: {:?}",
-        daemon.frames()
-    );
-    attached.send(&[2, b'd'])?;
-    attached.wait_for_text("[detached from s2]", WAIT)?;
-    assert_eq!(attached.wait_exit(WAIT)?, 0);
-    server.abort();
-    let _ = server.await;
-    Ok(())
-}
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn viewer_overlay_uses_the_configured_prefix_name() -> anyhow::Result<()> {
     let (dir, daemon, server) = start_fake_daemon(None).await?;
@@ -685,16 +543,9 @@ async fn viewer_overlay_uses_the_configured_prefix_name() -> anyhow::Result<()> 
     )?;
     attached.wait_for_text("ALPHA", WAIT)?;
     attached.send(&[0, b'v'])?;
-    eventually(|| {
-        let frames = daemon.frames();
-        async move {
-            frames
-                .iter()
-                .any(|frame| matches!(frame, ClientFrame::Mode { viewer: true }))
-                .then_some(())
-        }
-    })
-    .await;
+    daemon
+        .wait_for_frame(ClientFrame::Mode { viewer: true })
+        .await;
     attached.send(b"x")?;
     attached.wait_for_text("Ctrl-Space", WAIT)?;
     assert!(!attached.screen_text().contains("Ctrl-B"));
@@ -703,12 +554,5 @@ async fn viewer_overlay_uses_the_configured_prefix_name() -> anyhow::Result<()> 
     assert_eq!(attached.wait_exit(WAIT)?, 0);
     server.abort();
     let _ = server.await;
-    Ok(())
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn viewer_mouse_reports_are_dropped_with_and_without_team_rows() -> anyhow::Result<()> {
-    assert_viewer_mouse_is_not_forwarded(None).await?;
-    assert_viewer_mouse_is_not_forwarded(Some(0)).await?;
     Ok(())
 }
