@@ -86,3 +86,25 @@ What the split loses: nothing the old test pinned (every old step of the body te
 The whole-tree scan of the developer's diff (`target/scratch/cand-3j140` to `cand-3j141`: 325 to 321) shows one added row, `String Heavy Function Arguments` at `away_notice.rs:1`. Cause: `create_body_session(fx, name: &str, output: &Path)` takes a `name` that both callers pass as the same literal `"notice-body"` (the `to` assertion expects `notice-body@host-a`). A parameter that never varies is not a parameter; the spec's signature asked for it in error. A scan of the file with the parameter removed (probe, discarded) gives 325 to 320 and no added row.
 
 Change to §1 and the helper's signature: `async fn create_body_session(fx: &mut PresenceFixture, output: &Path) -> String`; the session name `"notice-body"` is a literal in the helper (`name: Some("notice-body".into())`) and the doc comment says "named `notice-body`". Both callers drop the name argument. Nothing else changes; the developer re-runs the §4 checks and reports the new counts.
+
+## Review record
+
+Models: architect Claude Sonnet 5.5; consultant Claude Opus 5.5; developer Antigravity CLI, Gemini Helium (Medium, no advisor); tester OMP, openai-codex/gpt-5.6-luna. BLOCKED/amend cycles: 1 (Amendment 1, architect-found, not a BLOCKED).
+
+| Found at | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| Draft review | consultant (Opus 5.5) | False claim that `owner_presence.rs` reads `fx.daemon` (it reads `fx.dir` and `fx.admin`) | Claims row corrected |
+| Draft review | consultant | `message_infos` would keep one caller after the change (a single-caller helper) | Folded into `presence_notices`; both old helpers deleted |
+| Draft review | consultant | Wrong assertion counts (three `len == 1`, two `is_empty` in test 2); `take_over` where the parameter is `force` | Counts and wording corrected |
+| Draft review | consultant | The two body tests would each hand-build the same 14-line viewer attach, a likely new Code Duplication row | `attach_viewer` named in the spec |
+| Draft review | consultant | Observer is `fx.sender`; the gateway client binding must stay alive; the 1.2 s sleep reason; a mutant that did not match its effect | All stated or fixed in the lock |
+| Architect review | architect (Sonnet 5.5) | The spec's `create_body_session(fx, name, output)` took a name both callers pass identically; the scan showed an added `String Heavy Function Arguments` row at `away_notice.rs:1` (a probe without the parameter cleared it) | Amendment 1: the name is a literal in the helper; `engineering` (a parameter that never varies is not a parameter) |
+| Tester pass | tester (gpt-5.6-luna) | A hand-copied checksum in the assignment had a typo; the tester diagnosed it, a scratch root with its plan was removed once and the plan recreated | Disclosed; no tracked state affected |
+
+Times: not measured for this spec.
+
+Mutants (tester, 18 run, scratch snapshot, soft `ulimit -S -u`, process guard never exceeded, diff checksum unchanged): 16 killed, including both product-side mutants (the notice sent to every live session, killed by test 1's b check; the once-only guard removed, killed by test 2's final count of 1) and `force = true` to `false` (killed: the attach is refused). 2 survivors, both `unobservable`: shortening the 3.5 s sleep after the last drop in test 2 and in the return test to 100 ms (the count stays 1 because the code never repeats the notice; the sleep only widens the window in which a repeat would show, and the once-only guard mutant shows the count assertion catches a repeat). No old observable assertion was dropped (the tester mapped each).
+
+CodeScene: 325 to 320; the three Large Method rows (87, 129, 155 lines; now 27, 48, 50 and 45 non-blank lines) and the two Code Duplication rows of `away_notice.rs` cleared; none added after Amendment 1. Tags: `engineering`: the tests use the fixture `owner_presence.rs` already uses, two domain helpers (`presence_notices`, `wait_for_presence_notice`), one session helper and one viewer-attach helper with two callers each, one `const` for the body. Design read: no pass-through helper; the single caller of nothing remains.
+
+Fresh checks (architect): full `cargo test` exit 0, 75 `test result: ok`, 0 failed; clippy `-D warnings`, `cargo fmt --check` and `git diff --check` clean; no added suppressions.
