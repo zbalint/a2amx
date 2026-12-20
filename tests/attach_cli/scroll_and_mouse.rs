@@ -29,11 +29,7 @@ async fn scroll_mode_parses_split_sequences_and_returns_to_live_bottom() -> anyh
 #[test]
 fn raw_wait_observes_late_bytes() -> anyhow::Result<()> {
     let dir = tempfile::tempdir()?;
-    let args = [
-        "-c".to_owned(),
-        "printf first; sleep 1; printf second; sleep 30".to_owned(),
-    ];
-    let mut pty = PtyHarness::spawn_program("sh", &args, dir.path(), &[])?;
+    let mut pty = shell_pty(dir.path(), "printf first; sleep 1; printf second; sleep 30")?;
     pty.wait_for_text("first", WAIT)?;
     pty.wait_for_raw_contains(b"second", WAIT)?;
     Ok(())
@@ -42,8 +38,7 @@ fn raw_wait_observes_late_bytes() -> anyhow::Result<()> {
 #[test]
 fn raw_wait_times_out_with_diagnostics() -> anyhow::Result<()> {
     let dir = tempfile::tempdir()?;
-    let args = ["-c".to_owned(), "sleep 30".to_owned()];
-    let mut pty = PtyHarness::spawn_program("sh", &args, dir.path(), &[])?;
+    let mut pty = shell_pty(dir.path(), "sleep 30")?;
     let error = pty
         .wait_for_raw_contains(b"ne\x01ver", Duration::from_millis(300))
         .expect_err("missing raw output should time out");
@@ -57,8 +52,7 @@ fn raw_wait_times_out_with_diagnostics() -> anyhow::Result<()> {
 #[test]
 fn raw_wait_accepts_empty_needle() -> anyhow::Result<()> {
     let dir = tempfile::tempdir()?;
-    let args = ["-c".to_owned(), "printf first; sleep 30".to_owned()];
-    let mut pty = PtyHarness::spawn_program("sh", &args, dir.path(), &[])?;
+    let mut pty = shell_pty(dir.path(), "printf first; sleep 30")?;
     pty.wait_for_text("first", WAIT)?;
     pty.wait_for_raw_contains(b"", Duration::from_millis(300))?;
     Ok(())

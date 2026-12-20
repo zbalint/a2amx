@@ -51,6 +51,12 @@ fn run_binary(
     Ok(process.output()?)
 }
 
+/// Runs `sh -c script` under a PTY with `home` as its `A2AMX_HOME`; the child's working directory is the test process's.
+fn shell_pty(home: &Path, script: &str) -> anyhow::Result<PtyHarness> {
+    let args = ["-c".to_owned(), script.to_owned()];
+    PtyHarness::spawn_program("sh", &args, home, &[])
+}
+
 fn fake_team() -> TeamScope {
     TeamScope {
         name: "demo".into(),

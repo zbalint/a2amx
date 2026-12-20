@@ -137,8 +137,7 @@ async fn team_line_renders_clicks_switches_and_toggles_for_real_attach() -> anyh
         "stty rows 4; exec {} attach demo-alpha",
         env!("CARGO_BIN_EXE_a2amx")
     );
-    let small_args = vec!["-c".to_owned(), small_command];
-    let mut small = PtyHarness::spawn_program("sh", &small_args, dir.path(), &[])?;
+    let mut small = shell_pty(dir.path(), &small_command)?;
     small.wait_for_text("ALPHA", WAIT)?;
     tokio::time::sleep(Duration::from_millis(200)).await;
     let small_screen = small.screen_text();
@@ -159,8 +158,7 @@ async fn team_line_renders_clicks_switches_and_toggles_for_real_attach() -> anyh
             "stty rows {rows}; exec {} attach demo-alpha",
             env!("CARGO_BIN_EXE_a2amx")
         );
-        let args = vec!["-c".to_owned(), command];
-        let mut sized = PtyHarness::spawn_program("sh", &args, dir.path(), &[])?;
+        let mut sized = shell_pty(dir.path(), &command)?;
         sized.wait_for_text("ALPHA", WAIT)?;
         sized.wait_for_text("team demo", WAIT)?;
         let lines = sized.screen_text();
