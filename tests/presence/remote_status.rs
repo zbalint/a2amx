@@ -39,132 +39,92 @@ async fn status_once(attachment: &mut a2amx::client::Attachment) -> a2amx::wire:
     .expect("initial status arrives within poll window")
 }
 
-#[tokio::test]
-async fn attach_status_reports_remote_lease_and_gateway_lifecycle() {
-    let Some((dir, daemon)) = start_confined_daemon().await else {
-        return;
-    };
-    let mut admin = Client::connect(dir.path()).await.unwrap();
-    let fixture = tempfile::tempdir().unwrap();
-    let team = team_scope("status-remote");
-    let (session, _) = create_confined_with_token(
-        &mut admin,
-        fixture.path(),
-        "status-remote",
-        Some(RemoteMode::Both),
-        Some(team.clone()),
-        Harness::Generic,
-        Some(Deliver::Hold),
-    )
-    .await;
-    let mut attachment = Client::connect(dir.path())
+/// A status-mode attachment (40x10) of the session.
+async fn attach_status(fx: &PresenceFixture, session: &str) -> Attachment {
+    Client::connect(fx.dir.path())
         .await
         .unwrap()
         .attach(
-            &session,
+            session,
             false,
             Size { cols: 40, rows: 10 },
             AttachMode::Status { top_rows: 0 },
         )
         .await
-        .unwrap();
-    assert_eq!(
-        remote_status_until(&mut attachment, |remote| remote.lease == RemoteLease::None).await,
+        .unwrap()
+}
+
+/// Waits for the status frame whose remote part equals `expected` (the old callers waited on the
+/// lease and gateway fields and then asserted the whole value).
+async fn wait_for_remote(attachment: &mut Attachment, expected: RemoteStatus) {
+    remote_status_until(attachment, |remote| *remote == expected).await;
+}
+
+#[tokio::test]
+async fn attach_status_reports_remote_lease_and_gateway_lifecycle() {
+    let Some(mut fx) = PresenceFixture::start(Limits::default(), "status-remote").await else {
+        return;
+    };
+    let (session, _) = fx.sender("status-remote", RemoteMode::Both).await;
+    let mut attachment = attach_status(&fx, &session).await;
+    wait_for_remote(
+        &mut attachment,
         RemoteStatus {
             lease: RemoteLease::None,
             gateway: false,
-        }
-    );
+        },
+    )
+    .await;
 
-    let _issued_only = common::issue_code(&mut admin, &team.name).await;
+    let _issued_only = common::issue_code(&mut fx.admin, &fx.scope).await;
     drop(attachment);
-    let mut attachment = Client::connect(dir.path())
-        .await
-        .unwrap()
-        .attach(
-            &session,
-            false,
-            Size { cols: 40, rows: 10 },
-            AttachMode::Status { top_rows: 0 },
-        )
-        .await
-        .unwrap();
+    let mut attachment = attach_status(&fx, &session).await;
     assert_eq!(
         status_once(&mut attachment).await.remote.unwrap().lease,
         RemoteLease::None
     );
 
-    let mut gateway = gateway(dir.path(), daemon.addrs()[0]).await;
-    issue_and_redeem(&mut admin, &mut gateway, &team.name).await;
-    assert_eq!(
-        remote_status_until(&mut attachment, |remote| {
-            remote.lease == RemoteLease::Active && remote.gateway
-        })
-        .await,
+    let gateway = fx.pair().await;
+    wait_for_remote(
+        &mut attachment,
         RemoteStatus {
             lease: RemoteLease::Active,
             gateway: true,
-        }
-    );
+        },
+    )
+    .await;
     drop(gateway);
-    assert_eq!(
-        remote_status_until(&mut attachment, |remote| {
-            remote.lease == RemoteLease::Active && !remote.gateway
-        })
-        .await,
+    wait_for_remote(
+        &mut attachment,
         RemoteStatus {
             lease: RemoteLease::Active,
             gateway: false,
-        }
-    );
-    let gateway = common::gateway(dir.path(), daemon.addrs()[0]).await;
-    assert_eq!(
-        remote_status_until(&mut attachment, |remote| {
-            remote.lease == RemoteLease::Active && remote.gateway
-        })
-        .await,
+        },
+    )
+    .await;
+    let gateway = common::gateway(fx.dir.path(), fx.daemon.addrs()[0]).await;
+    wait_for_remote(
+        &mut attachment,
         RemoteStatus {
             lease: RemoteLease::Active,
             gateway: true,
-        }
-    );
+        },
+    )
+    .await;
     drop(gateway);
     drop(attachment);
-    daemon.shutdown().await.unwrap();
+    fx.shutdown().await;
 }
 
 #[tokio::test]
 async fn attach_status_reports_expiry_and_nonmember_and_nonremote_states() {
-    let Some((dir, daemon)) = start_confined_daemon_with_limits(common::limits_with(1, 60)).await
+    let Some(mut fx) = PresenceFixture::start(common::limits_with(1, 60), "status-expiry").await
     else {
         return;
     };
-    let mut admin = Client::connect(dir.path()).await.unwrap();
-    let fixture = tempfile::tempdir().unwrap();
-    let team = team_scope("status-expiry");
-    let (session, _) = create_confined_with_token(
-        &mut admin,
-        fixture.path(),
-        "status-expiry",
-        Some(RemoteMode::Send),
-        Some(team.clone()),
-        Harness::Generic,
-        Some(Deliver::Hold),
-    )
-    .await;
-    let mut gateway = gateway(dir.path(), daemon.addrs()[0]).await;
-    issue_and_redeem(&mut admin, &mut gateway, &team.name).await;
-    let mut attachment = Client::connect(dir.path())
-        .await
-        .unwrap()
-        .attach(
-            &session,
-            false,
-            Size { cols: 40, rows: 10 },
-            AttachMode::Status { top_rows: 0 },
-        )
-        .await
-        .unwrap();
+    let (session, _) = fx.sender("status-expiry", RemoteMode::Send).await;
+    let gateway = fx.pair().await;
+    let mut attachment = attach_status(&fx, &session).await;
     let _ = remote_status_until(&mut attachment, |remote| {
         remote.lease == RemoteLease::Active
     })
@@ -175,34 +135,14 @@ async fn attach_status_reports_expiry_and_nonmember_and_nonremote_states() {
     drop(gateway);
     drop(attachment);
 
-    let fixture_late = tempfile::tempdir().unwrap();
-    let (late, _) = create_confined_with_token(
-        &mut admin,
-        fixture_late.path(),
-        "status-late",
-        Some(RemoteMode::Send),
-        Some(team),
-        Harness::Generic,
-        Some(Deliver::Hold),
-    )
-    .await;
-    let mut late_attachment = Client::connect(dir.path())
-        .await
-        .unwrap()
-        .attach(
-            &late,
-            false,
-            Size { cols: 40, rows: 10 },
-            AttachMode::Status { top_rows: 0 },
-        )
-        .await
-        .unwrap();
+    let (late, _) = fx.sender("status-late", RemoteMode::Send).await;
+    let mut late_attachment = attach_status(&fx, &late).await;
     let late_status = status_once(&mut late_attachment).await;
     assert_eq!(late_status.remote.unwrap().lease, RemoteLease::None);
 
     let fixture_local = tempfile::tempdir().unwrap();
     let (local, _) = create_confined_with_token(
-        &mut admin,
+        &mut fx.admin,
         fixture_local.path(),
         "status-local",
         None,
@@ -211,19 +151,9 @@ async fn attach_status_reports_expiry_and_nonmember_and_nonremote_states() {
         Some(Deliver::Hold),
     )
     .await;
-    let mut local_attachment = Client::connect(dir.path())
-        .await
-        .unwrap()
-        .attach(
-            &local,
-            false,
-            Size { cols: 40, rows: 10 },
-            AttachMode::Status { top_rows: 0 },
-        )
-        .await
-        .unwrap();
+    let mut local_attachment = attach_status(&fx, &local).await;
     assert!(status_once(&mut local_attachment).await.remote.is_none());
-    daemon.shutdown().await.unwrap();
+    fx.shutdown().await;
 }
 
 #[tokio::test]

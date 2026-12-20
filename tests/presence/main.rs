@@ -119,6 +119,34 @@ async fn send_to_owner(client: &mut Client, subject: &str, message: &str) -> Res
         .unwrap()
 }
 
+/// The id of an accepted send; any other response fails the test with it.
+fn accepted_id(response: Response) -> String {
+    match response {
+        Response::Accepted { id, .. } => id,
+        response => panic!("expected Accepted, got {response:?}"),
+    }
+}
+
+/// The gateway's next outbound message must be exactly `expected`; it is then marked sent.
+async fn take_outbound(gateway: &mut Client, expected: a2amx::wire::HumanOutboundMessage) {
+    assert_eq!(
+        gateway.request(Request::HumanOutboundNext).await.unwrap(),
+        Response::HumanOutbound {
+            message: Some(expected.clone()),
+        }
+    );
+    assert_eq!(
+        gateway
+            .request(Request::HumanOutboundDone {
+                id: expected.id,
+                sent: true,
+            })
+            .await
+            .unwrap(),
+        Response::Ok
+    );
+}
+
 async fn recv_until(
     attachment: &mut Attachment,
     mut matches: impl FnMut(&ServerFrame) -> bool,

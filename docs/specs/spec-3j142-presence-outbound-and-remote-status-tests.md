@@ -79,3 +79,22 @@ On failure the new wait times out after 5 s with the poll-window message where t
 - `cargo test`, `cargo clippy --all-targets -- -D warnings`, `cargo fmt --check`, `git diff --check` clean; no added suppressions.
 - The architect's whole-tree scan: the four Large Method rows are gone and none is added.
 - Mutation pass (tester, scratch snapshot): `take_outbound` asserts a different `owner_away`/`sender_receives` in each of the four messages that carry one; each `subject`/`body`/`from` literal changed; `Done` result expectation; `accepted_id`'s non-`Accepted` arm (classify as unobservable: every send in these tests is accepted); the 1.3 s sleep removed in test 1 (expected kill: `owner_away` stays false); the kill step removed in test 3; `wait_for_remote` expecting `gateway: true` where the gateway is dropped; `Ended` expectation changed; product-side: `HumanOutboundNext` reports `owner_away` computed at accept time instead of fetch time (killed by the `:477` test), the daemon fetches ineligible sessions' messages.
+
+## Review record
+
+Models: architect Claude Sonnet 5.5; consultant Claude Opus 5.5; developer Antigravity CLI, Gemini Helium (Medium, no advisor); tester OMP, openai-codex/gpt-5.6-luna. BLOCKED/amend cycles: 0.
+
+| Found at | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| Draft review | consultant (Opus 5.5) | Wrong rationale: owner presence is per sender session, so a never-attached session is always away; the split tests 2 and 3 do not need `away_secs: 1` | Rationale rewritten with the `src/daemon.rs:160-174` and `admission.rs:344-354` anchors; tests 2 and 3 use `Limits::default()` |
+| Draft review | consultant | Counts wrong: six Next+Done pairs (not five), six `Accepted` sites with `:446`, four (not three) status assertions in remote test 1 | Corrected in the spec |
+| Draft review | consultant | `fx.sender` opens a token client the old remote-status tests discarded; the stricter first wait and the weaker timeout message; the dummy-arm mutant of `accepted_id` cannot be killed; a binding named like the helper | Accepted and stated; mutant pre-classified unobservable; `away_id` |
+| Tester pass | tester (gpt-5.6-luna) | First batch used `--exact` with bare names (0 tests) and the next mutated wrong scratch paths; one cleanup used the wrong directory and deleted nothing | Disclosed, discarded, redone |
+
+Times: not measured for this spec.
+
+Mutants (tester, 31 valid, scratch snapshot, soft `ulimit -S -u`, process guard never exceeded, diff checksum unchanged): 28 killed, including three product-side ones (owner presence read at accept time instead of fetch time, killed by the `:477` test; an ineligible sender's message fetched, killed by the killed-sender test; the gateway reported present always, killed by the lifecycle test). Survivors, all `unobservable`: `take_outbound` without its `Done` request (no test reads the attempt state afterwards; the old flags and `:477` tests did not either, and removing a helper step cannot fail a caller that asserts nothing after it), the `accepted_id` non-`Accepted` arm (every send here is accepted), and the `attach_status` geometry (the status assertions do not depend on it). No old observable assertion was lost (the tester mapped each; the FIFO position behind completed messages was never asserted).
+
+CodeScene: 320 to 316; the four Large Method rows cleared (now 62, 47, 24, 31, 33, 52 and 36 non-blank lines), none added. Tags: `engineering`: six tests share the one fetch-assert-mark-sent helper and one accepted-id helper; a 124-line test is three tests with one behavior each; the remote-status tests use the fixture the file's sibling already used. Design read: no pass-through helper; no parameter that never varies.
+
+Fresh checks (architect): full `cargo test` exit 0, 75 `test result: ok`, 0 failed; clippy `-D warnings`, `cargo fmt --check` and `git diff --check` clean; no added suppressions.
