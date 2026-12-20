@@ -38,6 +38,18 @@ fn run_cli(home: &std::path::Path, command: &[&str]) -> anyhow::Result<(String, 
     Ok((pty.screen_text(), code))
 }
 
+/// Starts a detached session running `sh -c script`, with `name` when given, and returns the `new` command's screen text. The command must exit 0.
+fn new_detached_shell(home: &Path, name: Option<&str>, script: &str) -> anyhow::Result<String> {
+    let mut command = vec!["new", "--detach"];
+    if let Some(name) = name {
+        command.extend(["--name", name]);
+    }
+    command.extend(["--", "sh", "-c", script]);
+    let (screen, code) = run_cli(home, &command)?;
+    anyhow::ensure!(code == 0, "a2amx new exited {code}: {screen}");
+    Ok(screen)
+}
+
 fn run_binary(
     home: &Path,
     command: &[&str],

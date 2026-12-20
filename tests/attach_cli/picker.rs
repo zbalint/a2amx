@@ -1,39 +1,11 @@
 use super::*;
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn picker_switches_sessions_and_exit_status_is_reported() -> anyhow::Result<()> {
+async fn picker_lists_the_current_session_row_and_selecting_it_redraws_the_live_session()
+-> anyhow::Result<()> {
     let (dir, _daemon) = common::start_daemon().await;
-    let (_, code) = run_cli(
-        dir.path(),
-        &[
-            "new",
-            "--detach",
-            "--name",
-            "aa",
-            "--",
-            "sh",
-            "-c",
-            "printf '%s%s' o ne; sleep 30",
-        ],
-    )?;
-    assert_eq!(code, 0);
-    let (_, code) = run_cli(
-        dir.path(),
-        &[
-            "new",
-            "--detach",
-            "--name",
-            "bb",
-            "--",
-            "sh",
-            "-c",
-            "printf '%s%s' t wo; sleep 30",
-        ],
-    )?;
-    assert_eq!(code, 0);
+    new_detached_shell(dir.path(), Some("aa"), "printf '%s%s' o ne; sleep 30")?;
 
-    let mut blocker = PtyHarness::spawn(&cli_args(dir.path(), &["attach", "s2"]), dir.path())?;
-    blocker.wait_for_text("two", WAIT)?;
     let mut attached = PtyHarness::spawn(&cli_args(dir.path(), &["attach", "s1"]), dir.path())?;
     attached.wait_for_text("one", WAIT)?;
 
@@ -60,6 +32,27 @@ async fn picker_switches_sessions_and_exit_status_is_reported() -> anyhow::Resul
     attached.send(b"\r")?;
     attached.wait_for_text("one", WAIT)?;
 
+    attached.send(&[2, b'w'])?;
+    attached.wait_for_text("a2amx sessions:", WAIT)?;
+    attached.send(b"q")?;
+    attached.send(&[2, b'd'])?;
+    attached.wait_for_text("[detached from s1]", WAIT)?;
+    assert_eq!(attached.wait_exit(WAIT)?, 0);
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn picker_switch_to_a_session_attached_elsewhere_fails_until_the_holder_detaches()
+-> anyhow::Result<()> {
+    let (dir, _daemon) = common::start_daemon().await;
+    new_detached_shell(dir.path(), Some("aa"), "printf '%s%s' o ne; sleep 30")?;
+    new_detached_shell(dir.path(), Some("bb"), "printf '%s%s' t wo; sleep 30")?;
+
+    let mut blocker = PtyHarness::spawn(&cli_args(dir.path(), &["attach", "s2"]), dir.path())?;
+    blocker.wait_for_text("two", WAIT)?;
+    let mut attached = PtyHarness::spawn(&cli_args(dir.path(), &["attach", "s1"]), dir.path())?;
+    attached.wait_for_text("one", WAIT)?;
+
     // A held controller makes the first switch fail; the picker remains open.
     attached.send(&[2, b'w'])?;
     attached.wait_for_text("a2amx sessions:", WAIT)?;
@@ -73,14 +66,17 @@ async fn picker_switches_sessions_and_exit_status_is_reported() -> anyhow::Resul
     attached.send(&[2, b'd'])?;
     attached.wait_for_text("[detached from s2]", WAIT)?;
     assert_eq!(attached.wait_exit(WAIT)?, 0);
+    Ok(())
+}
 
-    let (_, code) = run_cli(
-        dir.path(),
-        &["new", "--detach", "--", "sh", "-c", "printf bye; exit 7"],
-    )?;
-    assert_eq!(code, 0);
-    let mut exited = PtyHarness::spawn(&cli_args(dir.path(), &["attach", "s3"]), dir.path())?;
-    exited.wait_for_text("[session s3 exited with code 7]", WAIT)?;
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn picker_lists_an_exited_session_with_its_code_after_attach_reports_it() -> anyhow::Result<()>
+{
+    let (dir, _daemon) = common::start_daemon().await;
+    new_detached_shell(dir.path(), Some("aa"), "printf '%s%s' o ne; sleep 30")?;
+    new_detached_shell(dir.path(), None, "printf bye; exit 7")?;
+    let mut exited = PtyHarness::spawn(&cli_args(dir.path(), &["attach", "s2"]), dir.path())?;
+    exited.wait_for_text("[session s2 exited with code 7]", WAIT)?;
     assert_eq!(exited.wait_exit(WAIT)?, 0);
     assert!(
         exited
@@ -96,10 +92,10 @@ async fn picker_switches_sessions_and_exit_status_is_reported() -> anyhow::Resul
     let screen = attached.screen_text();
     let exited_row = screen
         .lines()
-        .find(|line| line.trim_start().starts_with("s3 "))
+        .find(|line| line.trim_start().starts_with("s2 "))
         .expect("exited session missing from picker");
     let cells: Vec<_> = exited_row.split_whitespace().collect();
-    assert_eq!(cells[0], "s3");
+    assert_eq!(cells[0], "s2");
     assert_ne!(cells[1], "-");
     a2amx::messaging::validate_name(cells[1])?;
     assert_eq!(&cells[2..5], ["generic", "exited(7)", "-"]);
@@ -117,13 +113,7 @@ async fn picker_scrolls_and_takes_page_home_end_keys() -> anyhow::Result<()> {
     for name in [
         "pk-a", "pk-b", "pk-c", "pk-d", "pk-e", "pk-f", "pk-g", "pk-h",
     ] {
-        let (_, code) = run_cli(
-            dir.path(),
-            &[
-                "new", "--detach", "--name", name, "--", "sh", "-c", "sleep 30",
-            ],
-        )?;
-        assert_eq!(code, 0);
+        new_detached_shell(dir.path(), Some(name), "sleep 30")?;
     }
 
     let mut attached = PtyHarness::spawn(&cli_args(dir.path(), &["attach", "pk-a"]), dir.path())?;
@@ -220,13 +210,7 @@ async fn picker_clips_long_cwd_to_narrow_terminal() -> anyhow::Result<()> {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn picker_groups_sessions_into_team_sections() -> anyhow::Result<()> {
     let (dir, _daemon) = common::start_daemon().await;
-    let (created, code) = run_cli(
-        dir.path(),
-        &[
-            "new", "--detach", "--name", "plain", "--", "sh", "-c", "sleep 30",
-        ],
-    )?;
-    assert_eq!(code, 0);
+    let created = new_detached_shell(dir.path(), Some("plain"), "sleep 30")?;
     assert!(created.contains("s1"));
     std::fs::write(
         dir.path().join("config/team.toml"),
@@ -270,13 +254,7 @@ async fn picker_groups_sessions_into_team_sections() -> anyhow::Result<()> {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn picker_folds_teams_and_filters() -> anyhow::Result<()> {
     let (dir, _daemon) = common::start_daemon().await;
-    let (created, code) = run_cli(
-        dir.path(),
-        &[
-            "new", "--detach", "--name", "base", "--", "sh", "-c", "sleep 30",
-        ],
-    )?;
-    assert_eq!(code, 0);
+    let created = new_detached_shell(dir.path(), Some("base"), "sleep 30")?;
     assert!(created.contains("s1"));
     for (team, sessions) in [
         ("alpha", [("al-1", "sleep 30"), ("al-2", "sleep 30")]),

@@ -56,3 +56,27 @@ fn new_detached_shell(home: &Path, name: Option<&str>, script: &str) -> anyhow::
 - Whole-tree scan, `scripts/codescene-count.sh compare target/scratch/cand-3j137 target/scratch/cand-3j138`: the two `picker.rs` Large Method rows gone; no row added anywhere (judged by file, line and category).
 - `cargo clippy --all-targets -- -D warnings`, `cargo fmt --check`, `git diff --check` clean; no added suppression.
 - Tester mutation pass: `new_detached_shell` drops `--detach` (killed by a timeout), passes the script without `-c`, drops the `--name` pair (killed only by the scroll test and the team-sections test; tests 1 to 3 accept a generated name), and ignores the exit code (expected to survive: no test makes `new --detach` exit non-zero, `unobservable`); the first new test's `>s1` cell checks; the second test's `attached elsewhere` wait, the blocker's `two` wait, the blocker's detach, and the switch request's `force` (`false` to `true`, which must be killed by the second test); the third test's expected code 7 and `exited(7)` cells.
+
+## Review record
+
+Models: architect Claude Sonnet 5.5; consultant Claude Opus 5.5; developer Antigravity CLI, Gemini Helium (Medium); tester OMP, openai-codex/gpt-5.6-luna. BLOCKED/amend cycles: 0.
+
+| Found at | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| Draft review | consultant (Opus 5.5) | Line anchors wrong (`:7`, `:19`, `:78`, old-section ranges) | Corrected in the spec |
+| Draft review | consultant | "40 more `run_cli(["new"...])` calls" false by the spec's own command (25) | Corrected to 25 |
+| Draft review | consultant | Test 2 did not state the blocker-then-attached wait order | Order written into the spec |
+| Draft review | consultant | The second picker open in the same client fell between the three tests | Added to test 1 |
+| Draft review | consultant | Test 1's detach steps unnamed; "11 lines to 3" wrong (7 to 1); helper should use `ensure!` with the screen text | Fixed; ensure! adopted |
+| Draft review | consultant | Test 2's name vague | Renamed |
+| Draft review | consultant | The switch `force: true` mutant was killed only by the old test | Spec names test 2 as its killer; tester ran it, killed |
+| Tester pass | tester (gpt-5.6-luna) | Spec predicted the `--name` mutant is killed by two tests; the folds test also kills it | Noted, no change |
+| Tester pass | tester | First baseline run invalid (filter was not a regex; inherited `CARGO_TARGET_DIR`); disclosed and redone | Recovered |
+
+Times: not measured for this spec.
+
+Mutants (tester, 15 run, scratch snapshot, soft `ulimit -S -u`, process guard never exceeded, diff checksum unchanged): killed: helper without `--detach`, without `-c`, without `--name`; current-row `generic` and activity cells; blocker detach removed; switch `force: true` (killed by test 2); exit code 7 text and `exited(7)` cell; row finder `s3`; base created with a generated name. Survivors, all `unobservable`: helper ignoring the `new` exit code (no test makes `new` fail), dropping the second picker open (a removed step cannot fail), dropping the alternate-screen assertion (assertion deletion), and dropping the blocker's `two` wait (a timing race that passed 5 of 5 runs; no deterministic test can see it). No ledger rows.
+
+CodeScene: 331 to 329, both `picker.rs` Large Method rows cleared, no row added. Tags: `engineering`: one helper for a ten-line argument list used eight times, and a test that pinned three behaviors split along them. Design read: one responsibility per test, the helper is a domain-named operation with a multi-caller use.
+
+Fresh checks (architect): full `cargo test` exit 0, 75 `test result: ok`, 0 failed; clippy `-D warnings`, `cargo fmt --check` and `git diff --check` clean; no added suppressions.
