@@ -80,3 +80,9 @@ What the split loses: nothing the old test pinned (every old step of the body te
 - `cargo test`, `cargo clippy --all-targets -- -D warnings`, `cargo fmt --check`, `git diff --check` clean; no added suppressions.
 - The architect's whole-tree scan: the three Large Method rows and the two Code Duplication rows of `away_notice.rs` are gone and none is added.
 - Mutation pass (tester, scratch snapshot): change the expected subject, the expected `to` address, the count `1` to `2` in each notice count assertion, the sleep before the viewer redraw in test 1 removed (expected survivor: classify), and a product-side mutant: the daemon sends the away notice to every remote session instead of the transitioning one (killed by test 1).
+
+## Amendment 1
+
+The whole-tree scan of the developer's diff (`target/scratch/cand-3j140` to `cand-3j141`: 325 to 321) shows one added row, `String Heavy Function Arguments` at `away_notice.rs:1`. Cause: `create_body_session(fx, name: &str, output: &Path)` takes a `name` that both callers pass as the same literal `"notice-body"` (the `to` assertion expects `notice-body@host-a`). A parameter that never varies is not a parameter; the spec's signature asked for it in error. A scan of the file with the parameter removed (probe, discarded) gives 325 to 320 and no added row.
+
+Change to §1 and the helper's signature: `async fn create_body_session(fx: &mut PresenceFixture, output: &Path) -> String`; the session name `"notice-body"` is a literal in the helper (`name: Some("notice-body".into())`) and the doc comment says "named `notice-body`". Both callers drop the name argument. Nothing else changes; the developer re-runs the §4 checks and reports the new counts.
