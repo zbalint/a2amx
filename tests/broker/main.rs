@@ -54,14 +54,14 @@ impl Drop for DaemonChild {
     }
 }
 
+/// Opens a session of `harness` whose deliveries are held.
 async fn session(
     admin: &mut Client,
     dir: &Path,
     name: Option<&str>,
     harness: Harness,
-    deliver: Deliver,
 ) -> (String, String, Client) {
-    let (id, token, address) = common::new_agent(admin, dir, name, harness, deliver).await;
+    let (id, token, address) = common::new_agent(admin, dir, name, harness, Deliver::Hold).await;
     let client = Client::connect_addr(address, &token).await.unwrap();
     (id, token, client)
 }
@@ -71,7 +71,7 @@ async fn hold_session(
     dir: &Path,
     name: Option<&str>,
 ) -> (String, String, Client) {
-    session(admin, dir, name, Harness::Generic, Deliver::Hold).await
+    session(admin, dir, name, Harness::Generic).await
 }
 
 async fn screen_session(admin: &mut Client, dir: &Path) -> (String, Client) {

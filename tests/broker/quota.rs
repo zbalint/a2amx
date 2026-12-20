@@ -19,17 +19,10 @@ async fn claude_quota_reports_are_token_scoped_and_merge_independent_windows() {
         dir.path(),
         Some("agent-claude"),
         Harness::Claude,
-        Deliver::Hold,
     )
     .await;
-    let (omp_id, _omp_token, mut omp) = session(
-        &mut admin,
-        dir.path(),
-        Some("agent-omp"),
-        Harness::Omp,
-        Deliver::Hold,
-    )
-    .await;
+    let (omp_id, _omp_token, mut omp) =
+        session(&mut admin, dir.path(), Some("agent-omp"), Harness::Omp).await;
     let (screen_id, mut screen) = screen_session(&mut admin, dir.path()).await;
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)

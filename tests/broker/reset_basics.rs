@@ -218,14 +218,8 @@ async fn assert_reset_not_permitted(client: &mut Client, target: String) {
 async fn reset_checks_permission_before_exited_for_unlisted_sender() {
     let (dir, daemon) = common::start_daemon().await;
     let mut admin = Client::connect(dir.path()).await.unwrap();
-    let (_other_id, _other_token, mut other) = session(
-        &mut admin,
-        dir.path(),
-        Some("other"),
-        Harness::Generic,
-        Deliver::Hold,
-    )
-    .await;
+    let (_other_id, _other_token, mut other) =
+        hold_session(&mut admin, dir.path(), Some("other")).await;
     let target = exited_reset_target(&mut admin, dir.path()).await;
     assert_reset_not_permitted(&mut other, target).await;
     daemon.shutdown().await.unwrap();

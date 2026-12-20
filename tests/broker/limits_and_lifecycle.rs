@@ -345,7 +345,7 @@ async fn not_ready_and_queued_hold_reasons() {
     let daemon = common::start_daemon_in(dir.path(), Some("host-a"), Limits::default()).await;
     let mut admin = Client::connect(dir.path()).await.unwrap();
     let (_, _, mut sender) = hold_session(&mut admin, dir.path(), Some("sender")).await;
-    let (_, _, _recipient) = session(
+    let (_, token, address) = common::new_agent(
         &mut admin,
         dir.path(),
         Some("recipient"),
@@ -353,6 +353,7 @@ async fn not_ready_and_queued_hold_reasons() {
         Deliver::Auto,
     )
     .await;
+    let _recipient = Client::connect_addr(address, &token).await.unwrap();
     accepted(
         send(&mut sender, "recipient@host-a", "one", "body").await,
         "m_1",

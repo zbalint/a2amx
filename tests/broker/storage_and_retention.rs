@@ -13,22 +13,10 @@ async fn retention_zero_and_database_permissions() {
     )
     .await;
     let mut admin = Client::connect(dir.path()).await.unwrap();
-    let (_sender_id, _sender_token, mut sender) = session(
-        &mut admin,
-        dir.path(),
-        Some("sender"),
-        Harness::Generic,
-        Deliver::Hold,
-    )
-    .await;
-    let (_recipient_id, _recipient_token, _recipient) = session(
-        &mut admin,
-        dir.path(),
-        Some("recipient"),
-        Harness::Generic,
-        Deliver::Hold,
-    )
-    .await;
+    let (_sender_id, _sender_token, mut sender) =
+        hold_session(&mut admin, dir.path(), Some("sender")).await;
+    let (_recipient_id, _recipient_token, _recipient) =
+        hold_session(&mut admin, dir.path(), Some("recipient")).await;
     accepted(
         send(&mut sender, "recipient@host-a", "one", "body").await,
         "m_1",
@@ -76,22 +64,10 @@ async fn abrupt_binary_restart_recovers_pending_as_daemon_restarted() {
         .trim()
         .to_owned();
     let mut admin = Client::connect_addr(address, &admin_token).await.unwrap();
-    let (_sender_id, _sender_token, mut sender) = session(
-        &mut admin,
-        dir.path(),
-        Some("sender"),
-        Harness::Generic,
-        Deliver::Hold,
-    )
-    .await;
-    let (_recipient_id, _recipient_token, _recipient) = session(
-        &mut admin,
-        dir.path(),
-        Some("recipient"),
-        Harness::Generic,
-        Deliver::Hold,
-    )
-    .await;
+    let (_sender_id, _sender_token, mut sender) =
+        hold_session(&mut admin, dir.path(), Some("sender")).await;
+    let (_recipient_id, _recipient_token, _recipient) =
+        hold_session(&mut admin, dir.path(), Some("recipient")).await;
     accepted(
         send(&mut sender, "recipient@host-a", "one", "body").await,
         "m_1",
@@ -114,22 +90,8 @@ async fn abrupt_binary_restart_recovers_pending_as_daemon_restarted() {
 async fn storage_failure_returns_internal_without_acceptance_or_content_leak() {
     let (dir, daemon) = common::start_daemon().await;
     let mut admin = Client::connect(dir.path()).await.unwrap();
-    let (_, _, mut sender) = session(
-        &mut admin,
-        dir.path(),
-        Some("sender"),
-        Harness::Generic,
-        Deliver::Hold,
-    )
-    .await;
-    let _ = session(
-        &mut admin,
-        dir.path(),
-        Some("recipient"),
-        Harness::Generic,
-        Deliver::Hold,
-    )
-    .await;
+    let (_, _, mut sender) = hold_session(&mut admin, dir.path(), Some("sender")).await;
+    let _ = hold_session(&mut admin, dir.path(), Some("recipient")).await;
     let wal = dir.path().join("state/messages.db-wal");
     let original = dir.path().join("state/messages.db-wal.original");
     std::fs::rename(&wal, &original).unwrap();
@@ -341,14 +303,7 @@ async fn retention_includes_the_exact_nonzero_expiry_boundary() {
 async fn attempt_rows_keep_the_outcome_and_detail_of_each_ending() {
     let (dir, daemon) = common::start_daemon().await;
     let mut admin = Client::connect(dir.path()).await.unwrap();
-    let (_, _, mut sender) = session(
-        &mut admin,
-        dir.path(),
-        Some("sender"),
-        Harness::Generic,
-        Deliver::Hold,
-    )
-    .await;
+    let (_, _, mut sender) = hold_session(&mut admin, dir.path(), Some("sender")).await;
     let ready = claude_ready_screen("");
     let modal_script = format!(
         "stty raw -echo; {ready}; head -c 1 >/dev/null; printf '\\033[2J\\033[?25l\\033[2;1HMCP\\033[3;1H> 1. Yes, allow tool call'; exec cat >/dev/null"

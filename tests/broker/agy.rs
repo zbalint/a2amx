@@ -101,14 +101,7 @@ impl AgyFixture {
     }
 
     async fn sender(&mut self) -> Client {
-        let (_, _, sender) = session(
-            &mut self.admin,
-            self.dir.path(),
-            Some("sender"),
-            Harness::Generic,
-            Deliver::Hold,
-        )
-        .await;
+        let (_, _, sender) = hold_session(&mut self.admin, self.dir.path(), Some("sender")).await;
         sender
     }
 
@@ -159,14 +152,7 @@ async fn agy_default_delivery_is_auto() {
     let dir = tempfile::tempdir().unwrap();
     let daemon = common::start_daemon_in(dir.path(), Some("host-a"), Limits::default()).await;
     let mut admin = Client::connect(dir.path()).await.unwrap();
-    let (_, _, mut sender) = session(
-        &mut admin,
-        dir.path(),
-        Some("sender"),
-        Harness::Generic,
-        Deliver::Hold,
-    )
-    .await;
+    let (_, _, mut sender) = hold_session(&mut admin, dir.path(), Some("sender")).await;
     let target = agy_reset_target(&mut admin, Harness::Agy, "", "", None, None).await;
     wait_claude_ready(dir.path(), &target).await;
     let Response::Explain { info } = admin
@@ -285,14 +271,7 @@ async fn agy_delivery_recheck_with_pasted_composer_is_submitted() {
     let dir = tempfile::tempdir().unwrap();
     let daemon = common::start_daemon_in(dir.path(), Some("host-a"), Limits::default()).await;
     let mut admin = Client::connect(dir.path()).await.unwrap();
-    let (_, _, mut sender) = session(
-        &mut admin,
-        dir.path(),
-        Some("sender"),
-        Harness::Generic,
-        Deliver::Hold,
-    )
-    .await;
+    let (_, _, mut sender) = hold_session(&mut admin, dir.path(), Some("sender")).await;
     let redraw = "\\033[3;3Hpasted envelope\\033[3;18H";
     let target = agy_reset_target(
         &mut admin,
@@ -320,14 +299,7 @@ async fn agy_delivery_recheck_without_composer_is_unsubmitted() {
     let dir = tempfile::tempdir().unwrap();
     let daemon = common::start_daemon_in(dir.path(), Some("host-a"), Limits::default()).await;
     let mut admin = Client::connect(dir.path()).await.unwrap();
-    let (_, _, mut sender) = session(
-        &mut admin,
-        dir.path(),
-        Some("sender"),
-        Harness::Generic,
-        Deliver::Hold,
-    )
-    .await;
+    let (_, _, mut sender) = hold_session(&mut admin, dir.path(), Some("sender")).await;
     let redraw = "\\033[2J\\033[?25l\\033[2;1HMCP\\033[3;1H> 1. Yes, allow tool call";
     let target = agy_reset_target(
         &mut admin,

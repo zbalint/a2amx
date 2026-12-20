@@ -73,3 +73,24 @@ let _recipient = Client::connect_addr(address, &token).await.unwrap();
 - `rg -n "#\[allow|NOSONAR|nosemgrep" tests/broker` adds nothing.
 - Whole-tree scan against `target/scratch/cand-3j128`: `main.rs:57` cleared, nothing added. Rows that move line numbers are matched by file and kind; a duplication row in `agy.rs`, `storage_and_retention.rs` or `reset_basics.rs` that disappears because its calls shrank is a bonus, to be recorded, not a mismatch.
 - Tester pass: no `src/` mutants are needed (the diff changes only how tests open sessions). In a scratch copy of `tests/broker/main.rs` the tester runs `session` with `Deliver::Hold` changed to `Deliver::Auto`, runs the whole `cargo test --test broker`, and names the tests that fail and the class of the survivors (many hold users may never observe the delivery mode: those are unobservable, not a gap, unless a message-delivery test passes). It also confirms by `rg` against `git diff` that each converted site was Generic/Hold before.
+
+## Review record
+
+Models: architect Claude Sonnet 5.5; consultant Claude Opus 5.5; developer Antigravity CLI, Gemini Helium (Medium); tester OMP, openai-codex/gpt-5.6-luna (advisor model not exposed).
+
+BLOCKED/amend cycles: 0 BLOCKED, 0 amendments. One tester blocker (environment, below).
+
+| Where found | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| draft review | consultant (Opus 5.5) | F1: both acceptance greps were vacuous (single-line patterns over rustfmt-expanded calls; `[^)]*` stops at `dir.path()`) | replaced by per-helper `rg -c` call counts and listings, since the compiler already rejects a leftover five-argument call |
+| draft review | consultant | F2: the tester mutation target (`hold_session` delivery) no longer exists after the change | mutation moved to `session`'s `Deliver::Hold` and the inlined Auto site |
+| draft review | consultant | F3, F4, F5, F7: moot import sentence; unbound `token` in the Auto snippet; `session` silently means hold; `let _ =` and `&mut self.admin` call-outs | all fixed before lock (doc comment on `session`, snippet corrected, call-outs added) |
+| tester pass | tester | first mutation attempt used a plain `ulimit -u`, which lowered the hard process limit to 306 for its persistent shell; a session reset does not restart the shell, so cargo could not run; two attempts failed | the architect's assignment had not said "soft limit only"; the owner restarted the tester; later assignments say `ulimit -S -u` only, recomputed per run (AGENTS.md wording to be tightened) |
+| tester pass | tester | first baseline used a checkout-root cargo target by mistake | deleted its own dir, rerun with the required path |
+| architect review | none | no problems found in the diff: it matches section 2 (+24/-109, 81 tests before and after) | accepted |
+
+Times: not measured for this spec; the tester pass was delayed by the environment blocker (duration not measured).
+
+Mutants (scratch copy, full `cargo test --test broker`): baseline 81 passed. M1 `session` `Deliver::Hold` to `Deliver::Auto`: 10 failed (six in `limits_and_lifecycle`, two in `sessions_and_naming`, two in `storage_and_retention`, all on `recipient_hold`), 71 survived; classified unobservable for the survivors, which never observe the delivery mode (two `limit_edge_*` tests exercise queued delivery to hold recipients but pin limits, not the mode; no security path). M2 inlined Auto site to Hold: killed by `not_ready_and_queued_hold_reasons`. No ledger rows. Lifetime review by the tester: no changed drop or shutdown order; `let _ =` at the storage site still drops the client at once.
+
+CodeScene: 355 to 353 (`main.rs` Excess Number of Function Arguments, `storage_and_retention.rs` Overall Function Size; nothing added). Tags: `engineering`. Fresh checks by the architect: full `cargo test` 75 `test result: ok`, `exit=0`; clippy, fmt, `git diff --check` clean.
