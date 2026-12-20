@@ -230,7 +230,15 @@ async fn fake_connection(mut stream: TcpStream, daemon: FakeDaemon) -> anyhow::R
                     viewer,
                     ..
                 } => {
-                    return fake_attach(&mut stream, &session, top_rows, viewer, &daemon).await;
+                    return FakeAttach {
+                        stream: &mut stream,
+                        daemon: &daemon,
+                        session: &session,
+                        top_rows,
+                        data_due: None,
+                    }
+                    .run(viewer)
+                    .await;
                 }
                 _ => {
                     let response = Response::Error {
@@ -244,129 +252,149 @@ async fn fake_connection(mut stream: TcpStream, daemon: FakeDaemon) -> anyhow::R
     Ok(())
 }
 
-async fn fake_attach(
-    stream: &mut TcpStream,
-    session: &str,
+/// One attach connection on the fake daemon.
+struct FakeAttach<'a> {
+    stream: &'a mut TcpStream,
+    daemon: &'a FakeDaemon,
+    session: &'a str,
+    /// The rows the client asked for until `run` has granted them, then the granted rows.
     top_rows: u16,
-    viewer: bool,
-    daemon: &FakeDaemon,
-) -> anyhow::Result<()> {
-    let refused = match daemon.refuse_attach.lock() {
-        Ok(value) => value.as_deref() == Some(session),
-        Err(poisoned) => poisoned.into_inner().as_deref() == Some(session),
-    };
-    if refused {
-        let response = Response::Error {
-            message: "session refused".into(),
-        };
-        fake_send_frame(stream, &serde_json::to_vec(&response)?).await?;
-        return Ok(());
-    }
-    match daemon.attach_viewers.lock() {
-        Ok(mut values) => values.push((session.to_owned(), viewer)),
-        Err(poisoned) => poisoned.into_inner().push((session.to_owned(), viewer)),
-    }
-    let attach_number = daemon.attach_count.fetch_add(1, Ordering::SeqCst) + 1;
-    let actual_top_rows = daemon.forced_top_rows.unwrap_or(top_rows);
-    if session == "s2" && daemon.old_open.load(Ordering::SeqCst) {
-        daemon.early_switch.store(true, Ordering::SeqCst);
-    }
-    let response = Response::AttachedTop {
-        top_rows: actual_top_rows,
-    };
-    fake_send_frame(stream, &serde_json::to_vec(&response)?).await?;
-    let output = if session == "s1" {
-        format!(
-            "\x1b[{};1H\x1b[?1000hALPHA\n",
-            actual_top_rows.saturating_add(1)
-        )
-    } else {
-        format!(
-            "\x1b[{};1H\x1b[?1000hBETA\n",
-            actual_top_rows.saturating_add(1)
-        )
-    };
-    fake_send_frame(stream, &ServerFrame::Data(output.into_bytes()).encode()).await?;
-    fake_send_frame(
-        stream,
-        &ServerFrame::Status(fake_status(session, &daemon.team)).encode(),
-    )
-    .await?;
-    if session == "s1" {
-        daemon.old_open.store(true, Ordering::SeqCst);
-    }
-    fake_serve_detach(stream, session, attach_number, actual_top_rows, daemon).await?;
-    Ok(())
+    /// When the scheduled data push is due, until it has been sent.
+    data_due: Option<Instant>,
 }
 
-async fn fake_serve_detach(
-    stream: &mut TcpStream,
-    session: &str,
-    attach_number: usize,
-    top_rows: u16,
-    daemon: &FakeDaemon,
-) -> anyhow::Result<()> {
-    let data_deadline = daemon
-        .scheduled_data_after()
-        .map(|delay| Instant::now() + delay);
-    let mut data_sent = data_deadline.is_none();
-    loop {
-        let payload = match data_deadline {
-            Some(deadline) if !data_sent => {
-                let timeout = deadline.saturating_duration_since(Instant::now());
-                match tokio::time::timeout(timeout, fake_recv_frame(stream)).await {
-                    Ok(payload) => payload?,
-                    Err(_) => {
-                        fake_send_frame(
-                            stream,
-                            &ServerFrame::Data(b"scheduled daemon data".to_vec()).encode(),
-                        )
-                        .await?;
-                        data_sent = true;
-                        continue;
-                    }
+impl FakeAttach<'_> {
+    async fn run(mut self, viewer: bool) -> anyhow::Result<()> {
+        let refused = self
+            .daemon
+            .refuse_attach
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .as_deref()
+            == Some(self.session);
+        if refused {
+            let response = Response::Error {
+                message: "session refused".into(),
+            };
+            fake_send_frame(self.stream, &serde_json::to_vec(&response)?).await?;
+            return Ok(());
+        }
+        self.daemon
+            .attach_viewers
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .push((self.session.to_owned(), viewer));
+        let attach_number = self.daemon.attach_count.fetch_add(1, Ordering::SeqCst) + 1;
+        self.top_rows = self.daemon.forced_top_rows.unwrap_or(self.top_rows);
+        if self.session == "s2" && self.daemon.old_open.load(Ordering::SeqCst) {
+            self.daemon.early_switch.store(true, Ordering::SeqCst);
+        }
+        let response = Response::AttachedTop {
+            top_rows: self.top_rows,
+        };
+        fake_send_frame(self.stream, &serde_json::to_vec(&response)?).await?;
+        let output = format!(
+            "\x1b[{};1H\x1b[?1000h{}\n",
+            self.top_rows.saturating_add(1),
+            self.label()
+        );
+        fake_send_frame(
+            self.stream,
+            &ServerFrame::Data(output.into_bytes()).encode(),
+        )
+        .await?;
+        fake_send_frame(
+            self.stream,
+            &ServerFrame::Status(fake_status(self.session, &self.daemon.team)).encode(),
+        )
+        .await?;
+        if self.session == "s1" {
+            self.daemon.old_open.store(true, Ordering::SeqCst);
+        }
+        self.data_due = self
+            .daemon
+            .scheduled_data_after()
+            .map(|delay| Instant::now() + delay);
+        while let Some(payload) = self.next_payload().await? {
+            let frame = ClientFrame::decode(&payload)?;
+            self.daemon
+                .frames
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .push(frame.clone());
+            if self.handle_frame(frame, attach_number).await? {
+                break;
+            }
+        }
+        Ok(())
+    }
+
+    async fn next_payload(&mut self) -> anyhow::Result<Option<Vec<u8>>> {
+        while let Some(deadline) = self.data_due {
+            let timeout = deadline.saturating_duration_since(Instant::now());
+            match tokio::time::timeout(timeout, fake_recv_frame(self.stream)).await {
+                Ok(payload) => return payload,
+                Err(_) => {
+                    fake_send_frame(
+                        self.stream,
+                        &ServerFrame::Data(b"scheduled daemon data".to_vec()).encode(),
+                    )
+                    .await?;
+                    self.data_due = None;
                 }
             }
-            _ => fake_recv_frame(stream).await?,
-        };
-        let Some(payload) = payload else {
-            break;
-        };
-        let frame = ClientFrame::decode(&payload)?;
-        match daemon.frames.lock() {
-            Ok(mut frames) => frames.push(frame.clone()),
-            Err(poisoned) => poisoned.into_inner().push(frame.clone()),
         }
+        fake_recv_frame(self.stream).await
+    }
+
+    async fn handle_frame(
+        &mut self,
+        frame: ClientFrame,
+        attach_number: usize,
+    ) -> anyhow::Result<bool> {
         match frame {
             ClientFrame::Redraw => {
-                let label = if session == "s1" { "ALPHA" } else { "BETA" };
                 let repaint = format!(
-                    "\x1b[2J\x1b[{};1H\x1b[?1000h{label}\n",
-                    top_rows.saturating_add(1)
+                    "\x1b[2J\x1b[{};1H\x1b[?1000h{}\n",
+                    self.top_rows.saturating_add(1),
+                    self.label()
                 );
-                fake_send_frame(stream, &ServerFrame::Data(repaint.into_bytes()).encode()).await?;
+                fake_send_frame(
+                    self.stream,
+                    &ServerFrame::Data(repaint.into_bytes()).encode(),
+                )
+                .await?;
+                Ok(false)
             }
             ClientFrame::Detach => {
-                if session == "s1" && attach_number == 1 {
+                if self.session == "s1" && attach_number == 1 {
                     fake_send_frame(
-                        stream,
+                        self.stream,
                         &ServerFrame::Data(b"late old frame".to_vec()).encode(),
                     )
                     .await?;
                     tokio::time::sleep(Duration::from_millis(300)).await;
-                    daemon.old_open.store(false, Ordering::SeqCst);
+                    self.daemon.old_open.store(false, Ordering::SeqCst);
                 } else {
-                    fake_send_frame(stream, &ServerFrame::Detached("done".into()).encode()).await?;
-                    if daemon.stop_on_detach {
-                        daemon.done.notify_one();
+                    fake_send_frame(self.stream, &ServerFrame::Detached("done".into()).encode())
+                        .await?;
+                    if self.daemon.stop_on_detach {
+                        self.daemon.done.notify_one();
                     }
                 }
-                break;
+                Ok(true)
             }
-            _ => {}
+            _ => Ok(false),
         }
     }
-    Ok(())
+
+    fn label(&self) -> &'static str {
+        if self.session == "s1" {
+            "ALPHA"
+        } else {
+            "BETA"
+        }
+    }
 }
 
 async fn run_fake_daemon(listener: TcpListener, daemon: FakeDaemon) -> anyhow::Result<()> {
