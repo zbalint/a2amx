@@ -68,3 +68,25 @@ Alternatives rejected: a table of cases (rows would be the finding again); keepi
 - `rg -n "#\[allow|NOSONAR|nosemgrep" tests/broker` adds nothing.
 - Whole-tree scan against `target/scratch/cand-3j129`: `quota.rs:14` cleared, nothing added (promise only the Large Method; a Code Duplication row on the new tests is possible and is read and recorded, not hidden).
 - Tester pass in a scratch snapshot, hand mutants in `src/` only (none touching `foreground`, `--foreground` or `current_exe`), each named with its killer: `set_quota_report` overwrites a window with `None` (merge lost); `quota_report` keeps an expired window (`resets_at > now_unix` removed); `left > 100` removed; the 8-day horizon removed; the admin report accepted (`reports.rs:85` `Err(message) => return Ok(Response::Error { message })` becomes `Err(_) => return Ok(Response::Ok)`); an OMP report listed (`views.rs:330-334` `Harness::Omp => omp_quota(..)` replaced by the reported-quota path); widening the `reports.rs:108` storage gate to OMP is expected unobservable at the List seam (old test and new alike), classified, not a survivor of the change. The same mutants run against the old test. Each converted test passes alone twice. The tester uses `ulimit -S -u` only (never plain `ulimit -u`) in the mutant subshell, deletes only paths it created this pass, and the architect's `AGENTS.md` edit stays untouched and unstaged.
+
+## Review record
+
+Models: architect Claude Sonnet 5.5; consultant Claude Opus 5.5; developer Antigravity CLI, Gemini Helium (Medium); tester OMP, openai-codex/gpt-5.6-luna (advisor model not exposed).
+
+BLOCKED/amend cycles: 0 BLOCKED, 0 amendments. One tester interim finding (below), adjudicated without an amendment.
+
+| Where found | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| draft review | consultant (Opus 5.5) | F1: the draft's gate mutant (widen `reports.rs:108` to OMP) cannot be killed at the List seam, because `views.rs` reads an OMP session's quota through `omp_quota`, which ignores a stored report; the test claimed to pin "never stored" | test renamed `..._accepted_but_never_listed`, the views.rs arm made the mutant, the storage gate listed as expected unobservable |
+| draft review | consultant | F2: the spec called `screen_session` harness-less; it is a Claude-harness session whose screen shows `5h 11% left` | claim and test name corrected, screen values changed to 66/44 so they cannot be confused with 77/59 |
+| draft review | consultant | F3, F4, F5: `unix_now` has four callers not three; the admin mutant was not concrete; the far-future rejection used the stored value 77, so the unchanged read could not show it was not stored | counts, the exact mutant, and left 40 for the far-future report fixed before lock |
+| draft review | consultant | F6: tests 1 to 3 share a 21-line prefix, likely a Code Duplication row | `claude_session_reporting_quota` fixture (3 callers) |
+| tester pass | tester | M6 alone (views.rs OMP arm reads the reported quota) and M7 alone (storage gate widened) survive: two independent gates, each hides the other. My spec's mutant 6 as rewritten after the consultant review had the same blind spot (I fixed the wrong half) | adjudicated: each alone is unobservable on old and new alike; the combined M6+M7 is killed by the OMP test (new) and by the old final assertion; recorded as an architect miss in the mutant design |
+| tester pass | tester | the new far-future assertion (left 40) kills a store-before-reject ordering mutant that the old test (left 77) could not see | recorded as a strengthened pin, no change |
+| architect review | none | no problems found in the diff: it matches section 1 (+98/-107, 84 tests) | accepted |
+
+Times: not measured for this spec.
+
+Mutants (scratch copy, new tests and old test): M1 merge lost, M2 expired window kept, M3 `left > 100` removed, M4 8-day horizon removed, M5 admin error ignored: all killed by the named tests, old test also kills each. M6 alone and M7 alone: unobservable (two gates), classified, no ledger row. M6+M7 combined: killed. Store-before-reject: killed by the new test, survives the old one. Each new test passes alone twice; baseline 84 passed.
+
+CodeScene: 353 to 352 (`quota.rs` Large Method cleared; nothing added, no duplication row on the new tests). Tags: `engineering` (four behaviors get four names; the 11 ten-line struct literals become one-line calls). Fresh checks by the architect: full `cargo test` 75 `test result: ok`, `exit=0`; clippy, fmt, `git diff --check` clean; no suppressions in `tests/broker`.
