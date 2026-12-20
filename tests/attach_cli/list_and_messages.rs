@@ -42,6 +42,29 @@ async fn wait_for_held(home: &Path, session: &str, held: bool) {
     .await;
 }
 
+/// The reply to a message the daemon accepted: no quota notice, owner not reported; `recipient_hold` is the recipient's hold reason when it has one.
+fn accepted(id: &str, recipient_hold: Option<&str>) -> Response {
+    Response::Accepted {
+        id: id.into(),
+        recipient_hold: recipient_hold.map(Into::into),
+        recipient_quota: None,
+        owner_present: None,
+    }
+}
+
+/// The session row `s1`'s fixed columns after `new --harness generic --deliver auto`: id, a valid name, `generic off running`, `yes` attached, zero queued, the given activity and hold cause.
+fn assert_session_row(cells: &[&str], activity: &str, hold_cause: &str) -> anyhow::Result<()> {
+    assert_eq!(cells[0], "s1");
+    assert_ne!(cells[1], "-");
+    a2amx::messaging::validate_name(cells[1])?;
+    assert_eq!(&cells[2..5], ["generic", "off", "running"]);
+    assert_eq!(cells[6], activity);
+    assert_eq!(cells[8], "yes");
+    assert_eq!(cells[9], "0");
+    assert_eq!(cells[10], hold_cause);
+    Ok(())
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn named_session_appears_in_the_list_table() -> anyhow::Result<()> {
     let (dir, _daemon) = common::start_daemon().await;
@@ -190,14 +213,7 @@ async fn attached_input_sets_hold_and_prefix_release_clears_it() -> anyhow::Resu
     assert_eq!(listed.status.code(), Some(0));
     let listing = String::from_utf8(listed.stdout)?;
     let cells = common::list_cells(&listing, "s1");
-    assert_eq!(cells[0], "s1");
-    assert_ne!(cells[1], "-");
-    a2amx::messaging::validate_name(cells[1])?;
-    assert_eq!(&cells[2..5], ["generic", "off", "running"]);
-    assert_eq!(cells[6], "busy");
-    assert_eq!(cells[8], "yes");
-    assert_eq!(cells[9], "0");
-    assert_eq!(cells[10], "human_draft");
+    assert_session_row(&cells, "busy", "human_draft")?;
     assert_eq!(cells[11], "-");
     assert_eq!(cells[12], "80x22");
     for index in [5, 7] {
@@ -221,14 +237,7 @@ async fn attached_input_sets_hold_and_prefix_release_clears_it() -> anyhow::Resu
     assert!(listed.status.success());
     let listing = String::from_utf8(listed.stdout)?;
     let cells = common::list_cells(&listing, "s1");
-    assert_eq!(cells[0], "s1");
-    assert_ne!(cells[1], "-");
-    a2amx::messaging::validate_name(cells[1])?;
-    assert_eq!(&cells[2..5], ["generic", "off", "running"]);
-    assert_eq!(cells[6], "working");
-    assert_eq!(cells[8], "yes");
-    assert_eq!(cells[9], "0");
-    assert_eq!(cells[10], "-");
+    assert_session_row(&cells, "working", "-")?;
 
     attached.send(&[2, b'd'])?;
     attached.wait_for_text("[detached from s1]", WAIT)?;
@@ -237,7 +246,7 @@ async fn attached_input_sets_hold_and_prefix_release_clears_it() -> anyhow::Resu
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn messages_cli_prints_submitted_and_undeliverable_rows() -> anyhow::Result<()> {
+async fn messages_cli_prints_a_submitted_row() -> anyhow::Result<()> {
     let (dir, _daemon) = common::start_daemon().await;
     let mut admin = Client::connect(dir.path()).await?;
     let (_, sender_token, sender_addr) = new_agent(
@@ -267,23 +276,43 @@ async fn messages_cli_prints_submitted_and_undeliverable_rows() -> anyhow::Resul
     )?;
     assert_eq!(recipient_output.1, 0);
     let mut sender = Client::connect_addr(sender_addr, &sender_token).await?;
-    let accepted = sender
+    let reply = sender
         .request(Request::SendMessage {
             to: "agent-review@host-a".into(),
             subject: "Parser issue".into(),
             message: "I found the regression.".into(),
         })
         .await?;
-    assert_eq!(
-        accepted,
-        Response::Accepted {
-            id: "m_1".into(),
-            recipient_hold: None,
-            recipient_quota: None,
-            owner_present: None,
-        }
-    );
+    assert_eq!(reply, accepted("m_1", None));
     wait_for_message_state(dir.path(), "m_1", "submitted").await;
+
+    let output = run_binary(dir.path(), &["messages"], &[])?;
+    assert!(output.status.success());
+    let listing = String::from_utf8(output.stdout)?;
+    assert!(
+        listing.starts_with(
+            "ID   FROM               TO                   STATE      DETAIL  SUBJECT\n"
+        )
+    );
+    assert!(listing.contains(
+        "m_1  agent-plan@host-a  agent-review@host-a  submitted  -       Parser issue\n"
+    ));
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn messages_cli_prints_undeliverable_rows_with_the_recipient_exit_detail()
+-> anyhow::Result<()> {
+    let (dir, _daemon) = common::start_daemon().await;
+    let mut admin = Client::connect(dir.path()).await?;
+    let (_, sender_token, sender_addr) = new_agent(
+        &mut admin,
+        dir.path(),
+        Some("agent-plan"),
+        Harness::Generic,
+        Deliver::Hold,
+    )
+    .await;
     let (hold_session, _, _) = new_agent(
         &mut admin,
         dir.path(),
@@ -292,40 +321,24 @@ async fn messages_cli_prints_submitted_and_undeliverable_rows() -> anyhow::Resul
         Deliver::Hold,
     )
     .await;
-    assert_eq!(hold_session, "s3");
-
-    let accepted = sender
+    assert_eq!(hold_session, "s2");
+    let mut sender = Client::connect_addr(sender_addr, &sender_token).await?;
+    let reply = sender
         .request(Request::SendMessage {
             to: "agent-hold@host-a".into(),
             subject: "Second".into(),
             message: "Another issue.".into(),
         })
         .await?;
-    assert_eq!(
-        accepted,
-        Response::Accepted {
-            id: "m_2".into(),
-            recipient_hold: Some("deliver_hold".into()),
-            recipient_quota: None,
-            owner_present: None,
-        }
-    );
-    let accepted = sender
+    assert_eq!(reply, accepted("m_1", Some("deliver_hold")));
+    let reply = sender
         .request(Request::SendMessage {
             to: "agent-hold@host-a".into(),
             subject: "Trailing ".into(),
             message: "Subjects print as stored.".into(),
         })
         .await?;
-    assert_eq!(
-        accepted,
-        Response::Accepted {
-            id: "m_3".into(),
-            recipient_hold: Some("deliver_hold".into()),
-            recipient_quota: None,
-            owner_present: None,
-        }
-    );
+    assert_eq!(reply, accepted("m_2", Some("deliver_hold")));
     assert_eq!(
         admin
             .request(Request::Kill {
@@ -335,21 +348,20 @@ async fn messages_cli_prints_submitted_and_undeliverable_rows() -> anyhow::Resul
             .await?,
         Response::Ok
     );
+    wait_for_message_state(dir.path(), "m_1", "undeliverable").await;
     wait_for_message_state(dir.path(), "m_2", "undeliverable").await;
-    wait_for_message_state(dir.path(), "m_3", "undeliverable").await;
 
     let output = run_binary(dir.path(), &["messages"], &[])?;
     assert!(output.status.success());
     let listing = String::from_utf8(output.stdout)?;
     assert!(listing.starts_with(
-        "ID   FROM               TO                   STATE          DETAIL            SUBJECT\n"
-    ));
-    assert!(listing.contains("m_1  agent-plan@host-a  agent-review@host-a  submitted      -                 Parser issue\n"));
-    assert!(listing.contains(
-        "m_2  agent-plan@host-a  agent-hold@host-a    undeliverable  recipient_exited  Second\n"
+        "ID   FROM               TO                 STATE          DETAIL            SUBJECT\n"
     ));
     assert!(listing.contains(
-        "m_3  agent-plan@host-a  agent-hold@host-a    undeliverable  recipient_exited  Trailing \n"
+        "m_1  agent-plan@host-a  agent-hold@host-a  undeliverable  recipient_exited  Second\n"
+    ));
+    assert!(listing.contains(
+        "m_2  agent-plan@host-a  agent-hold@host-a  undeliverable  recipient_exited  Trailing \n"
     ));
     Ok(())
 }
@@ -383,12 +395,7 @@ async fn cancel_is_silent_on_success_and_reports_errors() -> anyhow::Result<()> 
                 message: "Cancel me.".into(),
             })
             .await?,
-        Response::Accepted {
-            id: "m_1".into(),
-            recipient_hold: Some("deliver_hold".into()),
-            recipient_quota: None,
-            owner_present: None,
-        }
+        accepted("m_1", Some("deliver_hold"))
     );
 
     let cancelled = run_binary(dir.path(), &["cancel", "m_1"], &[])?;

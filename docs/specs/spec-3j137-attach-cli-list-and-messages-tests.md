@@ -59,3 +59,24 @@ fn assert_session_row(cells: &[&str], activity: &str, hold_cause: &str) -> anyho
 - Whole-tree scan, `scripts/codescene-count.sh compare target/scratch/cand-3j136 target/scratch/cand-3j137`: the two `list_and_messages.rs` Large Method rows gone; no row added anywhere (judged by file, line and category).
 - `cargo clippy --all-targets -- -D warnings`, `cargo fmt --check`, `git diff --check` clean; no added suppression.
 - Tester mutation pass: `assert_session_row` weakened per column (each of `[0]`, `[1]`, `[2..5]`, `[6]`, `[8]`, `[9]`, `[10]`); `accepted` changed (`recipient_hold` ignored, `recipient_quota` set); in the split tests, a wrong id or a swapped subject, and the trailing space of `Trailing ` dropped from the expected row; a helper mutant that ignores the `hold_cause` check must be killed (first call `human_draft`, second `-`).
+
+## Review record
+
+Models: architect Claude Sonnet 5.5; consultant Claude Opus 5.5; developer Antigravity CLI, Gemini Helium (Medium); tester OMP, openai-codex/gpt-5.6-luna. BLOCKED/amend cycles: 0.
+
+| Found at | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| draft review | consultant (Opus 5.5) | the `:240` target was unreachable: with `accepted` and a three-message loop the hand count was 87 lines (90 without the loop), 18 over; the named fallback was a single-caller helper that would have been cs-driven | architect split the test by behavior (a submitted row; undeliverable rows with the exit detail) after confirming `tests/table.rs:53` pins mixed-width alignment; the loop was dropped |
+| draft review | consultant | a local `accepted` would shadow the new function (E0618) | spec requires renaming the locals to `reply` |
+| draft review | consultant | claims row said `cells[11]` and `[12]` exist only for `--details`; plain `list` has 13 columns; line anchors off (`:196-203`/`:226-233` instead of `:193-200`/`:224-231`); the attribute count gave 63, the `--list` baseline is 64 | claims and anchors corrected; acceptance takes the baseline from a run |
+| draft review | consultant | the mutation line "a mutant that makes the release not clear the hold must be killed through the helper's argument" cannot happen (the product mutant times out earlier) | reworded; see the architect row below |
+| tester pass | architect (spec) | the architect's mutation list asked for "dropping an assertion" in `assert_session_row` and the line "must be killed" for the `hold_cause` check; a deleted assertion can only make a test pass, so no test can kill it | classified `unobservable` below; the spec's wording was the miss, not the tests |
+| architect review | architect | no problems found in the diff; whole-tree scan 333 to 331 (both `list_and_messages.rs` Large Method rows cleared), nothing added | |
+
+Times: not measured for this spec.
+
+Mutants (tester, 19 run, 1 skipped, scratch snapshot, soft `ulimit -S -u`, process guard never exceeded, diff checksum unchanged): killed: `generic off running` changed; `accepted()` ignoring `recipient_hold`, setting `recipient_quota`, setting `owner_present`; the submitted-row id, header and pad width; the trailing space of `Trailing ` (request and expected row separately); the expected `hold_session`; the cancel test's expected hold. Survived and classified: dropping `cells[0]` (equivalent: `list_cells` already selects the row by id), dropping `assert_ne!(cells[1], "-")` (equivalent: `validate_name` follows and rejects `-`), dropping `validate_name`, `cells[6]`, `cells[8]`, `cells[9]` or `cells[10]` checks (unobservable: deleting an assertion can only make a test pass; the tester called them gaps and the spec asked for them to be killed, which was wrong; the helper's body was read in the diff and holds every assertion), dropping the `m_2` `undeliverable` wait (equivalent: `fail_open` marks all of the recipient's messages in one transaction and the `m_1` wait observes it; five reruns passed). The product-side mutant (`recipient_exited` or the table padding) was skipped: it needs a rebuilt binary under no bounded guard; both strings are pinned by the two new tests and `tests/table.rs`.
+
+CodeScene: `engineering` changes: one expected-reply constructor for four identical literals and one row check for two identical assertion blocks; the messages test split along the two behaviors it mixed (a live recipient's row; an exited recipient's rows), each now says in its name what it pins. Design read: no change exists only to clear a finding. Lost pin: the old test showed one table with three mixed-width rows; the alignment is pinned by `tests/table.rs:53` and `:77`.
+
+Fresh checks (architect): full `cargo test` exit 0, 75 `test result: ok`, 0 failed; clippy `-D warnings`, `cargo fmt --check` and `git diff --check` clean; no added suppressions.
