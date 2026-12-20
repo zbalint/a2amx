@@ -102,3 +102,25 @@ Order change to note: sessions, daemon and clients are created in the old order;
 - `rg -n "#\[allow|NOSONAR|nosemgrep" tests/broker` adds nothing.
 - Whole-tree scan against `target/scratch/cand-3j131`: the four rows cleared, nothing added; a remaining or added row is read and recorded.
 - Tester pass in a scratch snapshot: mutants in `src/` for these behaviors, each run on the old and the new test files: the per-sender rate window key (`src/daemon/admission.rs:200-205`, a constant key) and the rate check (`:225`, `insert_message_rate_limited`), killed by `rate_limit_does_not_cross_sender_sessions`; the stored-message limit (`src/store.rs:503`, `stored_count >= max_stored_messages`), killed by `stored_limit_and_rate_limit_are_independent`; in `src/session/reset.rs` the `native draft=true`, `native busy: idle=... in_flight=...` and `native bridge not connected` results, and the `ext_` suffix rule; the human-draft margin (`human_draft_is_quiet`, `STALE_DRAFT_MARGIN`); test-helper mutants: `two_senders` swaps the two numbers (killed by both tests), or creates `other` under the name `sender`; dropping `max_pending_per_recipient: 100` is expected equivalent (the default is 50, `src/messaging.rs:172`, and the tests send at most 3); `OmpTarget::start_with_native_draft` skips the `IDLE_DRAFT` state. Name the killers or classify each survivor. Each converted test passes alone twice. The tester uses `ulimit -S -u` only (never plain `ulimit -u`), deletes only paths it created, and leaves the owner's `AGENTS.md` alone.
+
+## Review record
+
+Models: architect Claude Sonnet 5.5; consultant Claude Opus 5.5; developer Antigravity CLI, Gemini Helium (Medium); tester OMP, openai-codex/gpt-5.6-luna (advisor active).
+
+BLOCKED/amend cycles: 0.
+
+| Where found | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| draft review | consultant (Opus 5.5) | `TwoSenders.dir` is never read, so clippy `-D warnings` would fail on dead code | field named `_dir`, spec says why |
+| draft review | consultant | `reset_diagnostic_hold_names_human_draft` converted with `let mut t` would be an `unused_mut` warning | spec binds `let t` there and says the rule per test |
+| draft review | consultant | the "order change: none" sentence was false (clients' drop order after shutdown changes, harmlessly) | reworded |
+| draft review | consultant | claim 3 said 4 files (it counted the definition); src anchors were unnamed and the stored limit lives in `store.rs`, not `admission.rs`; the `max_pending_per_recipient` mutant is equivalent | claim, anchors and the equivalent mutant corrected in the spec |
+| draft | architect | claim 6 (found while drafting): test 209 holds only the two lines the new constructor would take, so converting it would leave a test with no assertion of its own | 209 keeps its inline pin, `start_with_native_draft` has two callers |
+
+Times: not measured for this spec.
+
+Mutants (tester, scratch snapshot, `ulimit -S -u`, all isolated): 23 run, 22 killed, 1 equivalent survivor. Killed on both old and new test files: per-sender rate window key, rate check, stored limit (`store.rs`), native draft branch, native busy text, native bridge not connected text, `ext_` suffix, `human_draft_is_quiet`, `STALE_DRAFT_MARGIN`. Helper mutants on the new fixtures: `two_senders` swapped numbers and duplicate `other` name (both limits tests fail), `start_with_native_draft` without `IDLE_DRAFT`, `OmpTarget::start` without the bridge hello. Survivor: dropping `max_pending_per_recipient: 100` (equivalent: the default is 50, the tests send at most 3).
+
+CodeScene (whole tree, `scripts/codescene-count.sh`): 348 to 344. `limits_and_lifecycle.rs` Code Duplication 2 to 0, `reset_diagnostics.rs` Code Duplication 2 to 0, nothing added. Tags: both fixtures `engineering` (six tests lose the same five setup lines, two tests lose the same limits and sessions block); `start_with_native_draft` has two callers and names a precondition.
+
+Fresh checks (architect): `cargo fmt --check`, `git diff --check`, `cargo clippy --all-targets -- -D warnings` clean; no new suppressions; full `cargo test` exit 0, 75 `test result: ok`, 0 failed.

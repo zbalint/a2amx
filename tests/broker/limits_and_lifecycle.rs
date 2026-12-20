@@ -15,6 +15,39 @@ async fn start_with_limits(limits: Limits) -> (TempDir, Daemon, Client) {
     (dir, daemon, admin)
 }
 
+/// A daemon where `sender` and `other` (separate rate windows) can both send to `recipient`,
+/// every session holding delivery; only the two limits under test vary.
+struct TwoSenders {
+    sender: Client,
+    other: Client,
+    _recipient: Client,
+    _admin: Client,
+    daemon: Daemon,
+    // Declared last so fields drop in order and the temp dir outlives daemon and clients on panic.
+    _dir: TempDir,
+}
+
+async fn two_senders(rate_per_minute: u32, max_stored_messages: u32) -> TwoSenders {
+    let (dir, daemon, mut admin) = start_with_limits(Limits {
+        max_pending_per_recipient: 100,
+        rate_per_minute,
+        max_stored_messages,
+        ..Limits::default()
+    })
+    .await;
+    let (_, _, sender) = hold_session(&mut admin, dir.path(), Some("sender")).await;
+    let (_, _, other) = hold_session(&mut admin, dir.path(), Some("other")).await;
+    let (_, _, _recipient) = hold_session(&mut admin, dir.path(), Some("recipient")).await;
+    TwoSenders {
+        sender,
+        other,
+        _recipient,
+        _admin: admin,
+        daemon,
+        _dir: dir,
+    }
+}
+
 async fn list_messages(
     admin: &mut Client,
     session: Option<String>,
@@ -224,51 +257,33 @@ async fn limit_edge_default_rate_accepts_twenty_sends() {
 
 #[tokio::test]
 async fn stored_limit_and_rate_limit_are_independent() {
-    let (dir, daemon, mut admin) = start_with_limits(Limits {
-        max_pending_per_recipient: 100,
-        rate_per_minute: 100,
-        max_stored_messages: 2,
-        ..Limits::default()
-    })
-    .await;
-    let (_, _, mut sender) = hold_session(&mut admin, dir.path(), Some("sender")).await;
-    let (_, _, mut other) = hold_session(&mut admin, dir.path(), Some("other")).await;
-    let (_, _, _recipient) = hold_session(&mut admin, dir.path(), Some("recipient")).await;
+    let mut rig = two_senders(100, 2).await;
 
-    send_held(&mut sender, "recipient@host-a", "one", "m_1").await;
-    send_held(&mut sender, "recipient@host-a", "two", "m_2").await;
+    send_held(&mut rig.sender, "recipient@host-a", "one", "m_1").await;
+    send_held(&mut rig.sender, "recipient@host-a", "two", "m_2").await;
     assert_eq!(
-        failed_code(send(&mut sender, "recipient@host-a", "three", "body").await),
+        failed_code(send(&mut rig.sender, "recipient@host-a", "three", "body").await),
         "queue_full"
     );
     // The other sender has a separate rate window, but the shared stored limit applies.
     assert_eq!(
-        failed_code(send(&mut other, "recipient@host-a", "three", "body").await),
+        failed_code(send(&mut rig.other, "recipient@host-a", "three", "body").await),
         "queue_full"
     );
-    daemon.shutdown().await.unwrap();
+    rig.daemon.shutdown().await.unwrap();
 }
 
 #[tokio::test]
 async fn rate_limit_does_not_cross_sender_sessions() {
-    let (dir, daemon, mut admin) = start_with_limits(Limits {
-        max_pending_per_recipient: 100,
-        rate_per_minute: 2,
-        max_stored_messages: 100,
-        ..Limits::default()
-    })
-    .await;
-    let (_, _, mut sender) = hold_session(&mut admin, dir.path(), Some("sender")).await;
-    let (_, _, mut other) = hold_session(&mut admin, dir.path(), Some("other")).await;
-    let (_, _, _recipient) = hold_session(&mut admin, dir.path(), Some("recipient")).await;
-    send_held(&mut sender, "recipient@host-a", "one", "m_1").await;
-    send_held(&mut sender, "recipient@host-a", "two", "m_2").await;
+    let mut rig = two_senders(2, 100).await;
+    send_held(&mut rig.sender, "recipient@host-a", "one", "m_1").await;
+    send_held(&mut rig.sender, "recipient@host-a", "two", "m_2").await;
     assert_eq!(
-        failed_code(send(&mut sender, "recipient@host-a", "three", "body").await),
+        failed_code(send(&mut rig.sender, "recipient@host-a", "three", "body").await),
         "rate_limited"
     );
-    send_held(&mut other, "recipient@host-a", "other", "m_3").await;
-    daemon.shutdown().await.unwrap();
+    send_held(&mut rig.other, "recipient@host-a", "other", "m_3").await;
+    rig.daemon.shutdown().await.unwrap();
 }
 
 #[tokio::test]

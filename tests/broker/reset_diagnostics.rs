@@ -58,6 +58,45 @@ async fn claude_reset_target(admin: &mut Client, composer: &str) -> String {
         response => panic!("unexpected target response: {response:?}"),
     }
 }
+
+/// A live OMP target whose extension bridge has said hello; `reset` controls it.
+struct OmpTarget {
+    reset: ResetController,
+    bridge: BridgeLink,
+    target_token: String,
+    _admin: Client,
+    daemon: Daemon,
+    // Declared last so fields drop in order and the temp dir outlives daemon and client on panic.
+    dir: TempDir,
+}
+
+impl OmpTarget {
+    async fn start() -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let daemon = common::start_daemon_in(dir.path(), Some("host-a"), Limits::default()).await;
+        let mut admin = Client::connect(dir.path()).await.unwrap();
+        let (reset, bridge, target_token) =
+            omp_reset_target(&mut admin, dir.path(), daemon.addrs()[0]).await;
+        Self {
+            reset,
+            bridge,
+            target_token,
+            _admin: admin,
+            daemon,
+            dir,
+        }
+    }
+
+    /// The extension reports an idle composer draft, and reset is refused for it.
+    async fn start_with_native_draft() -> Self {
+        let mut t = Self::start().await;
+        send_native_state(&mut t.bridge, NativeFlags::IDLE_DRAFT).await;
+        t.reset
+            .rejection("draft_present", "native draft=true")
+            .await;
+        t
+    }
+}
 fn timing_seconds(message: &str, field: &str) -> u64 {
     message
         .split_whitespace()
@@ -69,14 +108,11 @@ fn timing_seconds(message: &str, field: &str) -> u64 {
 
 #[tokio::test]
 async fn reset_diagnostic_busy_names_native_flags_and_idle_for() {
-    let dir = tempfile::tempdir().unwrap();
-    let daemon = common::start_daemon_in(dir.path(), Some("host-a"), Limits::default()).await;
-    let mut admin = Client::connect(dir.path()).await.unwrap();
-    let (reset, mut bridge, _target_token) =
-        omp_reset_target(&mut admin, dir.path(), daemon.addrs()[0]).await;
-    send_native_state(&mut bridge, NativeFlags::BUSY).await;
+    let mut t = OmpTarget::start().await;
+    send_native_state(&mut t.bridge, NativeFlags::BUSY).await;
     tokio::time::sleep(Duration::from_millis(2100)).await;
-    let first = reset
+    let first = t
+        .reset
         .rejection(
             "busy",
             "reset gate rejected step 1 of 1: native busy: idle=false in_flight=false waiting=false",
@@ -85,24 +121,21 @@ async fn reset_diagnostic_busy_names_native_flags_and_idle_for() {
     assert!(first.contains("idle_for="), "{first}");
     assert!(first.contains("reported="), "{first}");
     assert!(timing_seconds(&first, "idle_for=") >= 1, "{first}");
-    send_native_state(&mut bridge, NativeFlags::IDLE_IN_FLIGHT).await;
-    let second = reset
+    send_native_state(&mut t.bridge, NativeFlags::IDLE_IN_FLIGHT).await;
+    let second = t
+        .reset
         .rejection(
             "busy",
             "native busy: idle=true in_flight=true waiting=false",
         )
         .await;
     assert!(timing_seconds(&second, "idle_for=") <= 1, "{second}");
-    daemon.shutdown().await.unwrap();
+    t.daemon.shutdown().await.unwrap();
 }
 
 #[tokio::test]
 async fn reset_diagnostic_extension_queue_tracks_state_and_reconnect() {
-    let dir = tempfile::tempdir().unwrap();
-    let daemon = common::start_daemon_in(dir.path(), Some("host-a"), Limits::default()).await;
-    let mut admin = Client::connect(dir.path()).await.unwrap();
-    let (reset, mut bridge, _target_token) =
-        omp_reset_target(&mut admin, dir.path(), daemon.addrs()[0]).await;
+    let mut t = OmpTarget::start().await;
     for (text, flags, suffix) in [
         (
             r#"{"type":"state","idle":true,"pending":true,"draft":false}"#,
@@ -145,12 +178,12 @@ async fn reset_diagnostic_extension_queue_tracks_state_and_reconnect() {
             None,
         ),
     ] {
-        bridge
+        t.bridge
             .send(serde_json::from_str(text).unwrap())
             .await
             .unwrap();
         let source = format!("reset gate rejected step 1 of 1: native busy: {flags}");
-        let message = reset.rejection("busy", suffix.unwrap_or(&source)).await;
+        let message = t.reset.rejection("busy", suffix.unwrap_or(&source)).await;
         assert!(message.starts_with(&source), "{message}");
         if let Some(suffix) = suffix {
             assert!(message.ends_with(suffix), "{message}");
@@ -158,17 +191,13 @@ async fn reset_diagnostic_extension_queue_tracks_state_and_reconnect() {
             assert!(!message.contains("ext_"), "{message}");
         }
     }
-    daemon.shutdown().await.unwrap();
+    t.daemon.shutdown().await.unwrap();
 }
 #[tokio::test]
 async fn reset_diagnostic_native_timing_survives_reconnect() {
-    let dir = tempfile::tempdir().unwrap();
-    let daemon = common::start_daemon_in(dir.path(), Some("host-a"), Limits::default()).await;
-    let mut admin = Client::connect(dir.path()).await.unwrap();
-    let (reset, mut bridge, target_token) =
-        omp_reset_target(&mut admin, dir.path(), daemon.addrs()[0]).await;
-    send_native_state(&mut bridge, NativeFlags::IN_FLIGHT).await;
-    reset
+    let mut t = OmpTarget::start().await;
+    send_native_state(&mut t.bridge, NativeFlags::IN_FLIGHT).await;
+    t.reset
         .rejection(
             "busy",
             "native busy: idle=false in_flight=true waiting=false",
@@ -176,12 +205,12 @@ async fn reset_diagnostic_native_timing_survives_reconnect() {
         .await;
     tokio::time::sleep(Duration::from_millis(1100)).await;
 
-    drop(bridge);
-    reset
+    drop(t.bridge);
+    t.reset
         .rejection("not_ready", "native bridge not connected")
         .await;
     let mut reconnected = common::eventually(|| async {
-        Client::connect_addr(daemon.addrs()[0], &target_token)
+        Client::connect_addr(t.daemon.addrs()[0], &t.target_token)
             .await
             .ok()?
             .bridge()
@@ -191,61 +220,51 @@ async fn reset_diagnostic_native_timing_survives_reconnect() {
     .await;
     bridge_hello(&mut reconnected).await;
     send_native_state(&mut reconnected, NativeFlags::IN_FLIGHT_DRAFT).await;
-    let third = reset.rejection("draft_present", "native draft=true").await;
+    let third = t
+        .reset
+        .rejection("draft_present", "native draft=true")
+        .await;
     assert!(timing_seconds(&third, "idle_for=") >= 1, "{third}");
     assert!(timing_seconds(&third, "reported=") <= 1, "{third}");
     send_native_state(&mut reconnected, NativeFlags::IDLE_IN_FLIGHT).await;
-    let after_reconnect = reset
+    let after_reconnect = t
+        .reset
         .rejection(
             "busy",
             "native busy: idle=true in_flight=true waiting=false",
         )
         .await;
     assert!(!after_reconnect.contains("ext_"), "{after_reconnect}");
-    daemon.shutdown().await.unwrap();
+    t.daemon.shutdown().await.unwrap();
 }
 
 #[tokio::test]
 async fn reset_diagnostic_draft_names_native_flag() {
-    let dir = tempfile::tempdir().unwrap();
-    let daemon = common::start_daemon_in(dir.path(), Some("host-a"), Limits::default()).await;
-    let mut admin = Client::connect(dir.path()).await.unwrap();
-    let (reset, mut bridge, _target_token) =
-        omp_reset_target(&mut admin, dir.path(), daemon.addrs()[0]).await;
-    send_native_state(&mut bridge, NativeFlags::IDLE_DRAFT).await;
-    reset.rejection("draft_present", "native draft=true").await;
-    daemon.shutdown().await.unwrap();
+    let mut t = OmpTarget::start().await;
+    send_native_state(&mut t.bridge, NativeFlags::IDLE_DRAFT).await;
+    t.reset
+        .rejection("draft_present", "native draft=true")
+        .await;
+    t.daemon.shutdown().await.unwrap();
 }
 
 #[tokio::test]
 async fn reset_diagnostic_hold_names_human_draft() {
-    let dir = tempfile::tempdir().unwrap();
-    let daemon = common::start_daemon_in(dir.path(), Some("host-a"), Limits::default()).await;
-    let mut admin = Client::connect(dir.path()).await.unwrap();
-    let (reset, mut bridge, _target_token) =
-        omp_reset_target(&mut admin, dir.path(), daemon.addrs()[0]).await;
-    send_native_state(&mut bridge, NativeFlags::IDLE_DRAFT).await;
-    reset.rejection("draft_present", "native draft=true").await;
-    let _attachment = attach_and_type(dir.path(), &reset.target, b"x").await;
-    let message = reset.rejection("draft_present", "hold human_draft").await;
+    let t = OmpTarget::start_with_native_draft().await;
+    let _attachment = attach_and_type(t.dir.path(), &t.reset.target, b"x").await;
+    let message = t.reset.rejection("draft_present", "hold human_draft").await;
     assert!(!message.contains("idle_for="), "{message}");
-    daemon.shutdown().await.unwrap();
+    t.daemon.shutdown().await.unwrap();
 }
 #[tokio::test]
 async fn reset_stale_omp_draft_hold_clears_after_margin() {
-    let dir = tempfile::tempdir().unwrap();
-    let daemon = common::start_daemon_in(dir.path(), Some("host-a"), Limits::default()).await;
-    let mut admin = Client::connect(dir.path()).await.unwrap();
-    let (reset, mut bridge, _target_token) =
-        omp_reset_target(&mut admin, dir.path(), daemon.addrs()[0]).await;
-    send_native_state(&mut bridge, NativeFlags::IDLE_DRAFT).await;
-    reset.rejection("draft_present", "native draft=true").await;
-    let _attachment = attach_and_type(dir.path(), &reset.target, &[0x1b]).await;
-    reset.rejection("draft_present", "hold human_draft").await;
-    send_native_state(&mut bridge, NativeFlags::IDLE).await;
+    let mut t = OmpTarget::start_with_native_draft().await;
+    let _attachment = attach_and_type(t.dir.path(), &t.reset.target, &[0x1b]).await;
+    t.reset.rejection("draft_present", "hold human_draft").await;
+    send_native_state(&mut t.bridge, NativeFlags::IDLE).await;
     tokio::time::sleep(Duration::from_millis(2200)).await;
-    assert_eq!(reset.success().await, 1);
-    daemon.shutdown().await.unwrap();
+    assert_eq!(t.reset.success().await, 1);
+    t.daemon.shutdown().await.unwrap();
 }
 
 #[tokio::test]
