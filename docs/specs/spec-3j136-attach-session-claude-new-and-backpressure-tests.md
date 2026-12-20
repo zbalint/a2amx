@@ -63,3 +63,24 @@ fn claude_new_capture(home: &Path, flags: &[&str]) -> anyhow::Result<(Command, t
 - Whole-tree scan, `scripts/codescene-count.sh compare target/scratch/cand-3j135 target/scratch/cand-3j136`: the three `attach_session.rs` rows at `:1`, `:250` and `:398` are gone, or `:398` is named in the report with the line count it ended at; no row is added anywhere (judged by file, line and category).
 - `cargo clippy --all-targets -- -D warnings`, `cargo fmt --check`, `git diff --check` clean; no added suppression.
 - The tester's mutation pass (checksum of the diff before and after) breaks each of: the capture helper's flag list (`--harness`, `--no-channel`), the `OUT` environment, `--no-authorize-peers` reaching the second run, the `CLAUDE_CONFIG_DIR` and `HOME` settings, the `slow_attachment` receive-buffer size, the reading of the snapshot in the backpressure test, and `None` from `fake_recv_frame` treated as `break` or success in the data loop (must be killed).
+
+## Review record
+
+Models: architect Claude Sonnet 5.5; consultant Claude Opus 5.5; developer Antigravity CLI, Gemini Helium (Medium); tester OMP, openai-codex/gpt-5.6-luna. BLOCKED/amend cycles: 0.
+
+| Found at | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| draft review | consultant (Opus 5.5) | `fake_recv_frame` returns `Ok(None)` on EOF where the old `read_u32` failed, so a natural rewrite (`while let Some`, `else { break }`) would let the backpressure test pass on the regression it guards | spec requires `.context("attachment closed")?` in both loops; the tester ran the `None` to `break` mutant (survives, no seam, ledger row) |
+| draft review | consultant | the `slow_attachment` extraction was written as conditional; the hand count (about 85 lines without it, 61 with) makes it certain | made a required step; the function ended at 65 lines |
+| draft review | consultant | `slow_attachment(daemon, ..)` needed a type `main.rs` does not import | signature takes `SocketAddr`; claim row corrected |
+| draft review | consultant | const placement ambiguous (a const inside the body still counts); Detach write left unnamed; the spec quoted the child script differently from the code; no fallback for the `:1` Low Cohesion row; `docs/cs-false-positive-candidates.md` row 18 not mentioned | all folded in; row 18 withdrawn in this commit |
+| tester pass | tester (luna) | no problems found in the diff; 15 mutants, 6 killed, 9 survived | survivors classified below |
+| architect review | architect | no problems found; whole-tree scan 336 to 333 (`attach_session.rs`: two Large Method rows and Low Cohesion cleared), nothing added | |
+
+Times: not measured for this spec.
+
+Mutants (tester, 15 run, scratch snapshot, soft `ulimit -S -u`, process guard never exceeded, diff checksum unchanged before and after): 6 killed (harness generic; `--no-channel` dropped; `OUT` pointed elsewhere; flags after `--`; `--no-authorize-peers` omitted; `CLAUDE_CONFIG_DIR` dropped; needle changed) and 9 survived. Equivalent or unobservable: `current_dir` and `HOME` dropped in the status-line test (the explicit `CLAUDE_CONFIG_DIR` decides; both only isolate the test from the real home), `wait_for_file` `==` to `>=` (the following `assert_eq!` on the line count still rejects extra lines), `viewer: false` to `true` (only the output is asserted). Gap: a 1 MiB receive buffer, a one-pair snapshot and no `yield_now` all survive; nothing asserts the snapshot was backpressured (old code had the same lines; ledger row). No seam: `None` as `break` in the data loop (ledger row).
+
+CodeScene: `engineering` changes: the two `claude_new_*` tests and `wait_for_file` moved to the module that names their subject, one capture helper for three identical invocations, `slow_attachment` as the named unit its own comment already described, shared `fake_recv_frame`/`fake_send_frame`/`common::new_session` instead of hand-written copies. Design read: no change exists only to clear a finding; the stricter EOF handling (`None` is an error) is the one behavior change and it can only make the test fail more often.
+
+Fresh checks (architect): full `cargo test` exit 0, 75 `test result: ok`, 0 failed; clippy `-D warnings`, `cargo fmt --check` and `git diff --check` clean; no added suppressions.

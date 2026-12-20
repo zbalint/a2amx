@@ -433,6 +433,7 @@ async fn start_fake_daemon(
 
 mod attach_session;
 mod chunked_input;
+mod claude_new;
 mod failed_switch;
 mod list_and_messages;
 mod mouse_and_resize;

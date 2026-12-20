@@ -1,4 +1,5 @@
 use super::*;
+use std::net::SocketAddr;
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn new_list_attach_detach_and_literal_prefix_use_real_terminal() -> anyhow::Result<()> {
@@ -234,177 +235,7 @@ fn invalid_prefix_reports_the_named_reason_as_an_a2amx_error() -> anyhow::Result
     assert!(stderr.contains("CR"));
     Ok(())
 }
-async fn wait_for_file(path: &Path, lines: usize) -> String {
-    let path = path.to_owned();
-    eventually(move || {
-        let path = path.clone();
-        async move {
-            let content = std::fs::read_to_string(path).ok()?;
-            (content.lines().count() == lines).then_some(content)
-        }
-    })
-    .await
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn claude_new_wires_mcp_and_optional_peer_authorization() -> anyhow::Result<()> {
-    let (dir, _daemon) = common::start_daemon().await;
-    let first = tempfile::NamedTempFile::new_in(dir.path())?;
-    let first_path = first.path().to_string_lossy().into_owned();
-    let first_output = run_binary(
-        dir.path(),
-        &[
-            "new",
-            "--detach",
-            "--harness",
-            "claude",
-            "--no-channel",
-            "--",
-            "sh",
-            "-c",
-            "printf '%s\\n' \"$@\" >\"$OUT\"; sleep 30",
-            "sh",
-        ],
-        &[("OUT", &first_path)],
-    )?;
-    assert_eq!(first_output.status.code(), Some(0));
-    let first_args = wait_for_file(first.path(), 8).await;
-    let first_args: Vec<&str> = first_args.lines().collect();
-    assert_eq!(first_args.len(), 8);
-    assert_eq!(first_args[0], "--mcp-config");
-    let config: serde_json::Value = serde_json::from_str(first_args[1])?;
-    let expected_exe = std::fs::canonicalize(env!("CARGO_BIN_EXE_a2amx"))?
-        .to_string_lossy()
-        .into_owned();
-    assert_eq!(
-        config["mcpServers"]["a2amx"]["command"],
-        serde_json::Value::String(expected_exe.clone())
-    );
-    assert_eq!(
-        config["mcpServers"]["a2amx"]["args"],
-        serde_json::json!(["mcp"])
-    );
-    assert_eq!(first_args[2], "--allowedTools");
-    assert_eq!(
-        first_args[3],
-        "mcp__a2amx__list_agents,mcp__a2amx__send_message,mcp__a2amx__message_status,mcp__a2amx__reset_session"
-    );
-    assert_eq!(first_args[4], "--append-system-prompt");
-    assert_eq!(first_args[5], a2amx::harness::PEER_AUTHORIZATION_PROMPT);
-    assert_eq!(first_args[6], "--settings");
-    let settings: serde_json::Value = serde_json::from_str(first_args[7])?;
-    assert_eq!(
-        settings["hooks"]["UserPromptSubmit"][0]["hooks"][0]["command"],
-        format!("'{expected_exe}' hook")
-    );
-
-    let second = tempfile::NamedTempFile::new_in(dir.path())?;
-    let second_path = second.path().to_string_lossy().into_owned();
-    let second_output = run_binary(
-        dir.path(),
-        &[
-            "new",
-            "--detach",
-            "--harness",
-            "claude",
-            "--no-channel",
-            "--no-authorize-peers",
-            "--",
-            "sh",
-            "-c",
-            "printf '%s\\n' \"$@\" >\"$OUT\"; sleep 30",
-            "sh",
-        ],
-        &[("OUT", &second_path)],
-    )?;
-    assert_eq!(second_output.status.code(), Some(0));
-    let second_args = wait_for_file(second.path(), 6).await;
-    let second_args: Vec<&str> = second_args.lines().collect();
-    assert_eq!(second_args.len(), 6);
-    assert_eq!(
-        second_args,
-        vec![
-            "--mcp-config",
-            first_args[1],
-            "--allowedTools",
-            "mcp__a2amx__list_agents,mcp__a2amx__send_message,mcp__a2amx__message_status,mcp__a2amx__reset_session",
-            "--settings",
-            first_args[7],
-        ]
-    );
-    Ok(())
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn claude_new_chains_the_status_line_from_the_claude_config_dir() -> anyhow::Result<()> {
-    let (dir, _daemon) = common::start_daemon().await;
-    let cfg_dir = dir.path().join("cfg");
-    let work_dir = dir.path().join("work");
-    let home_dir = dir.path().join("home");
-    std::fs::create_dir_all(&cfg_dir)?;
-    std::fs::create_dir_all(&work_dir)?;
-    std::fs::create_dir_all(&home_dir)?;
-    std::fs::write(
-        cfg_dir.join("settings.json"),
-        r#"{"statusLine":{"type":"command","command":"echo cfg-dir-status-line"}}"#,
-    )?;
-
-    let capture = tempfile::NamedTempFile::new_in(dir.path())?;
-    let capture_path = capture.path().to_string_lossy().into_owned();
-    let output = Command::new(env!("CARGO_BIN_EXE_a2amx"))
-        .args(cli_args(
-            dir.path(),
-            &[
-                "new",
-                "--detach",
-                "--harness",
-                "claude",
-                "--no-channel",
-                "--",
-                "sh",
-                "-c",
-                "printf '%s\\n' \"$@\" >\"$OUT\"; sleep 30",
-                "sh",
-            ],
-        ))
-        .current_dir(&work_dir)
-        .env("CLAUDE_CONFIG_DIR", &cfg_dir)
-        .env("HOME", &home_dir)
-        .env("OUT", &capture_path)
-        .stdin(Stdio::null())
-        .output()?;
-    assert_eq!(output.status.code(), Some(0));
-
-    let args = wait_for_file(capture.path(), 8).await;
-    let args: Vec<&str> = args.lines().collect();
-    assert_eq!(args.len(), 8);
-    assert_eq!(args[6], "--settings");
-    let settings: serde_json::Value = serde_json::from_str(args[7])?;
-    let command = settings["statusLine"]["command"]
-        .as_str()
-        .context("missing statusLine.command")?;
-    assert!(
-        command.contains("statusline --report"),
-        "statusLine.command: {command}"
-    );
-    assert!(
-        command.contains("cfg-dir-status-line"),
-        "statusLine.command: {command}"
-    );
-    Ok(())
-}
-
-#[tokio::test]
-async fn output_during_backpressured_snapshot_reaches_live_attachment_without_redraw()
--> anyhow::Result<()> {
-    use a2amx::wire::{ClientFrame, ServerFrame, encode_frame};
-    use tokio::io::{AsyncReadExt, AsyncWriteExt};
-
-    tokio::time::timeout(WAIT, async {
-        let (dir, daemon) = common::start_daemon().await;
-        let gate_path = dir.path().join("output-gate");
-        let listener = tokio::net::UnixListener::bind(&gate_path)?;
-        let script = r#"
+const BACKPRESSURE_SCRIPT: &str = r#"
 import os, socket, sys, tty
 tty.setraw(0)
 gate = socket.socket(socket.AF_UNIX)
@@ -422,30 +253,62 @@ synced_write(b'\x1b[1;1H\x1b[0mOUTPUT-AFTER-SNAPSHOT')
 gate.sendall(b'printed')
 gate.recv(1)
 "#;
+
+async fn slow_attachment(
+    addr: SocketAddr,
+    home: &Path,
+    session: String,
+) -> anyhow::Result<TcpStream> {
+    // Alternating RGB cells make the snapshot exceed Linux's TCP send buffer.
+    // A small receive window leaves the daemon sending it while the child writes.
+    let socket = tokio::net::TcpSocket::new_v4()?;
+    socket.set_recv_buffer_size(16384)?;
+    let mut attachment = socket.connect(addr).await?;
+    let token = std::fs::read_to_string(home.join("run/admin.token"))?;
+    for (request, expected) in [
+        (Request::Hello { token }, Response::Ok),
+        (
+            Request::Attach {
+                session,
+                force: false,
+                cols: 512,
+                rows: 512,
+                status: false,
+                top_rows: 0,
+                viewer: false,
+            },
+            Response::Attached,
+        ),
+    ] {
+        fake_send_frame(&mut attachment, &serde_json::to_vec(&request)?).await?;
+        let payload = fake_recv_frame(&mut attachment)
+            .await?
+            .context("attachment closed")?;
+        assert_eq!(serde_json::from_slice::<Response>(&payload)?, expected);
+    }
+    Ok(attachment)
+}
+
+#[tokio::test]
+async fn output_during_backpressured_snapshot_reaches_live_attachment_without_redraw()
+-> anyhow::Result<()> {
+    use a2amx::wire::{ClientFrame, ServerFrame};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    tokio::time::timeout(WAIT, async {
+        let (dir, daemon) = common::start_daemon().await;
+        let gate_path = dir.path().join("output-gate");
+        let listener = tokio::net::UnixListener::bind(&gate_path)?;
+        let gate_arg = gate_path.to_string_lossy();
         let mut control = Client::connect(dir.path()).await?;
         let Response::Created { session } = control
             .request(Request::NewSession(NewSession {
-                argv: vec![
-                    "python3".into(),
-                    "-c".into(),
-                    script.into(),
-                    gate_path.to_string_lossy().into_owned(),
-                ],
                 cols: 512,
                 rows: 512,
-                cwd: None,
-                env: vec![],
-                reset: vec![],
-                control_from: vec![],
-                watch: vec![],
-                name: Some("render-regression".into()),
-                harness: Harness::Generic,
-                deliver: Some(Deliver::Hold),
-                heartbeat: None,
-                activity: None,
-                team: None,
-                role: None,
-                remote: None,
+                ..common::new_session(
+                    Some("render-regression"),
+                    &["python3", "-c", BACKPRESSURE_SCRIPT, &gate_arg],
+                )
             }))
             .await?
         else {
@@ -456,35 +319,7 @@ gate.recv(1)
         gate.read_exact(&mut ready).await?;
         assert_eq!(&ready, b"ready");
 
-        // Alternating RGB cells make the snapshot exceed Linux's TCP send buffer.
-        // A small receive window leaves the daemon sending it while the child writes.
-        let socket = tokio::net::TcpSocket::new_v4()?;
-        socket.set_recv_buffer_size(16384)?;
-        let mut attachment = socket.connect(daemon.addrs()[0]).await?;
-        let token = std::fs::read_to_string(dir.path().join("run/admin.token"))?;
-        for (request, expected) in [
-            (Request::Hello { token }, Response::Ok),
-            (
-                Request::Attach {
-                    session,
-                    force: false,
-                    cols: 512,
-                    rows: 512,
-                    status: false,
-                    top_rows: 0,
-                    viewer: false,
-                },
-                Response::Attached,
-            ),
-        ] {
-            attachment
-                .write_all(&encode_frame(&serde_json::to_vec(&request)?)?)
-                .await?;
-            let length = attachment.read_u32().await?;
-            let mut payload = vec![0; length as usize];
-            attachment.read_exact(&mut payload).await?;
-            assert_eq!(serde_json::from_slice::<Response>(&payload)?, expected);
-        }
+        let mut attachment = slow_attachment(daemon.addrs()[0], dir.path(), session).await?;
         gate.write_all(b"p").await?;
         let mut printed = [0; 7];
         gate.read_exact(&mut printed).await?;
@@ -497,9 +332,9 @@ gate.recv(1)
         tokio::task::yield_now().await;
         tokio::time::timeout(WAIT, async {
             loop {
-                let length = attachment.read_u32().await?;
-                let mut payload = vec![0; length as usize];
-                attachment.read_exact(&mut payload).await?;
+                let payload = fake_recv_frame(&mut attachment)
+                    .await?
+                    .context("attachment closed")?;
                 let ServerFrame::Data(data) = ServerFrame::decode(&payload)? else {
                     panic!("child remains live");
                 };
@@ -513,9 +348,7 @@ gate.recv(1)
             Ok::<_, anyhow::Error>(())
         })
         .await??;
-        attachment
-            .write_all(&encode_frame(&ClientFrame::Detach.encode())?)
-            .await?;
+        fake_send_frame(&mut attachment, &ClientFrame::Detach.encode()).await?;
         gate.write_all(b"x").await?;
         daemon.shutdown().await?;
         Ok::<_, anyhow::Error>(())
