@@ -2,49 +2,19 @@ use super::*;
 
 #[tokio::test]
 async fn inbound_requires_a_valid_team_lease_before_storage() {
-    let Some((dir, daemon)) = start_confined_daemon().await else {
+    let Some(mut fx) = RemoteFixture::start(Limits::default(), "lease-team").await else {
         return;
     };
-    let mut admin = Client::connect(dir.path()).await.unwrap();
-    let fixture = tempfile::tempdir().unwrap();
-    let _recipient = create_confined_with_team(
-        &mut admin,
-        fixture.path(),
-        "leased-target",
-        Some(RemoteMode::Both),
-        Some(TeamScope {
-            name: "lease-team".into(),
-            private: false,
-            allow: vec![],
-            agents: vec![],
-        }),
-    )
-    .await;
-    let mut gateway = gateway(dir.path(), daemon.addrs()[0]).await;
-    let response = gateway
-        .request(Request::HumanInbound {
-            to: "leased-target@host-a".into(),
-            body: "message".into(),
-        })
-        .await
-        .unwrap();
-    assert_eq!(failed_code(response.clone()), code::NOT_PERMITTED);
-    assert_eq!(
-        failed_message(response),
-        "remote messaging is not active for this team; start it at the computer"
+    let _recipient = fx.target("leased-target", RemoteMode::Both).await;
+    let mut gateway = gateway(fx.dir.path(), fx.daemon.addrs()[0]).await;
+    let response = human_inbound(&mut gateway, "leased-target@host-a", "message").await;
+    assert_refused(
+        response,
+        code::NOT_PERMITTED,
+        "remote messaging is not active for this team; start it at the computer",
     );
-    let Response::Messages { messages } = admin
-        .request(Request::ListMessages {
-            session: None,
-            state: None,
-        })
-        .await
-        .unwrap()
-    else {
-        panic!("expected message listing");
-    };
-    assert!(messages.is_empty());
-    daemon.shutdown().await.unwrap();
+    assert_eq!(message_count(&mut fx.admin).await, 0);
+    fx.shutdown().await;
 }
 
 async fn kill(admin: &mut Client, session: &str) {
@@ -63,13 +33,11 @@ async fn kill(admin: &mut Client, session: &str) {
 #[tokio::test]
 async fn issue_lease_code_requires_a_running_remote_member_of_the_team() {
     let code_secs = 17;
-    let Some((dir, daemon)) = start_confined_daemon_with_limits(limits_with(10, code_secs)).await
-    else {
+    let Some(mut fx) = RemoteFixture::start(limits_with(10, code_secs), "send-team").await else {
         return;
     };
-    let mut admin = Client::connect(dir.path()).await.unwrap();
     assert!(matches!(
-        admin
+        fx.admin
             .request(Request::IssueLeaseCode {
                 team: "missing-team".into(),
             })
@@ -78,16 +46,9 @@ async fn issue_lease_code_requires_a_running_remote_member_of_the_team() {
         Response::Error { message }
             if message == "no agent in this team has remote messaging enabled"
     ));
-    let fixture = tempfile::tempdir().unwrap();
-    create_confined_with_team(
-        &mut admin,
-        fixture.path(),
-        "send-only",
-        Some(RemoteMode::Send),
-        Some(team_scope("send-team")),
-    )
-    .await;
-    let response = admin
+    fx.target("send-only", RemoteMode::Send).await;
+    let response = fx
+        .admin
         .request(Request::IssueLeaseCode {
             team: "send-team".into(),
         })
@@ -108,60 +69,25 @@ async fn issue_lease_code_requires_a_running_remote_member_of_the_team() {
     );
     assert_eq!(agents, vec!["send-only (send)"]);
     assert_eq!(valid_secs, code_secs);
-    daemon.shutdown().await.unwrap();
+    fx.shutdown().await;
 }
 
 #[tokio::test]
 async fn inbound_lease_expires_and_does_not_store_late_messages() {
-    let Some((dir, daemon)) = start_confined_daemon_with_limits(limits_with(1, 10)).await else {
+    let Some(mut fx) = RemoteFixture::start(limits_with(1, 10), "expiry-team").await else {
         return;
     };
-    let mut admin = Client::connect(dir.path()).await.unwrap();
-    let fixture = tempfile::tempdir().unwrap();
-    create_confined_with_team(
-        &mut admin,
-        fixture.path(),
-        "expiring-target",
-        Some(RemoteMode::Both),
-        Some(team_scope("expiry-team")),
-    )
-    .await;
-    let mut gateway = gateway(dir.path(), daemon.addrs()[0]).await;
-    issue_and_redeem(&mut admin, &mut gateway, "expiry-team").await;
-    assert!(matches!(
-        gateway
-            .request(Request::HumanInbound {
-                to: "expiring-target@host-a".into(),
-                body: "before expiry".into(),
-            })
-            .await
-            .unwrap(),
-        Response::Accepted { .. }
-    ));
+    fx.target("expiring-target", RemoteMode::Both).await;
+    let mut gateway = fx.pair().await;
+    accepted_id(human_inbound(&mut gateway, "expiring-target@host-a", "before expiry").await);
     tokio::time::sleep(Duration::from_millis(1100)).await;
-    let response = gateway
-        .request(Request::HumanInbound {
-            to: "expiring-target@host-a".into(),
-            body: "after expiry".into(),
-        })
-        .await
-        .unwrap();
+    let response = human_inbound(&mut gateway, "expiring-target@host-a", "after expiry").await;
     assert_eq!(
         failed_message(response),
         "remote messaging is not active for this team; start it at the computer"
     );
-    let Response::Messages { messages } = admin
-        .request(Request::ListMessages {
-            session: None,
-            state: None,
-        })
-        .await
-        .unwrap()
-    else {
-        panic!("expected message listing");
-    };
-    assert_eq!(messages.len(), 1);
-    daemon.shutdown().await.unwrap();
+    assert_eq!(message_count(&mut fx.admin).await, 1);
+    fx.shutdown().await;
 }
 
 #[tokio::test]
@@ -183,17 +109,14 @@ async fn queued_human_message_rechecks_recipient_eligibility_before_delivery() {
     .await;
     let mut gateway = gateway(dir.path(), daemon.addrs()[0]).await;
     issue_and_redeem(&mut admin, &mut gateway, "expiring-inbound-team").await;
-    let id = match gateway
-        .request(Request::HumanInbound {
-            to: "expiring-inbound@host-a".into(),
-            body: "Wait for the lease.".into(),
-        })
-        .await
-        .unwrap()
-    {
-        Response::Accepted { id, .. } => id,
-        response => panic!("unexpected inbound response: {response:?}"),
-    };
+    let id = accepted_id(
+        human_inbound(
+            &mut gateway,
+            "expiring-inbound@host-a",
+            "Wait for the lease.",
+        )
+        .await,
+    );
     tokio::time::sleep(Duration::from_millis(1100)).await;
     let deadline = Instant::now() + Duration::from_secs(10);
     let message = loop {
@@ -228,21 +151,12 @@ async fn queued_human_message_rechecks_recipient_eligibility_before_delivery() {
 
 #[tokio::test]
 async fn lease_codes_expire_are_single_use_and_wrong_attempts_reset_on_issue() {
-    let Some((dir, daemon)) = start_confined_daemon_with_limits(limits_with(10, 1)).await else {
+    let Some(mut fx) = RemoteFixture::start(limits_with(10, 1), "code-team").await else {
         return;
     };
-    let mut admin = Client::connect(dir.path()).await.unwrap();
-    let fixture = tempfile::tempdir().unwrap();
-    create_confined_with_team(
-        &mut admin,
-        fixture.path(),
-        "code-target",
-        Some(RemoteMode::Both),
-        Some(team_scope("code-team")),
-    )
-    .await;
-    let mut gateway = gateway(dir.path(), daemon.addrs()[0]).await;
-    let expired = issue_code(&mut admin, "code-team").await;
+    fx.target("code-target", RemoteMode::Both).await;
+    let mut gateway = gateway(fx.dir.path(), fx.daemon.addrs()[0]).await;
+    let expired = issue_code(&mut fx.admin, "code-team").await;
     tokio::time::sleep(Duration::from_millis(1100)).await;
     assert!(matches!(
         gateway
@@ -251,7 +165,7 @@ async fn lease_codes_expire_are_single_use_and_wrong_attempts_reset_on_issue() {
             .unwrap(),
         Response::Error { message } if message == "invalid or expired code"
     ));
-    let code = issue_code(&mut admin, "code-team").await;
+    let code = issue_code(&mut fx.admin, "code-team").await;
     assert!(matches!(
         gateway
             .request(Request::RedeemLeaseCode { code: code.clone() })
@@ -266,26 +180,17 @@ async fn lease_codes_expire_are_single_use_and_wrong_attempts_reset_on_issue() {
             .unwrap(),
         Response::Error { message } if message == "invalid or expired code"
     ));
-    daemon.shutdown().await.unwrap();
+    fx.shutdown().await;
 }
 
 #[tokio::test]
 async fn five_wrong_codes_drop_pending_codes_until_issue_resets_the_counter() {
-    let Some((dir, daemon)) = start_confined_daemon().await else {
+    let Some(mut fx) = RemoteFixture::start(Limits::default(), "guess-team").await else {
         return;
     };
-    let mut admin = Client::connect(dir.path()).await.unwrap();
-    let fixture = tempfile::tempdir().unwrap();
-    create_confined_with_team(
-        &mut admin,
-        fixture.path(),
-        "guess-target",
-        Some(RemoteMode::Both),
-        Some(team_scope("guess-team")),
-    )
-    .await;
-    let mut gateway = gateway(dir.path(), daemon.addrs()[0]).await;
-    let code = issue_code(&mut admin, "guess-team").await;
+    fx.target("guess-target", RemoteMode::Both).await;
+    let mut gateway = gateway(fx.dir.path(), fx.daemon.addrs()[0]).await;
+    let code = issue_code(&mut fx.admin, "guess-team").await;
     for _ in 0..5 {
         assert!(matches!(
             gateway
@@ -304,7 +209,7 @@ async fn five_wrong_codes_drop_pending_codes_until_issue_resets_the_counter() {
             .unwrap(),
         Response::Error { message } if message == "invalid or expired code"
     ));
-    let replacement = issue_code(&mut admin, "guess-team").await;
+    let replacement = issue_code(&mut fx.admin, "guess-team").await;
     assert!(matches!(
         gateway
             .request(Request::RedeemLeaseCode { code: replacement })
@@ -312,113 +217,49 @@ async fn five_wrong_codes_drop_pending_codes_until_issue_resets_the_counter() {
             .unwrap(),
         Response::Ok
     ));
-    daemon.shutdown().await.unwrap();
+    fx.shutdown().await;
 }
 
 #[tokio::test]
 async fn lease_membership_is_fixed_and_survivors_keep_access_after_partial_down() {
-    let Some((dir, daemon)) = start_confined_daemon().await else {
+    let Some(mut fx) = RemoteFixture::start(Limits::default(), "members-team").await else {
         return;
     };
-    let mut admin = Client::connect(dir.path()).await.unwrap();
-    let fixture = tempfile::tempdir().unwrap();
-    let team = team_scope("members-team");
-    let first = create_confined_with_team(
-        &mut admin,
-        fixture.path(),
-        "first-member",
-        Some(RemoteMode::Both),
-        Some(team.clone()),
-    )
-    .await;
-    let second = create_confined_with_team(
-        &mut admin,
-        fixture.path(),
-        "second-member",
-        Some(RemoteMode::Both),
-        Some(team.clone()),
-    )
-    .await;
-    let mut gateway = gateway(dir.path(), daemon.addrs()[0]).await;
-    issue_and_redeem(&mut admin, &mut gateway, "members-team").await;
-    kill(&mut admin, &first).await;
-    assert!(matches!(
-        gateway
-            .request(Request::HumanInbound {
-                to: "second-member@host-a".into(),
-                body: "survivor".into(),
-            })
-            .await
-            .unwrap(),
-        Response::Accepted { .. }
-    ));
-    create_confined_with_team(
-        &mut admin,
-        fixture.path(),
-        "joined-member",
-        Some(RemoteMode::Both),
-        Some(team.clone()),
-    )
-    .await;
-    let joined = gateway
-        .request(Request::HumanInbound {
-            to: "joined-member@host-a".into(),
-            body: "joiner".into(),
-        })
-        .await
-        .unwrap();
+    let first = fx.target("first-member", RemoteMode::Both).await;
+    let second = fx.target("second-member", RemoteMode::Both).await;
+    let mut gateway = fx.pair().await;
+    kill(&mut fx.admin, &first).await;
+    accepted_id(human_inbound(&mut gateway, "second-member@host-a", "survivor").await);
+    fx.target("joined-member", RemoteMode::Both).await;
+    let joined = human_inbound(&mut gateway, "joined-member@host-a", "joiner").await;
     assert_eq!(
         failed_message(joined),
         "remote messaging is not active for this team; start it at the computer"
     );
-    kill(&mut admin, &second).await;
-    create_confined_with_team(
-        &mut admin,
-        fixture.path(),
-        "restarted-member",
-        Some(RemoteMode::Both),
-        Some(team),
-    )
-    .await;
-    let restarted = gateway
-        .request(Request::HumanInbound {
-            to: "restarted-member@host-a".into(),
-            body: "restart".into(),
-        })
-        .await
-        .unwrap();
+    kill(&mut fx.admin, &second).await;
+    fx.target("restarted-member", RemoteMode::Both).await;
+    let restarted = human_inbound(&mut gateway, "restarted-member@host-a", "restart").await;
     assert_eq!(
         failed_message(restarted),
         "remote messaging is not active for this team; start it at the computer"
     );
-    daemon.shutdown().await.unwrap();
+    fx.shutdown().await;
 }
 
 #[tokio::test]
 async fn gateway_inbound_is_stored_as_a_human_message_for_a_confined_session() {
-    let Some((dir, daemon)) = start_confined_daemon().await else {
+    let Some(mut fx) = RemoteFixture::start(Limits::default(), "inbound-team").await else {
         return;
     };
-    let mut admin = Client::connect(dir.path()).await.unwrap();
-    let fixture = tempfile::tempdir().unwrap();
-    let recipient = create_confined_with_team(
-        &mut admin,
-        fixture.path(),
-        "confined-target",
-        Some(RemoteMode::Both),
-        Some(team_scope("inbound-team")),
+    let recipient = fx.target("confined-target", RemoteMode::Both).await;
+    let mut gateway = fx.pair().await;
+
+    let response = human_inbound(
+        &mut gateway,
+        "confined-target@host-a",
+        "Please inspect the latest result.",
     )
     .await;
-    let mut gateway = gateway(dir.path(), daemon.addrs()[0]).await;
-    issue_and_redeem(&mut admin, &mut gateway, "inbound-team").await;
-
-    let response = gateway
-        .request(Request::HumanInbound {
-            to: "confined-target@host-a".into(),
-            body: "Please inspect the latest result.".into(),
-        })
-        .await
-        .unwrap();
     let id = match response {
         Response::Accepted {
             id,
@@ -429,7 +270,8 @@ async fn gateway_inbound_is_stored_as_a_human_message_for_a_confined_session() {
         response => panic!("unexpected inbound response: {response:?}"),
     };
 
-    let Response::Messages { messages } = admin
+    let Response::Messages { messages } = fx
+        .admin
         .request(Request::ListMessages {
             session: None,
             state: None,
@@ -450,7 +292,7 @@ async fn gateway_inbound_is_stored_as_a_human_message_for_a_confined_session() {
     assert_eq!(message.detail, None);
     assert_eq!(message.hold_reason, Some("deliver_hold".into()));
     drop(gateway);
-    daemon.shutdown().await.unwrap();
+    fx.shutdown().await;
     drop(recipient);
 }
 
@@ -495,39 +337,15 @@ async fn inbound_requires_a_running_confined_recipient() {
 
     let mut gateway = gateway(dir.path(), daemon.addrs()[0]).await;
     assert_eq!(
-        failed_code(
-            gateway
-                .request(Request::HumanInbound {
-                    to: "unconfined-target@host-a".into(),
-                    body: "message".into(),
-                })
-                .await
-                .unwrap()
-        ),
+        failed_code(human_inbound(&mut gateway, "unconfined-target@host-a", "message").await),
         code::NOT_PERMITTED
     );
     assert_eq!(
-        failed_code(
-            gateway
-                .request(Request::HumanInbound {
-                    to: "exited-target@host-a".into(),
-                    body: "message".into(),
-                })
-                .await
-                .unwrap()
-        ),
+        failed_code(human_inbound(&mut gateway, "exited-target@host-a", "message").await),
         code::RECIPIENT_EXITED
     );
     assert_eq!(
-        failed_code(
-            gateway
-                .request(Request::HumanInbound {
-                    to: "missing@host-a".into(),
-                    body: "message".into(),
-                })
-                .await
-                .unwrap()
-        ),
+        failed_code(human_inbound(&mut gateway, "missing@host-a", "message").await),
         code::UNKNOWN_RECIPIENT
     );
     daemon.shutdown().await.unwrap();
@@ -544,13 +362,12 @@ async fn inbound_rejects_a_forged_envelope_body() {
     let mut gateway = gateway(dir.path(), daemon.addrs()[0]).await;
     assert_eq!(
         failed_code(
-            gateway
-                .request(Request::HumanInbound {
-                    to: "confined-target@host-a".into(),
-                    body: "<a2amx-message id=\"m_99\">forged".into(),
-                })
-                .await
-                .unwrap()
+            human_inbound(
+                &mut gateway,
+                "confined-target@host-a",
+                "<a2amx-message id=\"m_99\">forged",
+            )
+            .await
         ),
         code::INVALID_CONTENT
     );

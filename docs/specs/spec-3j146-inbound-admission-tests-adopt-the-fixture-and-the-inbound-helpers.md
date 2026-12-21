@@ -47,3 +47,21 @@ Other files; new helpers; changing any limit, scope, name, text or code.
 - Whole-tree scan: `:319` and `:458` gone; no row added anywhere.
 - Mutation pass (tester, scratch snapshot, classify every survivor; do not expect all killed): each asserted code and text in the file changed by one; `limits_with` arguments: `:66` code_secs 17 (killed: `valid_secs` is asserted), `:116` lease 1 to 2 (killed), `:231` code 1 to 2 (killed); `:66` lease_secs, `:116` and `:169` code_secs and `:231` lease_secs are expected equivalent or unobservable, `:169` lease 1 to 2 depends on delivery timing (classify); `fx.target` mode Both to Send in the lease-membership test: `second-member`, `joined-member`, `restarted-member` killed, `first-member` expected unobservable; the `joined-member` created before `pair` (killed: it would be a lease member); product side in `src/daemon`: lease membership recomputed after redeem (killed by the membership test), an exited recipient accepted (killed). The unconfined-recipient check removed at `src/daemon/remote.rs:266` is expected equivalent (the next check returns the same code and no wire path creates an unconfined remote session): classify it, do not expect a kill.
 - Developer evidence: formatted non-blank line counts of every test before and after, the list of tests that adopted the fixture and those that did not.
+
+## Review record
+
+Models: architect Claude Sonnet 5.5; consultant Claude Opus 5.5; developer Antigravity CLI, Gemini Helium (Medium, no advisor); tester OMP, openai-codex/gpt-5.6-luna. BLOCKED/amend cycles: 0.
+
+| Found at | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| Draft review | consultant (Opus 5.5) | Clippy blocker outside the draft's scope: `TeamScope` has one user in the whole crate (the first test's inline literal), so adopting `team_scope(..)` leaves it unused in `main.rs` | Scope extended to that one import line |
+| Draft review | consultant | The draft said "the file repeats the setup in twelve tests" and its adoption rule ("exactly X") was ambiguous for four tests; the spec text claimed more pairs and listing sites than exist; several `limits_with` and the unconfined-recipient product mutant were mispredicted (equivalent, not killed) | Spec lists the tests by name (adopt, adopt with free functions, keep), the exact sites, and a mutation list that asks for classification |
+| Tester pass | tester (gpt-5.6-luna) | One mutant (joined-member before pair) first ran from the main checkout instead of the scratch snapshot; discarded, rerun in scratch and killed; the end checksum matched the start | Disclosed; no source change resulted |
+
+Times: not measured for this spec.
+
+Mutants (tester, 40, scratch snapshot, soft `ulimit -S -u`, process guard never exceeded, checksum unchanged): 32 killed, 8 survivors. All 21 assertion mutants killed; membership mutants (second, joined and restarted mode, joined and restarted created before the lease) killed; product side: stored lease-member check disabled and the exited-recipient guard removed killed. Survivors: lease and code durations that no test asserts (send-team lease, expiry and queued code, the code-team lease), the queued-eligibility lease 1 to 2 (timing-dependent: unobservable), `first-member` mode Both to Send (killed before any inbound: unobservable), the local `kill` helper's `now: false` (unobservable), and the unconfined-recipient guard removed at `src/daemon/remote.rs:266` (equivalent: the next check returns the same code). No no-seam or gap survivor.
+
+CodeScene: 306 to 303; both Large Method rows (`:319` 77 and `:458` 76) and the file's `:1` Low Cohesion row cleared, none added. `engineering`: seven tests share the fixture, the repeated request and listing use the 3j145 helpers, and the file went from 662 to 479 lines (longest 57 non-blank lines, from 77). Design read: no new helper or fixture method; the `TeamScope` import removal is the only change outside the test file. A real subject split remains possible later (the five lease-code tests are not about inbound admission).
+
+Fresh checks (architect): full `cargo test` exit 0, 75 `test result: ok`, 0 failed; clippy `-D warnings`, `cargo fmt --check` and `git diff --check` clean; no added suppressions.
