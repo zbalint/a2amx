@@ -1,5 +1,17 @@
 use super::*;
 
+async fn assert_denied(client: &mut Client, request: Request, message: &str) {
+    assert_eq!(
+        error_message(client.request(request).await.unwrap()),
+        message
+    );
+}
+
+fn assert_wire_roundtrip(request: Request, json: serde_json::Value) {
+    assert_eq!(serde_json::to_value(&request).unwrap(), json);
+    assert_eq!(serde_json::from_value::<Request>(json).unwrap(), request);
+}
+
 fn gateway_other_requests() -> Vec<Request> {
     vec![
         Request::Hello {
@@ -79,10 +91,7 @@ async fn gateway_can_only_send_human_inbound_and_keeps_connection_usable() {
     let mut gateway = gateway(dir.path(), daemon.addrs()[0]).await;
     issue_and_redeem(&mut admin, &mut gateway, "gateway-team").await;
     for request in gateway_other_requests() {
-        assert_eq!(
-            error_message(gateway.request(request).await.unwrap()),
-            "not permitted for this token"
-        );
+        assert_denied(&mut gateway, request, "not permitted for this token").await;
     }
 
     assert_eq!(
@@ -115,32 +124,26 @@ async fn gateway_can_only_send_human_inbound_and_keeps_connection_usable() {
 }
 
 #[tokio::test]
-async fn admin_and_session_tokens_cannot_speak_as_the_human() {
+async fn admin_token_cannot_speak_as_the_human() {
     let (dir, daemon) = common::start_daemon().await;
     let mut admin = Client::connect(dir.path()).await.unwrap();
-    assert_eq!(
-        error_message(
-            admin
-                .request(Request::HumanInbound {
-                    to: "missing@host-a".into(),
-                    body: "message".into(),
-                })
-                .await
-                .unwrap()
-        ),
-        "not permitted for this token"
-    );
-    assert_eq!(
-        error_message(
-            admin
-                .request(Request::RedeemLeaseCode {
-                    code: "0123456789ab".into(),
-                })
-                .await
-                .unwrap()
-        ),
-        "not permitted for this token"
-    );
+    assert_denied(
+        &mut admin,
+        Request::HumanInbound {
+            to: "missing@host-a".into(),
+            body: "message".into(),
+        },
+        "not permitted for this token",
+    )
+    .await;
+    assert_denied(
+        &mut admin,
+        Request::RedeemLeaseCode {
+            code: "0123456789ab".into(),
+        },
+        "not permitted for this token",
+    )
+    .await;
     for request in [
         Request::GatewayAgents,
         Request::HumanOutboundNext,
@@ -154,11 +157,15 @@ async fn admin_and_session_tokens_cannot_speak_as_the_human() {
             body: "message".into(),
         },
     ] {
-        assert_eq!(
-            error_message(admin.request(request).await.unwrap()),
-            "not permitted for this token"
-        );
+        assert_denied(&mut admin, request, "not permitted for this token").await;
     }
+    daemon.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn session_token_cannot_speak_as_the_human() {
+    let (dir, daemon) = common::start_daemon().await;
+    let mut admin = Client::connect(dir.path()).await.unwrap();
     let (session, token, address) = common::new_agent(
         &mut admin,
         dir.path(),
@@ -168,40 +175,31 @@ async fn admin_and_session_tokens_cannot_speak_as_the_human() {
     )
     .await;
     let mut session_client = Client::connect_addr(address, &token).await.unwrap();
-    assert_eq!(
-        error_message(
-            session_client
-                .request(Request::HumanInbound {
-                    to: format!("{session}@host-a"),
-                    body: "message".into(),
-                })
-                .await
-                .unwrap()
-        ),
-        "not permitted for a session token"
-    );
-    assert_eq!(
-        error_message(
-            session_client
-                .request(Request::IssueLeaseCode {
-                    team: "agent-team".into(),
-                })
-                .await
-                .unwrap()
-        ),
-        "not permitted for a session token"
-    );
-    assert_eq!(
-        error_message(
-            session_client
-                .request(Request::RedeemLeaseCode {
-                    code: "0123456789ab".into(),
-                })
-                .await
-                .unwrap()
-        ),
-        "not permitted for a session token"
-    );
+    assert_denied(
+        &mut session_client,
+        Request::HumanInbound {
+            to: format!("{session}@host-a"),
+            body: "message".into(),
+        },
+        "not permitted for a session token",
+    )
+    .await;
+    assert_denied(
+        &mut session_client,
+        Request::IssueLeaseCode {
+            team: "agent-team".into(),
+        },
+        "not permitted for a session token",
+    )
+    .await;
+    assert_denied(
+        &mut session_client,
+        Request::RedeemLeaseCode {
+            code: "0123456789ab".into(),
+        },
+        "not permitted for a session token",
+    )
+    .await;
     for request in [
         Request::GatewayAgents,
         Request::HumanOutboundNext,
@@ -215,10 +213,12 @@ async fn admin_and_session_tokens_cannot_speak_as_the_human() {
             body: "message".into(),
         },
     ] {
-        assert_eq!(
-            error_message(session_client.request(request).await.unwrap()),
-            "not permitted for a session token"
-        );
+        assert_denied(
+            &mut session_client,
+            request,
+            "not permitted for a session token",
+        )
+        .await;
     }
     daemon.shutdown().await.unwrap();
 }
@@ -300,16 +300,12 @@ fn human_inbound_wire_shape_is_stable() {
         to: "agent-review@host-a".into(),
         body: "hello".into(),
     };
-    let json = serde_json::to_value(&request).unwrap();
-    assert_eq!(
-        json,
-        serde_json::json!({
-            "type": "human_inbound",
-            "to": "agent-review@host-a",
-            "body": "hello"
-        })
-    );
-    assert_eq!(serde_json::from_value::<Request>(json).unwrap(), request);
+    let json = serde_json::json!({
+        "type": "human_inbound",
+        "to": "agent-review@host-a",
+        "body": "hello"
+    });
+    assert_wire_roundtrip(request, json);
 }
 
 #[test]
@@ -319,15 +315,11 @@ fn bot_inbound_wire_shape_is_stable() {
         bot: "assistant".into(),
         body: "hello".into(),
     };
-    let json = serde_json::to_value(&request).unwrap();
-    assert_eq!(
-        json,
-        serde_json::json!({
-            "type": "bot_inbound",
-            "to": "agent-review@host-a",
-            "bot": "assistant",
-            "body": "hello"
-        })
-    );
-    assert_eq!(serde_json::from_value::<Request>(json).unwrap(), request);
+    let json = serde_json::json!({
+        "type": "bot_inbound",
+        "to": "agent-review@host-a",
+        "bot": "assistant",
+        "body": "hello"
+    });
+    assert_wire_roundtrip(request, json);
 }
