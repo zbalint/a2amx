@@ -107,26 +107,10 @@ async fn nested_confine_is_rejected_without_closing_daemon_connection() {
 }
 
 #[tokio::test]
-async fn session_tokens_cannot_confine_and_admin_confine_rejects_invalid_targets() {
+async fn session_token_cannot_confine_a_new_session() {
     use a2amx::harness::{Deliver, Harness};
 
-    let dir = tempfile::tempdir().unwrap();
-    let Ok(real_bwrap) = a2amx::confine::resolve_bwrap(None) else {
-        return;
-    };
-    let bwrap_dir = dir.path().join("bwrap-path");
-    std::fs::create_dir_all(&bwrap_dir).unwrap();
-    symlink(real_bwrap, bwrap_dir.join("bwrap")).unwrap();
-    let daemon = Daemon::start(DaemonConfig {
-        root: dir.path().to_path_buf(),
-        listen: vec!["127.0.0.1:0".parse().unwrap()],
-        host_name: Some("host-a".into()),
-        limits: Limits::default(),
-        bwrap_path: Some(bwrap_dir.into_os_string()),
-        env_path: None,
-    })
-    .await
-    .unwrap();
+    let (dir, daemon) = common::start_daemon().await;
     let mut admin = Client::connect(dir.path()).await.unwrap();
     let (_, token, addr) = common::new_agent(
         &mut admin,
@@ -137,18 +121,8 @@ async fn session_tokens_cannot_confine_and_admin_confine_rejects_invalid_targets
     )
     .await;
     let before = list(&mut admin).await;
-    let mut socket = TcpStream::connect(addr).await.unwrap();
-    socket
-        .write_all(&encode_frame(&serde_json::to_vec(&Request::Hello { token }).unwrap()).unwrap())
-        .await
-        .unwrap();
-    assert_eq!(raw_response(&mut socket).await, Response::Ok);
-    socket
-        .write_all(
-            &encode_frame(&serde_json::to_vec(&confine_new_session_request()).unwrap()).unwrap(),
-        )
-        .await
-        .unwrap();
+    let mut socket = raw_connect(addr, token).await;
+    raw_send(&mut socket, &confine_new_session_request()).await;
     assert_eq!(
         raw_response(&mut socket).await,
         Response::Error {
@@ -156,21 +130,30 @@ async fn session_tokens_cannot_confine_and_admin_confine_rejects_invalid_targets
         }
     );
     assert_eq!(list(&mut admin).await, before);
+    daemon.shutdown().await.unwrap();
+}
 
-    let created = admin.request(confine_new_session_request()).await.unwrap();
-    let Response::Created { .. } = created else {
-        panic!("admin confined creation failed: {created:?}");
+#[tokio::test]
+async fn reset_through_a_session_token_keeps_the_confinement_of_the_target() {
+    use a2amx::harness::{Deliver, Harness};
+
+    let Some((dir, daemon)) = common::start_confined_daemon().await else {
+        return;
     };
+    let mut admin = Client::connect(dir.path()).await.unwrap();
+    let (_, token, addr) = common::new_agent(
+        &mut admin,
+        dir.path(),
+        Some("sender"),
+        Harness::Generic,
+        Deliver::Hold,
+    )
+    .await;
+    let mut socket = raw_connect(addr, token).await;
     let Response::Created { .. } = admin.request(confined_reset_request()).await.unwrap() else {
         panic!("admin confined reset session creation failed");
     };
-    let Response::Agents {
-        agents: before_agents,
-        ..
-    } = admin.request(Request::ListAgents).await.unwrap()
-    else {
-        panic!("admin list_agents failed");
-    };
+    let before_agents = agents(&mut admin).await;
     let sender_before = before_agents
         .iter()
         .find(|agent| agent.address == "sender@host-a")
@@ -184,30 +167,19 @@ async fn session_tokens_cannot_confine_and_admin_confine_rejects_invalid_targets
         .confine
         .clone()
         .expect("target confinement in list_agents");
-    socket
-        .write_all(
-            &encode_frame(
-                &serde_json::to_vec(&Request::Reset {
-                    session: "target@host-a".into(),
-                })
-                .unwrap(),
-            )
-            .unwrap(),
-        )
-        .await
-        .unwrap();
+    raw_send(
+        &mut socket,
+        &Request::Reset {
+            session: "target@host-a".into(),
+        },
+    )
+    .await;
     let reset = raw_response(&mut socket).await;
     assert!(
         matches!(reset, Response::Reset { steps: 1 }),
         "unexpected reset response: {reset:?}"
     );
-    let Response::Agents {
-        agents: after_agents,
-        ..
-    } = admin.request(Request::ListAgents).await.unwrap()
-    else {
-        panic!("admin list_agents after reset failed");
-    };
+    let after_agents = agents(&mut admin).await;
     let target_after = after_agents
         .iter()
         .find(|agent| agent.address == "target@host-a")
@@ -222,6 +194,19 @@ async fn session_tokens_cannot_confine_and_admin_confine_rejects_invalid_targets
             reason: "always added by auto".into(),
         }]
     );
+    daemon.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn admin_confine_creates_a_session_and_refuses_nested_and_non_new_session_requests() {
+    let Some((dir, daemon)) = common::start_confined_daemon().await else {
+        return;
+    };
+    let mut admin = Client::connect(dir.path()).await.unwrap();
+    let created = admin.request(confine_new_session_request()).await.unwrap();
+    let Response::Created { .. } = created else {
+        panic!("admin confined creation failed: {created:?}");
+    };
     let nested = Request::Confine {
         confine: a2amx::confine::ConfineRequest::default(),
         request: Box::new(confine_new_session_request()),

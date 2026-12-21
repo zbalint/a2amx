@@ -64,3 +64,25 @@ Other tests of these files, `serve_dispatch_pins.rs`, `attach_streams.rs`, `comm
   - `plan_confinement` (`src/daemon/launch.rs:104-160`) refusing a plain confine request: killed by the admin test.
   Test-side mutants are reported separately.
 - Developer evidence: formatted non-blank line counts of the three new tests and of the `serve_protocol` test before and after, and the `--list` counts.
+
+## Review record
+
+Models: architect Claude Sonnet 5.5; consultant Claude Opus 5.5; developer Antigravity CLI, Gemini Helium (Medium, no advisor); tester OMP, openai-codex/gpt-5.6-luna. BLOCKED/amend cycles: 0.
+
+| Found at | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| Draft review | consultant (Opus 5.5) | Deleting the inline daemon would leave `symlink` and `Limits` unused in `main.rs`, which fails clippy `-D warnings`; the draft only said "one import if clippy demands" | Spec names the three import changes |
+| Draft review | consultant | The reset test written inline would be about 72 lines, a new Large Method row, against "no row added" | An `agents` helper replaces the three hand ListAgents matches; the test came to 61 lines |
+| Draft review | consultant | Half-migration: a `raw_session` helper next to four identical Hello blocks in the same file; the name was wrong for admin-token sites; `raw_send` had no use in the one test it was named for; the Hello count was 7, really 9 | Scope widened to the five `serve_protocol.rs` sites; renamed `raw_connect`; claim rows corrected; two sites in other files recorded as follow-up |
+| Draft review | consultant | Mutation plan named a reset site that does not exist (`reset_session` never touches confinement; the confine is read through `Session::confine_info`), the trust and refusal sites were wrong, and one mutant was attributed a unique kill it shares | Plan rewritten with the real sites; the `control_from` mutant is predicted to survive |
+| Draft review | consultant | The session-token test does not need `bwrap` (the refusal happens in `serve.rs` before dispatch); it also removes the duplication risk between the first two tests | It uses `common::start_daemon()` and no early return |
+| Architect | architect (Sonnet 5.5) | First draft 3j150 (shared helper for the two bot_reply window tests) would have reversed the recorded row 26 and 3j149 position and was cs-driven | Not locked; the draft was deleted on the consultant's review; rows 26 and 28 stay candidates |
+| Tester pass | tester (gpt-5.6-luna) | Slips: two no-op regex nested-check mutants (no delta; logged, a line-oriented mutation then killed) | Disclosed by the tester; none credited |
+
+Times: not measured for this spec.
+
+Mutants (tester, scratch snapshot, soft `ulimit -S -u`, daemon guard never exceeded, checksum unchanged at start and end): 9 product mutants, 8 killed (Confine moved into the AdminOrSession arm and the refusal text, by the session-token test; `confine_info` None and unconfined Some, and `steps + 1`, by the reset test; the nested check, the `expected new_session` guard and `plan_confinement` refusing a plain confine, by the admin test), 1 survivor: the target's `control_from` check dropped (gap, `docs/verification-debt.md`). Test-side: removing the `Response::Ok` assertion from `raw_connect` fails the session-token test (observable). Wrong-token Hello is pinned by `serve_authentication_errors_preserve_connection_lifecycle`.
+
+CodeScene: 300 to 298. `confine.rs:110` (137 lines, now 24, 61 and 33) and `serve_protocol.rs:214` (70, now 63) Large Method rows cleared; no row added. `engineering`: one behavior per test, one setup instead of five Hello copies and a 17-line daemon copy, one `agents` instead of three hand matches (the same function as in the broker tests). Design read: the helpers are named for the domain (`raw_connect` authenticates with any token); two Hello sites remain in `serve_dispatch_pins.rs` and `attach_streams.rs` (a follow-up that clears no row).
+
+Fresh checks (architect): full `cargo test` exit 0, 75 `test result: ok`, 0 failed; clippy `-D warnings`, `cargo fmt --check` and `git diff --check` clean; no added suppressions.

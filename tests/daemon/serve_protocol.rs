@@ -181,12 +181,7 @@ async fn serve_session_token_parse_precedes_permission_check() {
         Deliver::Hold,
     )
     .await;
-    let mut socket = TcpStream::connect(addr).await.unwrap();
-    socket
-        .write_all(&encode_frame(&serde_json::to_vec(&Request::Hello { token }).unwrap()).unwrap())
-        .await
-        .unwrap();
-    assert_eq!(raw_response(&mut socket).await, Response::Ok);
+    let mut socket = raw_connect(addr, token).await;
     socket
         .write_all(&encode_frame(b"invalid").unwrap())
         .await
@@ -230,14 +225,7 @@ async fn serve_exited_and_removed_sessions_close_before_parsing_requests() {
                 (token.len() == 64).then_some(token)
             })
             .await;
-            let mut socket = TcpStream::connect(daemon.addrs()[0]).await.unwrap();
-            socket
-                .write_all(
-                    &encode_frame(&serde_json::to_vec(&Request::Hello { token }).unwrap()).unwrap(),
-                )
-                .await
-                .unwrap();
-            assert_eq!(raw_response(&mut socket).await, Response::Ok);
+            let mut socket = raw_connect(daemon.addrs()[0], token).await;
             if removed {
                 assert_eq!(
                     admin
@@ -286,17 +274,9 @@ async fn serve_exited_and_removed_sessions_close_before_parsing_requests() {
 async fn admin_version_request_reports_the_build_version() {
     let (dir, daemon) = common::start_daemon().await;
     let token = std::fs::read_to_string(dir.path().join("run/admin.token")).unwrap();
-    let mut socket = TcpStream::connect(daemon.addrs()[0]).await.unwrap();
-    socket
-        .write_all(&encode_frame(&serde_json::to_vec(&Request::Hello { token }).unwrap()).unwrap())
-        .await
-        .unwrap();
-    assert_eq!(raw_response(&mut socket).await, Response::Ok);
+    let mut socket = raw_connect(daemon.addrs()[0], token).await;
 
-    socket
-        .write_all(&encode_frame(&serde_json::to_vec(&Request::Version).unwrap()).unwrap())
-        .await
-        .unwrap();
+    raw_send(&mut socket, &Request::Version).await;
     match raw_response(&mut socket).await {
         Response::Version { version } => assert!(!version.is_empty()),
         response => panic!("unexpected version response: {response:?}"),
@@ -308,12 +288,7 @@ async fn admin_version_request_reports_the_build_version() {
 async fn malformed_control_request_is_recoverable_on_an_authenticated_socket() {
     let (dir, daemon) = common::start_daemon().await;
     let token = std::fs::read_to_string(dir.path().join("run/admin.token")).unwrap();
-    let mut socket = TcpStream::connect(daemon.addrs()[0]).await.unwrap();
-    socket
-        .write_all(&encode_frame(&serde_json::to_vec(&Request::Hello { token }).unwrap()).unwrap())
-        .await
-        .unwrap();
-    assert_eq!(raw_response(&mut socket).await, Response::Ok);
+    let mut socket = raw_connect(daemon.addrs()[0], token).await;
 
     socket
         .write_all(&encode_frame(br#"{"type":"no_such_request"}"#).unwrap())
@@ -326,10 +301,7 @@ async fn malformed_control_request_is_recoverable_on_an_authenticated_socket() {
         }
     );
 
-    socket
-        .write_all(&encode_frame(&serde_json::to_vec(&Request::List).unwrap()).unwrap())
-        .await
-        .unwrap();
+    raw_send(&mut socket, &Request::List).await;
     assert!(matches!(
         raw_response(&mut socket).await,
         Response::Sessions { .. }
@@ -342,10 +314,7 @@ async fn every_connection_requires_a_valid_hello() {
     let (dir, daemon) = common::start_daemon().await;
     let addr = daemon.addrs()[0];
     let mut socket = TcpStream::connect(addr).await.unwrap();
-    socket
-        .write_all(&encode_frame(&serde_json::to_vec(&Request::List).unwrap()).unwrap())
-        .await
-        .unwrap();
+    raw_send(&mut socket, &Request::List).await;
     assert!(matches!(
         raw_response(&mut socket).await,
         Response::Error { .. }
@@ -383,30 +352,20 @@ async fn malformed_stream_frame_disconnects_without_killing_the_session() {
     let mut client = Client::connect(dir.path()).await.unwrap();
     let id = create(&mut client, &["cat"], vec![]).await;
     let token = std::fs::read_to_string(dir.path().join("run/admin.token")).unwrap();
-    let mut socket = TcpStream::connect(daemon.addrs()[0]).await.unwrap();
-    socket
-        .write_all(&encode_frame(&serde_json::to_vec(&Request::Hello { token }).unwrap()).unwrap())
-        .await
-        .unwrap();
-    assert_eq!(raw_response(&mut socket).await, Response::Ok);
-    socket
-        .write_all(
-            &encode_frame(
-                &serde_json::to_vec(&Request::Attach {
-                    session: id,
-                    force: false,
-                    cols: 40,
-                    rows: 5,
-                    status: false,
-                    top_rows: 0,
-                    viewer: false,
-                })
-                .unwrap(),
-            )
-            .unwrap(),
-        )
-        .await
-        .unwrap();
+    let mut socket = raw_connect(daemon.addrs()[0], token).await;
+    raw_send(
+        &mut socket,
+        &Request::Attach {
+            session: id,
+            force: false,
+            cols: 40,
+            rows: 5,
+            status: false,
+            top_rows: 0,
+            viewer: false,
+        },
+    )
+    .await;
     assert_eq!(raw_response(&mut socket).await, Response::Attached);
     let length = socket.read_u32().await.unwrap();
     let mut initial = vec![0; length as usize];

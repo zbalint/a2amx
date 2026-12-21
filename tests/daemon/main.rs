@@ -4,16 +4,18 @@
 #[path = "../common/mod.rs"]
 mod common;
 
-use std::os::unix::fs::{PermissionsExt, symlink};
+use std::net::SocketAddr;
+use std::os::unix::fs::PermissionsExt;
 
 use a2amx::daemon::{Daemon, DaemonConfig};
 use std::time::Duration;
 
 use a2amx::client::{AttachMode, Attachment, Client};
 use a2amx::emulator::{Emulator, Scroll, Size};
-use a2amx::messaging::{Limits, TeamScope};
+use a2amx::messaging::TeamScope;
 use a2amx::wire::{
-    ClientFrame, NewSession, Request, Response, ServerFrame, SessionSummary, encode_frame,
+    AgentSummary, ClientFrame, NewSession, Request, Response, ServerFrame, SessionSummary,
+    encode_frame,
 };
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
@@ -115,6 +117,30 @@ async fn raw_response(stream: &mut TcpStream) -> Response {
     let mut bytes = vec![0; size];
     stream.read_exact(&mut bytes).await.unwrap();
     serde_json::from_slice(&bytes).unwrap()
+}
+
+/// Sends a JSON-encoded control request frame on a raw daemon socket.
+async fn raw_send(stream: &mut TcpStream, request: &Request) {
+    stream
+        .write_all(&encode_frame(&serde_json::to_vec(request).unwrap()).unwrap())
+        .await
+        .unwrap();
+}
+
+/// Connects to `addr`, authenticates with `token` via `Hello`, and returns the socket.
+async fn raw_connect(addr: SocketAddr, token: String) -> TcpStream {
+    let mut stream = TcpStream::connect(addr).await.unwrap();
+    raw_send(&mut stream, &Request::Hello { token }).await;
+    assert_eq!(raw_response(&mut stream).await, Response::Ok);
+    stream
+}
+
+/// Lists agents registered with the daemon; any other response fails the test with it.
+async fn agents(client: &mut Client) -> Vec<AgentSummary> {
+    match client.request(Request::ListAgents).await.unwrap() {
+        Response::Agents { agents, .. } => agents,
+        response => panic!("unexpected response: {response:?}"),
+    }
 }
 
 mod attach_streams;
