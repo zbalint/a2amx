@@ -46,7 +46,7 @@ Tag: `engineering` (two behaviors in the old test, a named helper per repeated s
 
 ## 3. Out of scope
 
-Other tests in the file (`:8` Large Assertion Blocks, Low Cohesion), `common`, `main.rs`, any message or request change, the `:223` and `:250` `new_team_agent` calls.
+Other tests in the file (`:8` Large Assertion Blocks, Low Cohesion), `common`, `main.rs`, any message or request change, the `:223` (Agy) `new_team_agent` call.
 
 ## 4. Acceptance
 
@@ -54,3 +54,24 @@ Other tests in the file (`:8` Large Assertion Blocks, Low Cohesion), `common`, `
 - Whole-tree scan against `target/scratch/cand-3j152`: the `:420` and `:551` Large Method rows gone and no row added, except a Large Assertion Blocks row on `assert_status` (expected, see §1) that replaces the two old `:420` blocks; the architect records the remaining Large Assertion Blocks rows.
 - Mutation pass (tester, scratch snapshot; product mutants isolated, none on a re-exec path): `StatusInfo` is built in `src/daemon/attach.rs:96-110` (`attachment_status`): address (`:97`), harness (`:100`) and activity (`:101` to `None`) killed by both status tests; pending (`:98` to 0) and hold (`:88-91` to `None`) killed only by the queued-message test (its 5 s wait and `assert_status`); the repeat suppression `:259` `if self.last.as_ref() != Some(&info)` made true (frame resent every tick, `:236-238`): killed by `assert_no_status_frames` in the queued-message test; the plain-attachment suppression `:254` `if !self.status` made false: killed by the legacy test (shared with other Plain-mode tests); members: the sort at `:86` dropped (killed by the team test, `zeta` is created before `alpha`) and the team filter at `:65` made true (other team included); quota: these tests pin only `quota == None` for a Generic session, so no mutant here is expected to be killed: classify it as another test's. Test-side mutants are reported separately. Test-side: `assert_status` or `assert_no_status_frames` weakened is a test change, reported separately.
 - Developer evidence: formatted non-blank line counts of each new or changed test and helper before and after, the `--list` counts.
+
+## Review record
+
+Models: architect Claude Sonnet 5.5; consultant Claude Opus 5.5; developer Antigravity CLI, Gemini Helium (Medium, no advisor); tester OMP, openai-codex/gpt-5.6-luna. BLOCKED/amend cycles: 0.
+
+| Found at | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| Draft review | consultant (Opus 5.5) | The claim row said `:250` differs from the four other `new_team_agent` calls; it is identical (only `:223` uses `Harness::Agy`); a helper that skips an identical call in the same file looks like an oversight | Claim fixed; `:250` adopted as a fifth caller; the helper renamed `generic_team_agent` |
+| Draft review | consultant | The local `use a2amx::harness::{Deliver, Harness}` lines would turn into unused imports after the change (clippy `-D warnings`); the spec did not say how the helpers get the names | Function-local imports per helper; each test drops the names it no longer uses |
+| Draft review | consultant | `assert_status` keeps the six-assert block it names, so a Large Assertion Blocks row on it is likely and "no row added" was ambiguous; the 3j68 record had called these two Large Methods accepted debt | The spec states the row is expected and the reversal of the 3j68 note; in the scan the rows moved (`:420` two blocks became one at `:128`) |
+| Draft review | consultant | `create_session` (`main.rs:47`) already creates a session and panics unless `Created`; the draft invited a hand-written match; the mutation plan placed `StatusInfo` in `views.rs` (it is built in `attach.rs:96-110`) and expected quota to be killed | `create_session` named; sites corrected; quota classified as another test's |
+| Implementation | developer (Helium) | Section 3 (out of scope) still named the `:250` call that section 1 had put in scope; the developer followed section 1 and the ASSIGN and reported it | Section 3 corrected in the accepting commit |
+| Tester pass | tester (gpt-5.6-luna) | Quota mutant: a first, invalid mutant (`Some(Default::default())`) was run and discarded, then the intended `quota: None` mutant survived | The survivor is a gap in `docs/verification-debt.md` |
+
+Times: not measured for this spec.
+
+Mutants (tester, scratch snapshot, soft `ulimit -S -u`, daemon guard never exceeded, checksum unchanged at start and end): 10 product mutants, 9 killed (address, pending, hold, harness, activity, the repeat suppression, the plain-attachment suppression, the members sort, the team filter), 1 survivor: the quota (a gap). Test-side: dropping `assert_status`'s hold check lets the hold mutant survive, and a zero-millisecond window in `assert_no_status_frames` lets the repeat-suppression mutant survive, so both helper checks are load-bearing.
+
+CodeScene: 297 to 295. The `:420` (99 lines) and `:551` (101 lines) Large Method rows are cleared (the tests are 51 and 54 lines, the helpers 9 to 20); no row added; the Large Assertion Blocks row at `:420` (2 blocks) moved to `:128` (`assert_status`, 1 block) and the `:551` one remains (now `:554`), both left as candidates for the owner's review. `engineering`: one setup helper, one assertion helper, one observation helper and one team-agent helper, each with two or more callers; the old test's two behaviors have two names. Design read: `generic_team_agent` is not a one-line pass-through (it fixes four constant arguments and the wrapping at five sites); `assert_status` keeps its block by design.
+
+Fresh checks (architect): full `cargo test` exit 0, 75 `test result: ok`, 0 failed; clippy `-D warnings`, `cargo fmt --check` and `git diff --check` clean; no added suppressions.
