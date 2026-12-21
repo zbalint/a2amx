@@ -65,8 +65,29 @@ async fn gateway(dir: &Path, address: std::net::SocketAddr) -> Client {
         .expect("gateway connection")
 }
 
+async fn human_inbound(gateway: &mut Client, to: &str) -> Response {
+    gateway
+        .request(Request::HumanInbound {
+            to: to.into(),
+            body: "message".into(),
+        })
+        .await
+        .unwrap()
+}
+
+fn team_up_output(dirs: &Dirs, team_toml: &str, flag: &str) -> (std::process::ExitStatus, String) {
+    std::fs::write(team_file(dirs.project.path()), team_toml).unwrap();
+    let result = dirs.run(&["team", "up", flag, "--file", "config/team.toml"]);
+    let output = format!(
+        "{}{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+    (result.status, output)
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn team_up_validates_remote_before_start_and_carries_it_to_the_session() {
+async fn team_up_refuses_remote_sessions_without_confinement_before_starting_any() {
     let (dir, daemon) = common::start_daemon().await;
     let dirs = Dirs::with_state(dir);
     std::fs::write(
@@ -97,14 +118,14 @@ async fn team_up_validates_remote_before_start_and_carries_it_to_the_session() {
         "team up started sessions before validation"
     );
     daemon.shutdown().await.unwrap();
+}
 
-    let (state2, daemon) = common::start_daemon().await;
-    let dirs = Dirs::with_state(state2);
-    let Some(bwrap) = a2amx::confine::resolve_bwrap(None).ok() else {
-        daemon.shutdown().await.unwrap();
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn team_up_prints_a_lease_code_that_enables_remote_messages_for_confined_sessions() {
+    let Some((state2, daemon)) = common::start_confined_daemon().await else {
         return;
     };
-    std::os::unix::fs::symlink(bwrap, dirs.state.path().join("bwrap-path/bwrap")).unwrap();
+    let dirs = Dirs::with_state(state2);
     std::fs::write(
         team_file(dirs.project.path()),
         r#"
@@ -151,23 +172,11 @@ async fn team_up_validates_remote_before_start_and_carries_it_to_the_session() {
         Response::Ok
     ));
     assert!(matches!(
-        gateway
-            .request(Request::HumanInbound {
-                to: "team-a-architect@host-a".into(),
-                body: "message".into(),
-            })
-            .await
-            .unwrap(),
+        human_inbound(&mut gateway, "team-a-architect@host-a").await,
         Response::Accepted { .. }
     ));
     assert!(matches!(
-        gateway
-            .request(Request::HumanInbound {
-                to: "team-a-developer@host-a".into(),
-                body: "message".into(),
-            })
-            .await
-            .unwrap(),
+        human_inbound(&mut gateway, "team-a-developer@host-a").await,
         Response::Failed { message, .. }
             if message == "remote messages to this session are not enabled"
     ));
@@ -175,36 +184,32 @@ async fn team_up_validates_remote_before_start_and_carries_it_to_the_session() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn team_up_remote_lease_output_uses_derived_team_and_not_dry_run() {
+async fn team_up_without_remote_sessions_prints_no_remote_notice() {
     let (dir, daemon) = common::start_daemon().await;
-    let Some(bwrap) = a2amx::confine::resolve_bwrap(None).ok() else {
-        daemon.shutdown().await.unwrap();
-        return;
-    };
     let dirs = Dirs::with_state(dir);
-    std::os::unix::fs::symlink(bwrap, dirs.state.path().join("bwrap-path/bwrap")).unwrap();
-
-    std::fs::write(
-        team_file(dirs.project.path()),
+    let (status, plain_output) = team_up_output(
+        &dirs,
         r#"
         team = "quiet"
         [[session]]
         name = "plain"
         command = ["sleep", "30"]
         "#,
-    )
-    .unwrap();
-    let plain = dirs.run(&["team", "up", "--detach", "--file", "config/team.toml"]);
-    assert!(plain.status.success());
-    let plain_output = format!(
-        "{}{}",
-        String::from_utf8_lossy(&plain.stdout),
-        String::from_utf8_lossy(&plain.stderr)
+        "--detach",
     );
+    assert!(status.success());
     assert!(!plain_output.contains("remote messaging"));
+    daemon.shutdown().await.unwrap();
+}
 
-    std::fs::write(
-        team_file(dirs.project.path()),
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn team_up_dry_run_prints_no_lease_code() {
+    let Some((dir, daemon)) = common::start_confined_daemon().await else {
+        return;
+    };
+    let dirs = Dirs::with_state(dir);
+    let (status, dry_output) = team_up_output(
+        &dirs,
         r#"
         team = "dry-run"
         [[session]]
@@ -214,19 +219,21 @@ async fn team_up_remote_lease_output_uses_derived_team_and_not_dry_run() {
         [session.confine]
         enabled = true
         "#,
-    )
-    .unwrap();
-    let dry = dirs.run(&["team", "up", "--dry-run", "--file", "config/team.toml"]);
-    assert!(dry.status.success());
-    let dry_output = format!(
-        "{}{}",
-        String::from_utf8_lossy(&dry.stdout),
-        String::from_utf8_lossy(&dry.stderr)
+        "--dry-run",
     );
+    assert!(status.success());
     assert!(!dry_output.contains("post this code in the control channel"));
+    daemon.shutdown().await.unwrap();
+}
 
-    std::fs::write(
-        team_file(dirs.project.path()),
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn team_up_remote_session_with_a_derived_team_prints_one_twelve_digit_lease_code() {
+    let Some((dir, daemon)) = common::start_confined_daemon().await else {
+        return;
+    };
+    let dirs = Dirs::with_state(dir);
+    let (_, unscoped_output) = team_up_output(
+        &dirs,
         r#"
         [[session]]
         name = "unscoped-remote"
@@ -235,13 +242,7 @@ async fn team_up_remote_lease_output_uses_derived_team_and_not_dry_run() {
         [session.confine]
         enabled = true
         "#,
-    )
-    .unwrap();
-    let unscoped = dirs.run(&["team", "up", "--detach", "--file", "config/team.toml"]);
-    let unscoped_output = format!(
-        "{}{}",
-        String::from_utf8_lossy(&unscoped.stdout),
-        String::from_utf8_lossy(&unscoped.stderr)
+        "--detach",
     );
     let prefix = "post this code in the control channel within 10m: ";
     let lease_lines: Vec<_> = unscoped_output
@@ -258,8 +259,9 @@ async fn team_up_remote_lease_output_uses_derived_team_and_not_dry_run() {
     daemon.shutdown().await.unwrap();
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn team_up_remote_waits_before_attaching() -> anyhow::Result<()> {
+async fn assert_remote_team_up_waits_for_enter_before_attaching(
+    team_line: &str,
+) -> anyhow::Result<()> {
     let Some((dir, daemon)) = common::start_confined_daemon().await else {
         return Ok(());
     };
@@ -267,8 +269,9 @@ async fn team_up_remote_waits_before_attaching() -> anyhow::Result<()> {
     let team_file = team_file(dirs.project.path());
     std::fs::write(
         &team_file,
-        r#"
-team = "team-a"
+        format!(
+            r#"
+{team_line}
 [[session]]
 name = "remote"
 command = ["sh", "-c", "printf SESSION-MARK-9f3a; sleep 30"]
@@ -276,7 +279,8 @@ attach = true
 remote = "send"
 [session.confine]
 enabled = true
-"#,
+"#
+        ),
     )?;
 
     let mut pty = team_up_pty(&dirs, &team_file, false)?;
@@ -297,40 +301,13 @@ enabled = true
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn team_up_remote_without_team_name_still_waits_before_attaching() -> anyhow::Result<()> {
-    let Some((dir, daemon)) = common::start_confined_daemon().await else {
-        return Ok(());
-    };
-    let dirs = Dirs::with_state(dir);
-    let team_file = team_file(dirs.project.path());
-    std::fs::write(
-        &team_file,
-        r#"
-[[session]]
-name = "remote"
-command = ["sh", "-c", "printf SESSION-MARK-9f3a; sleep 30"]
-attach = true
-remote = "send"
-[session.confine]
-enabled = true
-"#,
-    )?;
+async fn team_up_remote_waits_before_attaching() -> anyhow::Result<()> {
+    assert_remote_team_up_waits_for_enter_before_attaching("team = \"team-a\"").await
+}
 
-    let mut pty = team_up_pty(&dirs, &team_file, false)?;
-    let wait = Duration::from_secs(10);
-    pty.wait_for_text("press Enter to attach to the session", wait)?;
-    assert!(
-        pty.screen_text()
-            .contains("post this code in the control channel within")
-    );
-    assert_waiting_before_enter(&mut pty, Duration::from_millis(1500)).await?;
-    pty.send(b"\r")?;
-    pty.wait_for_text("SESSION-MARK-9f3a", wait)?;
-    pty.send(&[2, b'd'])?;
-    pty.wait_for_text("[detached from", wait)?;
-    assert_eq!(pty.wait_exit(wait)?, 0);
-    daemon.shutdown().await?;
-    Ok(())
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn team_up_remote_without_team_name_still_waits_before_attaching() -> anyhow::Result<()> {
+    assert_remote_team_up_waits_for_enter_before_attaching("").await
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
