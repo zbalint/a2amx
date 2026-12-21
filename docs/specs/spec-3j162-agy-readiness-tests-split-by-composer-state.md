@@ -69,3 +69,13 @@ Product mutants in the Agy readiness path of `src/harness.rs` (re-read each line
 ## 6. Out of scope
 
 `agy_composer_idle`, `agy_turn_in_flight` and `agy_background_job_running` tests; production changes.
+
+## Amendment 1 (the helpers take a screen)
+
+The section 2 helpers as first specified (`bytes: &[u8]`) added a file-level Primitive Obsession row, which the series does not allow. They take the rendered screen instead, as the other tests in this file already call `agy_composer_idle(&agy_screen_from(..), false)`:
+
+- `fn assert_agy_ready(screen: &a2amx::emulator::Screen)`
+- `fn assert_agy_not_ready(screen: &a2amx::emulator::Screen)`
+- `fn assert_agy_ready_showing(screen: &a2amx::emulator::Screen, text: &str)`: asserts some screen line contains `text`, then `assert_agy_ready(screen)`.
+
+Call sites render: `assert_agy_ready(&agy_screen_from(&bytes))`. Nothing else in section 2 changes. Probed with `cs check` on a scratch copy of the whole file: score 10.00, no finding.
