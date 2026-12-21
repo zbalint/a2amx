@@ -49,6 +49,17 @@ async fn bot_inbound(gateway: &mut Client, to: &str, bot: &str, body: &str) -> R
         .unwrap()
 }
 
+async fn send_to(client: &mut Client, to: &str, subject: &str, message: &str) -> Response {
+    client
+        .request(Request::SendMessage {
+            to: to.into(),
+            subject: subject.into(),
+            message: message.into(),
+        })
+        .await
+        .unwrap()
+}
+
 fn assert_refused(response: Response, code: &str, message: &str) {
     assert_eq!(failed_code(response.clone()), code);
     assert_eq!(failed_message(response), message);
