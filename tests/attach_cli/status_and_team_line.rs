@@ -225,6 +225,7 @@ async fn team_line_drags_and_rule_clicks_stay_with_the_client() -> anyhow::Resul
     attached.wait_for_text("team demo", WAIT)?;
     attached.send(&[2, b'2'])?;
     attached.wait_for_text("BETA", WAIT)?;
+    attached.wait_for_text("demo-beta@host-a", WAIT)?;
     attached.send(&[2, b'1'])?;
     attached.wait_for_text("ALPHA", WAIT)?;
     attached.wait_for_text("demo-alpha@host-a", WAIT)?;

@@ -85,3 +85,9 @@ Mutants (tester, 20 run, scratch snapshot, soft `ulimit -S -u`, process guard ne
 CodeScene: 327 to 325; both Large Method rows cleared, no row added. Tags: `engineering`: one `team_up` helper for four copies of the same operation; a 190-line test split into six along its behaviors; three exact frame waits through the existing helper. Design read: one responsibility per test, `DEMO_TEAM` named const, no pass-through helper.
 
 Fresh checks (architect): full `cargo test` exit 0, 75 `test result: ok`, 0 failed; clippy `-D warnings`, `cargo fmt --check` and `git diff --check` clean; no added suppressions.
+
+### Problem found after acceptance (before the push)
+
+| Found at | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| Pre-push Sonar coverage run (instrumented build, slower) | architect (Sonnet 5.5), from the failed run | Test 3 (`team_line_drags_and_rule_clicks_stay_with_the_client`) sent `^B 1` as soon as `BETA` was on screen; under the slow build the switch was not finished and the key was lost, so the wait for `ALPHA` timed out. Test 4 already waited for `demo-beta@host-a` before its next key. The consultant's F1 prelude that I added to test 3 lacked the same wait; the full runs (2), the tester's runs and 8 later runs passed, so only a loaded run showed it | One line: test 3 waits for `demo-beta@host-a` after `BETA`, as test 4 does. Fix commit is the one after `1d4d4bd`; a miss of the architect (spec step list) and of the developer, tester and consultant (none saw it) |
