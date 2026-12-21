@@ -32,3 +32,15 @@ All in `agy_composer`, none on a path that re-executes the binary: (a) drop the 
 
 - `cargo test --test messaging` passes with one more test (80); clippy `--all-targets -- -D warnings`, `cargo fmt --check`, `git diff --check` clean.
 - Architect: scan of the staged tree against `cand-3j162`: no row added. Delete the matching row from `docs/verification-debt.md` in the implementation commit.
+
+## Review record
+
+Models: architect Claude Sonnet 5.6; consultant Codex CLI (model not stated); developer Antigravity CLI, Gemini Helium (Medium); tester OMP, opencode-go/deepseek-v4.1-flash. BLOCKED/amend cycles: 0.
+
+| Found at | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| Draft review | owner | A spec for three findings' worth of work is too narrow: findings are to be triaged and grouped by shared cause, several per spec (this spec clears none, it closes a test gap) | Later specs take whole groups |
+
+Mutants (scratch copies): tester killed the three of section 4 and confirmed each screen is accepted once the missing part is restored; architect killed two more (the column-0 check accepting any character; `row_is_rule` accepting any row). No survivors.
+
+CodeScene: 270 to 270, none added. `engineering`: one named test for two unpinned rejections.

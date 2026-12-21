@@ -241,6 +241,21 @@ fn agy_readiness_rejects_malformed_composers() {
 }
 
 #[test]
+fn agy_readiness_rejects_a_box_without_the_prompt_or_the_bottom_rule() {
+    let mut no_prompt = agy_composer_bytes(8, &[""], 2, true);
+    let marker = no_prompt
+        .windows(2)
+        .position(|window| window == b"> ")
+        .expect("composer marker");
+    no_prompt[marker] = b'|';
+    assert_agy_not_ready(&agy_screen_from(&no_prompt));
+
+    let rules = "─".repeat(120);
+    let no_bottom = format!("\x1b[2J\x1b[?2004h\x1b[9;1H{rules}\x1b[10;1H> \x1b[10;3H\x1b[?25h");
+    assert_agy_not_ready(&agy_screen_from(no_bottom.as_bytes()));
+}
+
+#[test]
 fn agy_composer_idle_only_accepts_empty_known_modes() {
     for placeholder in [
         "",
