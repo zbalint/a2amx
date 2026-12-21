@@ -28,6 +28,34 @@ async fn exit_session(admin: &mut Client, name: &str, team: TeamScope) -> String
     session
 }
 
+async fn listed_addresses(client: &mut Client) -> Vec<String> {
+    let Response::Agents { agents, .. } = client.request(Request::ListAgents).await.unwrap() else {
+        panic!("expected agent list");
+    };
+    agents.into_iter().map(|agent| agent.address).collect()
+}
+
+async fn send_note(client: &mut Client, to: &str, text: &str) -> Response {
+    client
+        .request(Request::SendMessage {
+            to: to.into(),
+            subject: text.into(),
+            message: text.into(),
+        })
+        .await
+        .unwrap()
+}
+
+async fn assert_unknown_recipient(client: &mut Client, to: &str, text: &str) {
+    assert_eq!(
+        send_note(client, to, text).await,
+        Response::Failed {
+            code: "unknown_recipient".into(),
+            message: "unknown recipient".into(),
+        }
+    );
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn private_team_visibility_hides_other_private_teams_but_not_ungrouped() {
     let (dir, _daemon) = common::start_daemon().await;
@@ -67,21 +95,7 @@ async fn private_team_visibility_hides_other_private_teams_but_not_ungrouped() {
     );
     assert!(!agents.iter().any(|agent| agent.address.starts_with("b@")));
 
-    let denied = a
-        .request(Request::SendMessage {
-            to: "b".into(),
-            subject: "hidden".into(),
-            message: "hidden".into(),
-        })
-        .await
-        .unwrap();
-    assert_eq!(
-        denied,
-        Response::Failed {
-            code: "unknown_recipient".into(),
-            message: "unknown recipient".into()
-        }
-    );
+    assert_unknown_recipient(&mut a, "b", "hidden").await;
     let Response::Agents { agents, .. } = admin.request(Request::ListAgents).await.unwrap() else {
         panic!("expected admin agent list");
     };
@@ -126,7 +140,7 @@ async fn list_agents_reports_team_and_running_activity() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn mutual_allow_is_required_for_private_team_message_visibility() {
+async fn mutual_allow_lets_private_teams_message_and_see_each_other() {
     let (dir, _daemon) = common::start_daemon().await;
     let mut admin = Client::connect(dir.path()).await.unwrap();
     let (_a_id, mut a) = session(
@@ -147,20 +161,14 @@ async fn mutual_allow_is_required_for_private_team_message_visibility() {
         &[],
     )
     .await;
-    let sent = a
-        .request(Request::SendMessage {
-            to: "b".into(),
-            subject: "visible".into(),
-            message: "visible".into(),
-        })
-        .await
-        .unwrap();
+    let sent = send_note(&mut a, "b", "visible").await;
     assert!(matches!(sent, Response::Accepted { .. }), "{sent:?}");
-    let Response::Agents { agents, .. } = b.request(Request::ListAgents).await.unwrap() else {
-        panic!("expected agent list");
-    };
-    assert!(agents.iter().any(|agent| agent.address.starts_with("a@")));
+    let addresses = listed_addresses(&mut b).await;
+    assert!(addresses.iter().any(|addr| addr.starts_with("a@")));
+}
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn one_sided_allow_hides_the_private_team_and_refuses_messages() {
     let (dir, _daemon) = common::start_daemon().await;
     let mut admin = Client::connect(dir.path()).await.unwrap();
     let (_a_id, mut a) = session(
@@ -181,21 +189,7 @@ async fn mutual_allow_is_required_for_private_team_message_visibility() {
         &[],
     )
     .await;
-    let denied = a
-        .request(Request::SendMessage {
-            to: "b".into(),
-            subject: "hidden".into(),
-            message: "hidden".into(),
-        })
-        .await
-        .unwrap();
-    assert_eq!(
-        denied,
-        Response::Failed {
-            code: "unknown_recipient".into(),
-            message: "unknown recipient".into()
-        }
-    );
+    assert_unknown_recipient(&mut a, "b", "hidden").await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -339,77 +333,38 @@ async fn mutual_agent_allow_limits_private_team_visibility_and_messaging() {
     )
     .await;
 
-    let Response::Agents { agents, .. } = a_arch.request(Request::ListAgents).await.unwrap() else {
-        panic!("expected agent list");
-    };
+    let addresses = listed_addresses(&mut a_arch).await;
     assert!(
-        agents
+        addresses
             .iter()
-            .any(|agent| agent.address.starts_with("a-architect@"))
+            .any(|addr| addr.starts_with("a-architect@"))
     );
     assert!(
-        agents
+        addresses
             .iter()
-            .any(|agent| agent.address.starts_with("a-developer@"))
+            .any(|addr| addr.starts_with("a-developer@"))
     );
     assert!(
-        agents
+        addresses
             .iter()
-            .any(|agent| agent.address.starts_with("b-architect@"))
+            .any(|addr| addr.starts_with("b-architect@"))
     );
     assert!(
-        !agents
+        !addresses
             .iter()
-            .any(|agent| agent.address.starts_with("b-developer@"))
+            .any(|addr| addr.starts_with("b-developer@"))
     );
 
-    let sent = a_arch
-        .request(Request::SendMessage {
-            to: "b-architect".into(),
-            subject: "hello".into(),
-            message: "hello".into(),
-        })
-        .await
-        .unwrap();
+    let sent = send_note(&mut a_arch, "b-architect", "hello").await;
     assert!(matches!(sent, Response::Accepted { .. }), "{sent:?}");
-    let reply = b_arch
-        .request(Request::SendMessage {
-            to: "a-architect".into(),
-            subject: "reply".into(),
-            message: "reply".into(),
-        })
-        .await
-        .unwrap();
+    let reply = send_note(&mut b_arch, "a-architect", "reply").await;
     assert!(matches!(reply, Response::Accepted { .. }), "{reply:?}");
-    assert_eq!(
-        a_arch
-            .request(Request::SendMessage {
-                to: "b-developer".into(),
-                subject: "hidden".into(),
-                message: "hidden".into(),
-            })
-            .await
-            .unwrap(),
-        Response::Failed {
-            code: "unknown_recipient".into(),
-            message: "unknown recipient".into(),
-        }
-    );
-    assert_eq!(
-        a_dev
-            .request(Request::SendMessage {
-                to: "b-architect".into(),
-                subject: "hidden".into(),
-                message: "hidden".into(),
-            })
-            .await
-            .unwrap(),
-        Response::Failed {
-            code: "unknown_recipient".into(),
-            message: "unknown recipient".into(),
-        }
-    );
+    assert_unknown_recipient(&mut a_arch, "b-developer", "hidden").await;
+    assert_unknown_recipient(&mut a_dev, "b-architect", "hidden").await;
+}
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn one_sided_agent_allow_hides_the_agent_and_refuses_messages() {
     let (dir, _daemon) = common::start_daemon().await;
     let mut admin = Client::connect(dir.path()).await.unwrap();
     let (_a_id, mut a) = session(
@@ -430,27 +385,18 @@ async fn mutual_agent_allow_limits_private_team_visibility_and_messaging() {
         &[],
     )
     .await;
-    let Response::Agents { agents, .. } = a.request(Request::ListAgents).await.unwrap() else {
-        panic!("expected agent list");
-    };
+    let addresses = listed_addresses(&mut a).await;
     assert!(
-        !agents
+        addresses
             .iter()
-            .any(|agent| agent.address.starts_with("b-architect@"))
+            .any(|addr| addr.starts_with("a-architect@"))
     );
-    assert_eq!(
-        a.request(Request::SendMessage {
-            to: "b-architect".into(),
-            subject: "one-sided".into(),
-            message: "one-sided".into(),
-        })
-        .await
-        .unwrap(),
-        Response::Failed {
-            code: "unknown_recipient".into(),
-            message: "unknown recipient".into(),
-        }
+    assert!(
+        !addresses
+            .iter()
+            .any(|addr| addr.starts_with("b-architect@"))
     );
+    assert_unknown_recipient(&mut a, "b-architect", "one-sided").await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

@@ -57,3 +57,24 @@ Product mutants, each with its killing test named: `team_visible` mutual-allow r
 ## 6. Out of scope
 
 `tests/teams/main.rs` `session` argument count; the other tests of this file; a shared `generic_session` for `exit_session` (it carries its own literal); any behavior change.
+
+## Review record
+
+Models: architect Claude Sonnet 5.5; consultant Claude Opus 5.5; developer Antigravity CLI, Gemini Helium (Medium, no advisor); tester OMP, openai-codex/gpt-5.6-luna. BLOCKED/amend cycles: 0.
+
+| Found at | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| Draft review | consultant (Opus 5.5) | The draft predicted the `a.allow`-dropped mutant would survive and go to the ledger; an existing unit test (`tests/messaging/paste_and_teams.rs`, symmetric both ways) kills it. My claim was recalled, not probed | Plan corrected: the integration tests pin the admission path, the unit test pins the predicate; no ledger row |
+| Draft review | consultant | The one-sided agent test asserted only an absence, which an empty list also passes | An own-address assert added (a strengthening, named as one) |
+| Draft review | consultant | Mutation plan missed the `ListAgents` filter (`views.rs`) and the same-team arm of `team_visible`; acceptance said both "no row added" and "a duplication row is accepted" | Both mutants named; acceptance reworded |
+| Draft review | consultant | Claimed a static count of 23 tests, so 24 to 26 was wrong | Refuted by `--list` (24): one test comes from the `common::fake_discord` module compiled in through `#[path]`; the spec states it |
+| Draft review | consultant | Claims row said 3ht names only the behavior; it cites the old test name | Row corrected (locked history, no edit) |
+| Architect review | architect | The consultant's hand count for the positive agent test was about 47 lines; the developer measured 67 (rustfmt expands every multi-line assert) | Under 70 and the scan agrees; recorded as a thin margin, no change |
+
+Times: not measured for this spec.
+
+Mutants (tester, one scratch snapshot, soft `ulimit -S -u`, daemon count never above the start): product mutants all killed: `team_visible` `b.allow` dropped (one-sided private-team test), `a.allow` dropped (only by the messaging unit test, as corrected), same-team arm made false and `agent_visible` always false (positive agent test), `agent_visible` `&&` to `||` and the `ListAgents` filter made true (one-sided agent test), the `routable_recipient` visibility check removed and its message changed (one-sided private-team test). Test-side mutants: `listed_addresses` empty is killed by three tests, including the new own-address assert; `send_note` with a different subject survives (unobservable: nothing reads the subject back); `assert_unknown_recipient` weakened to the code only survives, which is a test change, not a gap: the real helper's exact equality is what kills the product mutant on the message text. Nothing added to the verification ledger. Two malformed setups and one no-op the tester discarded and did not credit.
+
+CodeScene: 288 to 285: both Large Methods (`:129` 70 lines, `:302` 150 lines) and the file's Overall Function Size row cleared; no row added (no duplication row appeared among the new tests). `engineering`: each of the two tests ran a positive and a negative case on two daemons; the negative halves are named tests of their own, and three helpers (list addresses, send a note, assert unknown recipient) carry blocks that were written out in full at 8, 5 and 3 sites. Formatted non-blank lines: positive agent test 67, one-sided agent 34, the two private-team tests 26 and 23, helpers 6 to 10.
+
+Fresh checks (architect): full `cargo test` exit 0, 75 `test result: ok`, 0 failed; clippy `-D warnings`, `cargo fmt --check` and `git diff --check` clean; no added suppressions.
