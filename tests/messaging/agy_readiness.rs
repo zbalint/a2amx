@@ -56,15 +56,27 @@ fn agy_composer_bytes(top: u16, body: &[&str], cursor_col: u16, cursor_visible: 
     bytes
 }
 
+#[track_caller]
+fn assert_agy_ready(screen: &a2amx::emulator::Screen) {
+    assert!(harness::ready(Harness::Agy, screen, false));
+}
+
+#[track_caller]
+fn assert_agy_not_ready(screen: &a2amx::emulator::Screen) {
+    assert!(!harness::ready(Harness::Agy, screen, false));
+}
+
+#[track_caller]
+fn assert_agy_ready_showing(screen: &a2amx::emulator::Screen, text: &str) {
+    assert!(screen.text_lines().iter().any(|line| line.contains(text)));
+    assert_agy_ready(screen);
+}
+
 #[test]
-fn agy_readiness_accepts_composer_shapes_and_pasted_content() {
+fn agy_readiness_accepts_an_empty_composer_at_different_rows_and_with_mode_prompts() {
     for top in [8, 24, 36] {
         let bytes = agy_composer_bytes(top, &[""], 2, true);
-        assert!(harness::ready(
-            Harness::Agy,
-            &agy_screen_from(&bytes),
-            false
-        ));
+        assert_agy_ready(&agy_screen_from(&bytes));
     }
 
     for placeholder in [
@@ -72,13 +84,12 @@ fn agy_readiness_accepts_composer_shapes_and_pasted_content() {
         "Plan mode: research & plan only (shift+tab to cycle)",
     ] {
         let bytes = agy_composer_bytes(8, &[placeholder], 2, true);
-        assert!(harness::ready(
-            Harness::Agy,
-            &agy_screen_from(&bytes),
-            false
-        ));
+        assert_agy_ready(&agy_screen_from(&bytes));
     }
+}
 
+#[test]
+fn agy_readiness_accepts_drafts_and_pasted_content() {
     let cases = [
         vec!["one line draft"],
         vec![
@@ -102,13 +113,12 @@ fn agy_readiness_accepts_composer_shapes_and_pasted_content() {
     ];
     for body in cases {
         let bytes = agy_composer_bytes(8, &body, 2, true);
-        assert!(harness::ready(
-            Harness::Agy,
-            &agy_screen_from(&bytes),
-            false
-        ));
+        assert_agy_ready(&agy_screen_from(&bytes));
     }
+}
 
+#[test]
+fn agy_readiness_accepts_a_wrapped_envelope_in_the_composer() {
     let opening_line = format!("{}  {}", "a".repeat(113), "b".repeat(47));
     let sentence_line = format!(
         "{} {} {}",
@@ -134,31 +144,16 @@ fn agy_readiness_accepts_composer_shapes_and_pasted_content() {
     );
     let envelope_refs = envelope_rows.iter().map(String::as_str).collect::<Vec<_>>();
     let envelope = agy_composer_bytes(8, &envelope_refs, 6, true);
-    assert!(harness::ready(
-        Harness::Agy,
-        &agy_screen_from(&envelope),
-        false
-    ));
+    assert_agy_ready(&agy_screen_from(&envelope));
+}
 
+#[test]
+fn agy_readiness_accepts_a_composer_with_other_rows_on_screen() {
     let clear = agy_composer_with_rows(8, &["/clear"], 2, &[(11, "1. confirm")]);
-    let clear_screen = agy_screen_from(&clear);
-    assert!(
-        clear_screen
-            .text_lines()
-            .iter()
-            .any(|line| line.contains("1. confirm"))
-    );
-    assert!(harness::ready(Harness::Agy, &clear_screen, false));
+    assert_agy_ready_showing(&agy_screen_from(&clear), "1. confirm");
 
     let working = agy_composer_with_rows(2, &["draft"], 7, &[(0, "⣷  Working...")]);
-    let working_screen = agy_screen_from(&working);
-    assert!(
-        working_screen
-            .text_lines()
-            .iter()
-            .any(|line| line.contains("Working..."))
-    );
-    assert!(harness::ready(Harness::Agy, &working_screen, false));
+    assert_agy_ready_showing(&agy_screen_from(&working), "Working...");
 
     let queued = agy_composer_with_rows(
         3,
@@ -169,99 +164,64 @@ fn agy_readiness_accepts_composer_shapes_and_pasted_content() {
             (1, "▸ queued while working (alt+m to send immediately)"),
         ],
     );
-    let queued_screen = agy_screen_from(&queued);
-    assert!(
-        queued_screen
-            .text_lines()
-            .iter()
-            .any(|line| line.contains("alt+m to send immediately"))
-    );
-    assert!(harness::ready(Harness::Agy, &queued_screen, false));
+    assert_agy_ready_showing(&agy_screen_from(&queued), "alt+m to send immediately");
 }
 
 #[test]
-fn agy_readiness_rejects_cards_dialogs_blanks_and_malformed_composers() {
+fn agy_readiness_rejects_cards_and_trust_dialogs() {
     let rules = "─".repeat(120);
     let card = format!(
         "\x1b[2J\x1b[?2004h\x1b[2;1H{rules}\x1b[3;1HMCP\x1b[4;1H> 1. Yes, allow tool call\x1b[4;3H\x1b[?25h"
     );
-    assert!(!harness::ready(
-        Harness::Agy,
-        &agy_screen_from(card.as_bytes()),
-        false
-    ));
+    assert_agy_not_ready(&agy_screen_from(card.as_bytes()));
 
     let shell_card =
         b"\x1b[2J\x1b[?2004h\x1b[3;1HCommand\x1b[4;1H> 1. Yes, run command\x1b[4;3H\x1b[?25h";
-    assert!(!harness::ready(
-        Harness::Agy,
-        &agy_screen_from(shell_card),
-        false
-    ));
+    assert_agy_not_ready(&agy_screen_from(shell_card));
 
     let dialog = b"\x1b[2J\x1b[?2004h\x1b[3;1HDo you trust the contents of this project?\x1b[4;1H> Yes, I trust this folder\x1b[4;3H\x1b[?25h";
-    assert!(!harness::ready(
-        Harness::Agy,
-        &agy_screen_from(dialog),
-        false
-    ));
+    assert_agy_not_ready(&agy_screen_from(dialog));
 
     let missing_top = format!(
         "\x1b[2J\x1b[?2004h\x1b[2;1H> 1. Yes, allow tool call\x1b[3;1H{rules}\x1b[2;3H\x1b[?25h"
     );
-    assert!(!harness::ready(
-        Harness::Agy,
-        &agy_screen_from(missing_top.as_bytes()),
-        false
-    ));
+    assert_agy_not_ready(&agy_screen_from(missing_top.as_bytes()));
+}
 
-    assert!(!harness::ready(
-        Harness::Agy,
-        &agy_screen_from(b"\x1b[2J\x1b[?2004h\x1b[?25h"),
-        false
-    ));
+#[test]
+fn agy_readiness_rejects_a_blank_hidden_paste_disabled_or_scrolled_screen() {
+    assert_agy_not_ready(&agy_screen_from(b"\x1b[2J\x1b[?2004h\x1b[?25h"));
 
     let hidden = agy_composer_bytes(8, &[""], 2, false);
-    assert!(!harness::ready(
-        Harness::Agy,
-        &agy_screen_from(&hidden),
-        false
-    ));
+    assert_agy_not_ready(&agy_screen_from(&hidden));
 
     let paste_off = agy_composer_bytes(8, &[""], 2, true)
         .into_iter()
         .chain(b"\x1b[?2004l".iter().copied())
         .collect::<Vec<_>>();
-    assert!(!harness::ready(
-        Harness::Agy,
-        &agy_screen_from(&paste_off),
-        false
-    ));
+    assert_agy_not_ready(&agy_screen_from(&paste_off));
+
     assert!(!harness::ready(
         Harness::Agy,
         &agy_screen_from(&agy_composer_bytes(8, &[""], 2, true)),
         true
     ));
+}
 
+#[test]
+fn agy_readiness_rejects_malformed_composers() {
+    let rules = "─".repeat(120);
     let echo_rules = "─".repeat(60);
     let echo_box = format!(
         "\x1b[2J\x1b[?2004h\x1b[5;1H{echo_rules}\x1b[6;1H> \x1b[7;1H{echo_rules}\x1b[6;3H\x1b[?25h"
     );
-    assert!(!harness::ready(
-        Harness::Agy,
-        &agy_screen_from(echo_box.as_bytes()),
-        false
-    ));
+    assert_agy_not_ready(&agy_screen_from(echo_box.as_bytes()));
 
     let bad_continuation = format!(
         "\x1b[2J\x1b[?2004h\x1b[9;1H{rules}\x1b[10;1H> first\x1b[11;1H second\x1b[12;1H{rules}\x1b[10;3H\x1b[?25h"
     );
-    assert!(!harness::ready(
-        Harness::Agy,
-        &agy_screen_from(bad_continuation.as_bytes()),
-        false
-    ));
-    let rules = "─".repeat(120);
+    assert_agy_not_ready(&agy_screen_from(bad_continuation.as_bytes()));
+
     let too_far = format!(
         "\x1b[2J\x1b[?2004h\x1b[1;1H{rules}\x1b[2;1H> \x1b[47;1H{rules}\x1b[24;3H\x1b[?25h"
     );
@@ -277,11 +237,7 @@ fn agy_readiness_rejects_cards_dialogs_blanks_and_malformed_composers() {
         .position(|window| window == b"> ")
         .expect("composer marker");
     no_space[marker + 1] = b'x';
-    assert!(!harness::ready(
-        Harness::Agy,
-        &agy_screen_from(&no_space),
-        false
-    ));
+    assert_agy_not_ready(&agy_screen_from(&no_space));
 }
 
 #[test]

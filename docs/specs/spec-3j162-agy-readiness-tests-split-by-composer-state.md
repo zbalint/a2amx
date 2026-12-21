@@ -79,3 +79,19 @@ The section 2 helpers as first specified (`bytes: &[u8]`) added a file-level Pri
 - `fn assert_agy_ready_showing(screen: &a2amx::emulator::Screen, text: &str)`: asserts some screen line contains `text`, then `assert_agy_ready(screen)`.
 
 Call sites render: `assert_agy_ready(&agy_screen_from(&bytes))`. Nothing else in section 2 changes. Probed with `cs check` on a scratch copy of the whole file: score 10.00, no finding.
+
+## Review record
+
+Models: architect Claude Sonnet 5.6; consultant Codex CLI (model not stated in its report); developer Antigravity CLI, Gemini Helium (Medium, no advisor); tester OMP (model not surfaced in its session). BLOCKED/amend cycles: 0 (one architect amendment).
+
+| Found at | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| Draft review | consultant | The draft said four tests were untouched; there are five. Two test names promised more than the cases show ("any height", "unpasted"). The mutant list gave no bounds, and the height and rule-width mutants as worded could have survived by choice of value | Count and names corrected; mutants given concrete bounds before lock |
+| Architect review | architect (`cs` compare) | The helpers as specified (`bytes: &[u8]`) added a file-level Primitive Obsession row. Neither the draft nor the consultant probed the helper shape before lock | Amendment 1: the helpers take `&Screen`; probed, then implemented |
+| Architect review | architect | Two product mutants survive both the old and the new tests: the `>` prompt check dropped, and a missing bottom rule accepted | Pre-existing gaps on a delivery path, ledgered in `docs/verification-debt.md`; a tests-only hardening spec follows |
+
+Mutants. Tester (on the pre-amendment diff): nine product mutants in `src/harness.rs`, each killed by the new tests and by the old file; no survivors. Architect (on the final file): eight reruns all killed; on the pre-amendment diff also the two survivors above. The tester pass was not rerun after Amendment 1, which changed only the helpers' argument type.
+
+CodeScene: 273 to 270. Two Large Method rows and the Overall Function Size row cleared; none added. `engineering`: one test per composer state, named for what it pins. `cs-driven`: the helpers taking `&Screen` instead of bytes; kept because it matches how the file's other tests call `agy_composer_idle`.
+
+Fresh checks (architect, final file): full `cargo test` exit 0, 75 `test result: ok`; clippy `-D warnings`, `cargo fmt --check`, `git diff --check` clean; no added suppression.
