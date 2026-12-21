@@ -10,6 +10,7 @@ use a2amx::harness::{Deliver, Harness};
 use a2amx::messaging::{HUMAN_SESSION, HUMAN_SUBJECT, Limits, RemoteMode, TeamScope, code};
 use a2amx::wire::{NewSession, Request, Response};
 use common::dirs::Dirs;
+use common::remote_fixture::{RemoteFixture, accepted_id, send_to_owner, take_outbound};
 use common::{
     create_confined, create_confined_with_team, create_confined_with_token, error_message,
     failed_code, failed_message, gateway, issue_and_redeem, issue_code, limits_with,

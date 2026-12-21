@@ -40,7 +40,7 @@ async fn status_once(attachment: &mut a2amx::client::Attachment) -> a2amx::wire:
 }
 
 /// A status-mode attachment (40x10) of the session.
-async fn attach_status(fx: &PresenceFixture, session: &str) -> Attachment {
+async fn attach_status(fx: &RemoteFixture, session: &str) -> Attachment {
     Client::connect(fx.dir.path())
         .await
         .unwrap()
@@ -62,7 +62,7 @@ async fn wait_for_remote(attachment: &mut Attachment, expected: RemoteStatus) {
 
 #[tokio::test]
 async fn attach_status_reports_remote_lease_and_gateway_lifecycle() {
-    let Some(mut fx) = PresenceFixture::start(Limits::default(), "status-remote").await else {
+    let Some(mut fx) = RemoteFixture::start(Limits::default(), "status-remote").await else {
         return;
     };
     let (session, _) = fx.sender("status-remote", RemoteMode::Both).await;
@@ -118,7 +118,7 @@ async fn attach_status_reports_remote_lease_and_gateway_lifecycle() {
 
 #[tokio::test]
 async fn attach_status_reports_expiry_and_nonmember_and_nonremote_states() {
-    let Some(mut fx) = PresenceFixture::start(common::limits_with(1, 60), "status-expiry").await
+    let Some(mut fx) = RemoteFixture::start(common::limits_with(1, 60), "status-expiry").await
     else {
         return;
     };

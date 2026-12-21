@@ -6,7 +6,7 @@ async fn interactive_presence_accepts_human_send_with_warning_then_allows_grace(
         away_secs: 3,
         ..Limits::default()
     };
-    let Some(mut fx) = PresenceFixture::start(limits, "presence-send").await else {
+    let Some(mut fx) = RemoteFixture::start(limits, "presence-send").await else {
         return;
     };
     let (sender_id, mut sender) = fx.sender("presence-sender", RemoteMode::Both).await;
@@ -70,7 +70,7 @@ async fn rate_limited_send_during_presence_is_failed_without_warning() {
         rate_per_minute: 1,
         ..Limits::default()
     };
-    let Some(mut fx) = PresenceFixture::start(limits, "presence-rate-limit").await else {
+    let Some(mut fx) = RemoteFixture::start(limits, "presence-rate-limit").await else {
         return;
     };
     let (session_id, mut sender) = fx.sender("presence-rate-limit", RemoteMode::Both).await;
@@ -97,7 +97,7 @@ async fn rate_limited_send_during_presence_is_failed_without_warning() {
 
 #[tokio::test]
 async fn attached_owner_presence_is_scoped_to_the_sending_session() {
-    let Some(mut fx) = PresenceFixture::start(Limits::default(), "presence-sender-session").await
+    let Some(mut fx) = RemoteFixture::start(Limits::default(), "presence-sender-session").await
     else {
         return;
     };
@@ -134,7 +134,7 @@ async fn grace_presence_warning_uses_configured_away_window() {
         away_secs: 5,
         ..Limits::default()
     };
-    let Some(mut fx) = PresenceFixture::start(limits, "presence-grace-window").await else {
+    let Some(mut fx) = RemoteFixture::start(limits, "presence-grace-window").await else {
         return;
     };
     let (session_id, mut sender) = fx.sender("presence-grace-window", RemoteMode::Both).await;
@@ -167,7 +167,7 @@ async fn grace_presence_is_scoped_and_reports_its_cause() {
         away_secs: 30,
         ..Limits::default()
     };
-    let Some(mut fx) = PresenceFixture::start(limits, "presence-grace").await else {
+    let Some(mut fx) = RemoteFixture::start(limits, "presence-grace").await else {
         return;
     };
     let (session_a, mut sender_a) = fx.sender("presence-grace-a", RemoteMode::Both).await;
@@ -205,8 +205,7 @@ async fn grace_presence_is_scoped_and_reports_its_cause() {
 
 #[tokio::test]
 async fn viewer_only_remote_session_can_message_owner() {
-    let Some(mut fx) = PresenceFixture::start(Limits::default(), "presence-viewer-only").await
-    else {
+    let Some(mut fx) = RemoteFixture::start(Limits::default(), "presence-viewer-only").await else {
         return;
     };
     let (session, mut sender) = fx.sender("presence-viewer-only", RemoteMode::Both).await;
@@ -239,7 +238,7 @@ async fn force_takeover_replaces_presence_without_double_counting() {
         away_secs: 3,
         ..Limits::default()
     };
-    let Some(mut fx) = PresenceFixture::start(limits, "presence-force").await else {
+    let Some(mut fx) = RemoteFixture::start(limits, "presence-force").await else {
         return;
     };
     let (sender_id, mut sender) = fx.sender("force-sender", RemoteMode::Both).await;
@@ -270,7 +269,7 @@ async fn exited_session_attach_does_not_make_owner_present() {
         away_secs: 3,
         ..Limits::default()
     };
-    let Some(mut fx) = PresenceFixture::start(limits, "exited-attach").await else {
+    let Some(mut fx) = RemoteFixture::start(limits, "exited-attach").await else {
         return;
     };
     let (_sender_id, mut sender) = fx.sender("exited-attach-owner", RemoteMode::Both).await;
@@ -292,7 +291,7 @@ async fn exited_attach_does_not_drop_another_interactive_count() {
         away_secs: 3,
         ..Limits::default()
     };
-    let Some(mut fx) = PresenceFixture::start(limits, "count-survivor").await else {
+    let Some(mut fx) = RemoteFixture::start(limits, "count-survivor").await else {
         return;
     };
     let (sender_id, mut sender) = fx.sender("count-survivor", RemoteMode::Both).await;
@@ -317,7 +316,7 @@ async fn human_outbound_next_reports_owner_away_false_while_attached_and_true_af
         away_secs: 1,
         ..Limits::default()
     };
-    let Some(mut fx) = PresenceFixture::start(limits, "presence-flags").await else {
+    let Some(mut fx) = RemoteFixture::start(limits, "presence-flags").await else {
         return;
     };
     let (both_id, mut both_sender) = fx.sender("both-sender", RemoteMode::Both).await;
@@ -365,7 +364,7 @@ async fn human_outbound_next_reports_owner_away_false_while_attached_and_true_af
 
 #[tokio::test]
 async fn human_outbound_next_reports_a_send_only_sender_as_not_receiving() {
-    let Some(mut fx) = PresenceFixture::start(Limits::default(), "presence-send-only").await else {
+    let Some(mut fx) = RemoteFixture::start(Limits::default(), "presence-send-only").await else {
         return;
     };
     let (_send_only_id, mut send_only_sender) =
@@ -393,7 +392,7 @@ async fn human_outbound_next_reports_a_send_only_sender_as_not_receiving() {
 
 #[tokio::test]
 async fn human_outbound_next_skips_a_killed_sender_and_marks_it_undeliverable() {
-    let Some(mut fx) = PresenceFixture::start(Limits::default(), "presence-killed").await else {
+    let Some(mut fx) = RemoteFixture::start(Limits::default(), "presence-killed").await else {
         return;
     };
     let (both_id, mut both_sender) = fx.sender("both-sender", RemoteMode::Both).await;
@@ -432,7 +431,7 @@ async fn human_outbound_next_reads_owner_away_at_fetch_time_after_detach() {
         away_secs: 1,
         ..Limits::default()
     };
-    let Some(mut fx) = PresenceFixture::start(limits, "fetch-presence-team").await else {
+    let Some(mut fx) = RemoteFixture::start(limits, "fetch-presence-team").await else {
         return;
     };
     let (sender_id, mut sender) = fx.sender("fetch-presence-sender", RemoteMode::Both).await;

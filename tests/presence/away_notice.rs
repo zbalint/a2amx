@@ -39,7 +39,7 @@ async fn wait_for_presence_notice(
 
 /// A confined remote session named `notice-body` (team scope) that enables bracketed paste and
 /// then writes everything it receives to `output`; Auto delivery so the notice reaches the file.
-async fn create_body_session(fx: &mut PresenceFixture, output: &Path) -> String {
+async fn create_body_session(fx: &mut RemoteFixture, output: &Path) -> String {
     let cwd = output
         .parent()
         .expect("output file has a parent fixture directory");
@@ -79,7 +79,7 @@ async fn create_body_session(fx: &mut PresenceFixture, output: &Path) -> String 
 }
 
 /// A viewer attachment (120x10) of the session; it is not interactive, so it never counts as presence.
-async fn attach_viewer(fx: &PresenceFixture, session: &str) -> Attachment {
+async fn attach_viewer(fx: &RemoteFixture, session: &str) -> Attachment {
     Client::connect(fx.dir.path())
         .await
         .unwrap()
@@ -122,7 +122,7 @@ async fn away_notice_is_sent_only_to_the_transitioning_session() {
         away_secs: 0,
         ..Limits::default()
     };
-    let Some(mut fx) = PresenceFixture::start(limits, "presence-notice-sessions").await else {
+    let Some(mut fx) = RemoteFixture::start(limits, "presence-notice-sessions").await else {
         return;
     };
     let (session_a, _client_a) = fx.sender("notice-session-a", RemoteMode::Both).await;
@@ -151,7 +151,7 @@ async fn away_notice_is_fixed_and_sent_once_to_remote_sessions_only() {
         away_secs: 3,
         ..Limits::default()
     };
-    let Some(mut fx) = PresenceFixture::start(limits, "presence-notice").await else {
+    let Some(mut fx) = RemoteFixture::start(limits, "presence-notice").await else {
         return;
     };
     let (sender_id, _client) = fx.sender("notice-sender", RemoteMode::Both).await;
@@ -201,7 +201,7 @@ async fn away_notice_body_matches_the_fixed_operator_message() {
         away_secs: 0,
         ..Limits::default()
     };
-    let Some(mut fx) = PresenceFixture::start(limits, "presence-body").await else {
+    let Some(mut fx) = RemoteFixture::start(limits, "presence-body").await else {
         return;
     };
     let fixture = tempfile::tempdir().unwrap();
@@ -253,7 +253,7 @@ async fn away_notice_is_not_repeated_when_the_owner_returns_with_take_over() {
         away_secs: 0,
         ..Limits::default()
     };
-    let Some(mut fx) = PresenceFixture::start(limits, "presence-return").await else {
+    let Some(mut fx) = RemoteFixture::start(limits, "presence-return").await else {
         return;
     };
     let fixture = tempfile::tempdir().unwrap();

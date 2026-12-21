@@ -1,48 +1,31 @@
 use super::*;
 
 #[tokio::test]
-async fn enabled_agent_can_send_to_human_and_gateway_reports_outcome() {
-    let Some((dir, daemon)) = start_confined_daemon().await else {
+async fn an_agent_to_agent_message_is_not_claimable_by_the_gateway() {
+    let Some(mut fx) = RemoteFixture::start(Limits::default(), "outbound-team").await else {
         return;
     };
-    let mut admin = Client::connect(dir.path()).await.unwrap();
-    let fixture = tempfile::tempdir().unwrap();
-    let (session, token) = create_confined_with_token(
-        &mut admin,
-        fixture.path(),
-        "outbound-agent",
-        Some(RemoteMode::Send),
-        Some(team_scope("outbound-team")),
-        Harness::Generic,
-        Some(Deliver::Hold),
-    )
-    .await;
-    let mut sender = Client::connect_addr(daemon.addrs()[0], token.trim())
-        .await
-        .unwrap();
-    let mut gateway = gateway(dir.path(), daemon.addrs()[0]).await;
-    issue_and_redeem(&mut admin, &mut gateway, "outbound-team").await;
+    let (_session, mut sender) = fx.sender("outbound-agent", RemoteMode::Send).await;
+    let mut gateway = fx.pair().await;
     let target_fixture = tempfile::tempdir().unwrap();
     let _target = create_confined_with_team(
-        &mut admin,
+        &mut fx.admin,
         target_fixture.path(),
         "agent-target",
         None,
         Some(team_scope("outbound-team")),
     )
     .await;
-    let agent_id = match sender
-        .request(Request::SendMessage {
-            to: "agent-target@host-a".into(),
-            subject: "Agent-only".into(),
-            message: "The gateway must not claim this.".into(),
-        })
-        .await
-        .unwrap()
-    {
-        Response::Accepted { id, .. } => id,
-        response => panic!("unexpected agent send response: {response:?}"),
-    };
+    let agent_id = accepted_id(
+        sender
+            .request(Request::SendMessage {
+                to: "agent-target@host-a".into(),
+                subject: "Agent-only".into(),
+                message: "The gateway must not claim this.".into(),
+            })
+            .await
+            .unwrap(),
+    );
     assert_eq!(
         gateway
             .request(Request::HumanOutboundDone {
@@ -57,22 +40,26 @@ async fn enabled_agent_can_send_to_human_and_gateway_reports_outcome() {
     );
     assert!(matches!(
         sender
-            .request(Request::MessageStatus {
-                id: agent_id.clone()
-            })
+            .request(Request::MessageStatus { id: agent_id })
             .await
             .unwrap(),
         Response::Status { message } if message.state == "pending"
     ));
+    assert_eq!(
+        gateway.request(Request::HumanOutboundNext).await.unwrap(),
+        Response::HumanOutbound { message: None }
+    );
+    fx.shutdown().await;
+}
 
-    let id = match sender
-        .request(Request::SendMessage {
-            to: HUMAN_SESSION.into(),
-            subject: "Need help".into(),
-            message: "Please check the latest result.".into(),
-        })
-        .await
-        .unwrap()
+#[tokio::test]
+async fn a_human_send_is_fetched_by_the_gateway_and_then_reported_submitted() {
+    let Some(mut fx) = RemoteFixture::start(Limits::default(), "outbound-team").await else {
+        return;
+    };
+    let (_session, mut sender) = fx.sender("outbound-agent", RemoteMode::Send).await;
+    let mut gateway = fx.pair().await;
+    let id = match send_to_owner(&mut sender, "Need help", "Please check the latest result.").await
     {
         Response::Accepted {
             id,
@@ -82,31 +69,19 @@ async fn enabled_agent_can_send_to_human_and_gateway_reports_outcome() {
         } => id,
         response => panic!("unexpected send response: {response:?}"),
     };
-    let outbound = gateway.request(Request::HumanOutboundNext).await.unwrap();
-    assert_eq!(
-        outbound,
-        Response::HumanOutbound {
-            message: Some(a2amx::wire::HumanOutboundMessage {
-                id: id.clone(),
-                from: "outbound-agent@host-a".into(),
-                to: "human:owner".into(),
-                subject: "Need help".into(),
-                body: "Please check the latest result.".into(),
-                owner_away: true,
-                sender_receives: false,
-            }),
-        }
-    );
-    assert_eq!(
-        gateway
-            .request(Request::HumanOutboundDone {
-                id: id.clone(),
-                sent: true,
-            })
-            .await
-            .unwrap(),
-        Response::Ok
-    );
+    take_outbound(
+        &mut gateway,
+        a2amx::wire::HumanOutboundMessage {
+            id: id.clone(),
+            from: "outbound-agent@host-a".into(),
+            to: "human:owner".into(),
+            subject: "Need help".into(),
+            body: "Please check the latest result.".into(),
+            owner_away: true,
+            sender_receives: false,
+        },
+    )
+    .await;
     assert!(matches!(
         sender
             .request(Request::MessageStatus { id: id.clone() })
@@ -116,29 +91,31 @@ async fn enabled_agent_can_send_to_human_and_gateway_reports_outcome() {
     ));
     assert_eq!(
         gateway
-            .request(Request::HumanOutboundDone {
-                id: id.clone(),
-                sent: true,
-            })
+            .request(Request::HumanOutboundDone { id, sent: true })
             .await
             .unwrap(),
         Response::Error {
             message: "unknown message".into()
         }
     );
+    fx.shutdown().await;
+}
 
-    let failed_id = match sender
-        .request(Request::SendMessage {
-            to: HUMAN_SESSION.into(),
-            subject: "Another request".into(),
-            message: "This one should report failure.".into(),
-        })
-        .await
-        .unwrap()
-    {
-        Response::Accepted { id, .. } => id,
-        response => panic!("unexpected second send response: {response:?}"),
+#[tokio::test]
+async fn a_gateway_failure_report_marks_the_message_undeliverable() {
+    let Some(mut fx) = RemoteFixture::start(Limits::default(), "outbound-team").await else {
+        return;
     };
+    let (_session, mut sender) = fx.sender("outbound-agent", RemoteMode::Send).await;
+    let mut gateway = fx.pair().await;
+    let failed_id = accepted_id(
+        send_to_owner(
+            &mut sender,
+            "Another request",
+            "This one should report failure.",
+        )
+        .await,
+    );
     assert!(matches!(
         gateway.request(Request::HumanOutboundNext).await.unwrap(),
         Response::HumanOutbound {
@@ -164,8 +141,7 @@ async fn enabled_agent_can_send_to_human_and_gateway_reports_outcome() {
             if message.state == "undeliverable"
                 && message.detail.as_deref() == Some("the gateway could not send it")
     ));
-    daemon.shutdown().await.unwrap();
-    drop(session);
+    fx.shutdown().await;
 }
 
 #[tokio::test]
@@ -282,32 +258,11 @@ async fn send_to_human_without_a_team_is_refused_for_send_and_both_modes() {
 
 #[tokio::test]
 async fn send_to_human_send_mode_needs_a_lease_and_exact_address() {
-    let Some((dir, daemon)) = start_confined_daemon().await else {
+    let Some(mut fx) = RemoteFixture::start(Limits::default(), "outbound-send-team").await else {
         return;
     };
-    let mut admin = Client::connect(dir.path()).await.unwrap();
-    let fixture = tempfile::tempdir().unwrap();
-    let (_session, token) = create_confined_with_token(
-        &mut admin,
-        fixture.path(),
-        "outbound-send",
-        Some(RemoteMode::Send),
-        Some(team_scope("outbound-send-team")),
-        Harness::Generic,
-        Some(Deliver::Hold),
-    )
-    .await;
-    let mut sender = Client::connect_addr(daemon.addrs()[0], token.trim())
-        .await
-        .unwrap();
-    let response = sender
-        .request(Request::SendMessage {
-            to: HUMAN_SESSION.into(),
-            subject: "No lease".into(),
-            message: "This must wait for a lease.".into(),
-        })
-        .await
-        .unwrap();
+    let (_session, mut sender) = fx.sender("outbound-send", RemoteMode::Send).await;
+    let response = send_to_owner(&mut sender, "No lease", "This must wait for a lease.").await;
     assert_eq!(
         failed_message(response),
         "remote messaging is not active for this team; start it at the computer"
@@ -327,62 +282,37 @@ async fn send_to_human_send_mode_needs_a_lease_and_exact_address() {
             code::UNKNOWN_RECIPIENT
         );
     }
-    let mut gateway = gateway(dir.path(), daemon.addrs()[0]).await;
-    issue_and_redeem(&mut admin, &mut gateway, "outbound-send-team").await;
+    let _gateway = fx.pair().await;
     assert!(matches!(
-        sender
-            .request(Request::SendMessage {
-                to: HUMAN_SESSION.into(),
-                subject: "With lease".into(),
-                message: "Now this is accepted.".into(),
-            })
-            .await
-            .unwrap(),
+        send_to_owner(&mut sender, "With lease", "Now this is accepted.").await,
         Response::Accepted { .. }
     ));
-    daemon.shutdown().await.unwrap();
+    fx.shutdown().await;
 }
 
 #[tokio::test]
 async fn human_outbound_rechecks_sender_eligibility_before_gateway_fetch() {
-    let Some((dir, daemon)) = start_confined_daemon_with_limits(limits_with(1, 10)).await else {
+    let Some(mut fx) = RemoteFixture::start(limits_with(1, 10), "expiring-outbound-team").await
+    else {
         return;
     };
-    let mut admin = Client::connect(dir.path()).await.unwrap();
-    let fixture = tempfile::tempdir().unwrap();
-    let (_session, token) = create_confined_with_token(
-        &mut admin,
-        fixture.path(),
-        "expiring-outbound",
-        Some(RemoteMode::Send),
-        Some(team_scope("expiring-outbound-team")),
-        Harness::Generic,
-        Some(Deliver::Hold),
-    )
-    .await;
-    let mut sender = Client::connect_addr(daemon.addrs()[0], token.trim())
-        .await
-        .unwrap();
-    let mut gateway = gateway(dir.path(), daemon.addrs()[0]).await;
-    issue_and_redeem(&mut admin, &mut gateway, "expiring-outbound-team").await;
-    let id = match sender
-        .request(Request::SendMessage {
-            to: HUMAN_SESSION.into(),
-            subject: "Before expiry".into(),
-            message: "This should not leave after expiry.".into(),
-        })
-        .await
-        .unwrap()
-    {
-        Response::Accepted { id, .. } => id,
-        response => panic!("unexpected send response: {response:?}"),
-    };
+    let (_session, mut sender) = fx.sender("expiring-outbound", RemoteMode::Send).await;
+    let mut gateway = fx.pair().await;
+    let id = accepted_id(
+        send_to_owner(
+            &mut sender,
+            "Before expiry",
+            "This should not leave after expiry.",
+        )
+        .await,
+    );
     tokio::time::sleep(Duration::from_millis(1100)).await;
     assert_eq!(
         gateway.request(Request::HumanOutboundNext).await.unwrap(),
         Response::HumanOutbound { message: None }
     );
-    let Response::Messages { messages } = admin
+    let Response::Messages { messages } = fx
+        .admin
         .request(Request::ListMessages {
             session: None,
             state: None,
@@ -401,7 +331,7 @@ async fn human_outbound_rechecks_sender_eligibility_before_gateway_fetch() {
         message.detail.as_deref(),
         Some("sender is no longer eligible for remote messaging")
     );
-    daemon.shutdown().await.unwrap();
+    fx.shutdown().await;
 }
 
 #[tokio::test]
@@ -410,46 +340,21 @@ async fn outbound_respects_the_human_pending_queue_limit() {
         max_pending_per_recipient: 1,
         ..Limits::default()
     };
-    let Some((dir, daemon)) = start_confined_daemon_with_limits(limits).await else {
+    let Some(mut fx) = RemoteFixture::start(limits, "outbound-cap-team").await else {
         return;
     };
-    let mut admin = Client::connect(dir.path()).await.unwrap();
-    let fixture = tempfile::tempdir().unwrap();
-    let (_, token) = create_confined_with_token(
-        &mut admin,
-        fixture.path(),
-        "outbound-cap-agent",
-        Some(RemoteMode::Send),
-        Some(team_scope("outbound-cap-team")),
-        Harness::Generic,
-        Some(Deliver::Hold),
-    )
-    .await;
-    let mut gateway = gateway(dir.path(), daemon.addrs()[0]).await;
-    issue_and_redeem(&mut admin, &mut gateway, "outbound-cap-team").await;
-    let mut sender = Client::connect_addr(daemon.addrs()[0], token.trim())
-        .await
-        .unwrap();
-    let first = Request::SendMessage {
-        to: HUMAN_SESSION.into(),
-        subject: "Request".into(),
-        message: "first".into(),
-    };
+    let (_session, mut sender) = fx.sender("outbound-cap-agent", RemoteMode::Send).await;
+    let _gateway = fx.pair().await;
     assert!(matches!(
-        sender.request(first).await.unwrap(),
+        send_to_owner(&mut sender, "Request", "first").await,
         Response::Accepted { .. }
     ));
-    let over = Request::SendMessage {
-        to: HUMAN_SESSION.into(),
-        subject: "Request".into(),
-        message: "over cap".into(),
-    };
     assert_eq!(
-        sender.request(over).await.unwrap(),
+        send_to_owner(&mut sender, "Request", "over cap").await,
         Response::Failed {
             code: code::QUEUE_FULL.into(),
             message: "message queue is full".into(),
         }
     );
-    daemon.shutdown().await.unwrap();
+    fx.shutdown().await;
 }

@@ -59,3 +59,22 @@ Tag: `engineering` (one fixture serves two directories instead of two copies of 
 - The architect's whole-tree scan: `outbound.rs:4` Large Method and Complex Method gone; no row added anywhere (the moved fixture adds no `common` row).
 - Mutation pass (tester, scratch snapshot): in the three new tests each expected text and field changed (killed); `RemoteFixture::sender` mode or scope swapped (killed by the tests that depend on them); `pair` skipped in tests 2 and 3 (killed: the send is refused); the `owner_away` expected value flipped (killed); in the product code, `src/daemon/admission.rs` `HumanOutboundDone` accepting an agent-to-agent message id and `HumanOutboundNext` returning a pending agent-to-agent message (both killed by test 1), and the failed-report detail text changed (killed by test 3); `take_outbound`'s `Done` removed (unobservable per the 3j142 ledger classification, or killed by the second-`Done` assertion in test 2: classify what is observed).
 - Developer evidence: formatted non-blank line counts of the three new tests and of each sibling test, before and after, and the two `--list` counts.
+
+## Review record
+
+Models: architect Claude Sonnet 5.5; consultant Claude Opus 5.5; developer Antigravity CLI, Gemini Helium (Medium, no advisor); tester OMP, openai-codex/gpt-5.6-luna. BLOCKED/amend cycles: 0.
+
+| Found at | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| Draft review | consultant (Opus 5.5) | The draft said the sender is created "after `fx.pair()`"; the lease snapshots its members at redeem (`src/daemon/remote.rs:194-204`), so that order refuses the human send | Spec states the order `start`, `sender`, `pair` (agent-target after `pair`); the tester's "sender created after pair" mutant is killed |
+| Draft review | consultant | The split lost an implicit pin: the old step 2 fetched the human message while the agent message sat pending, so `Next` never handed the gateway an agent-to-agent message | Test 1 asserts `HumanOutboundNext` answers `message: None` after the agent send |
+| Draft review | consultant | `--list` acceptance said "one more test" (it is two: 51 to 53); `Daemon` and `TempDir` imports would become unused in `presence/main.rs`; `accepted_id` and `send_to_owner` callers were not named | Spec corrected on all three |
+| Tester pass | tester (gpt-5.6-luna) | The "Next returns a pending agent message" product mutant was invalid (the recipient literal is an address, the query filters by session id) and is not credited | Classified no seam below; ledger row added |
+
+Times: not measured for this spec.
+
+Mutants (tester, 28 unique, scratch snapshot, soft `ulimit -S -u`, process guard never exceeded, both checksums unchanged): 24 killed, 3 survivors, 1 invalid. Survivors: agent-only subject and body changed (unobservable: test 1 pins non-claimability and status, not the text); `accepted_id` accepting a `Failed` response (unobservable: every caller receives `Accepted`). Invalid: `HumanOutboundNext` returning a pending agent-to-agent message (no seam: it needs a store-query change that also breaks agent delivery; the new `message: None` assertion still pins the behavior through the real queue). Product-side kills: `HumanOutboundDone` accepting an unknown attempt (test 1), failed-report detail (test 3), lease redeem omitting the sender (tests 2 and 3). `RemoteFixture::sender` mode Send to Both is killed only by the presence send-only test, not by tests that already use Both.
+
+CodeScene: 311 to 309; Complex Method and Large Method on `tests/human_inbound/outbound.rs:4` cleared, none added. `engineering`: one fixture serves two directories instead of two copies of the same setup, and a four-behavior test becomes three named tests (50, 47 and 41 non-blank lines); the three sibling tests shrank (61 to 32, 59 to 42, 48 to 23). Design read: `RemoteFixture` fields are `pub` because both directories read them; no pass-through helper added.
+
+Fresh checks (architect): full `cargo test` exit 0, 75 `test result: ok`, 0 failed; clippy `-D warnings`, `cargo fmt --check` and `git diff --check` clean; no added suppressions.

@@ -8,6 +8,7 @@ pub mod fake_codex;
 pub mod fake_discord;
 pub mod gateway_stack;
 pub mod pty;
+pub mod remote_fixture;
 
 use a2amx::client::Client;
 use a2amx::confine::ConfineRequest;
