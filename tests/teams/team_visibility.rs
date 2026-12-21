@@ -63,22 +63,16 @@ async fn private_team_visibility_hides_other_private_teams_but_not_ungrouped() {
     let (_a_id, mut a) = session(
         &mut admin,
         dir.path(),
-        "a",
-        Some(scope("a", true, &[])),
-        &[],
-        &[],
+        TeamAgent::in_team("a", scope("a", true, &[])),
     )
     .await;
     let (_b_id, _b) = session(
         &mut admin,
         dir.path(),
-        "b",
-        Some(scope("b", true, &[])),
-        &[],
-        &[],
+        TeamAgent::in_team("b", scope("b", true, &[])),
     )
     .await;
-    let (_plain_id, _plain) = session(&mut admin, dir.path(), "plain", None, &[], &[]).await;
+    let (_plain_id, _plain) = session(&mut admin, dir.path(), TeamAgent::named("plain")).await;
 
     let Response::Agents { agents, .. } = a.request(Request::ListAgents).await.unwrap() else {
         panic!("expected agent list");
@@ -110,13 +104,10 @@ async fn list_agents_reports_team_and_running_activity() {
     let (_team_id, _team) = session(
         &mut admin,
         dir.path(),
-        "team-member",
-        Some(scope("alpha", false, &[])),
-        &[],
-        &[],
+        TeamAgent::in_team("team-member", scope("alpha", false, &[])),
     )
     .await;
-    let (_plain_id, _plain) = session(&mut admin, dir.path(), "plain", None, &[], &[]).await;
+    let (_plain_id, _plain) = session(&mut admin, dir.path(), TeamAgent::named("plain")).await;
 
     // The helper's shell never enables bracketed paste, so a running Generic
     // session reports Working (screen not ready), not a quiet-window timing result.
@@ -146,19 +137,13 @@ async fn mutual_allow_lets_private_teams_message_and_see_each_other() {
     let (_a_id, mut a) = session(
         &mut admin,
         dir.path(),
-        "a",
-        Some(scope("a", true, &["b"])),
-        &[],
-        &[],
+        TeamAgent::in_team("a", scope("a", true, &["b"])),
     )
     .await;
     let (_b_id, mut b) = session(
         &mut admin,
         dir.path(),
-        "b",
-        Some(scope("b", true, &["a"])),
-        &[],
-        &[],
+        TeamAgent::in_team("b", scope("b", true, &["a"])),
     )
     .await;
     let sent = send_note(&mut a, "b", "visible").await;
@@ -174,19 +159,13 @@ async fn one_sided_allow_hides_the_private_team_and_refuses_messages() {
     let (_a_id, mut a) = session(
         &mut admin,
         dir.path(),
-        "a",
-        Some(scope("a", true, &["b"])),
-        &[],
-        &[],
+        TeamAgent::in_team("a", scope("a", true, &["b"])),
     )
     .await;
     let (_b_id, _b) = session(
         &mut admin,
         dir.path(),
-        "b",
-        Some(scope("b", true, &[])),
-        &[],
-        &[],
+        TeamAgent::in_team("b", scope("b", true, &[])),
     )
     .await;
     assert_unknown_recipient(&mut a, "b", "hidden").await;
@@ -199,19 +178,16 @@ async fn reset_visibility_fails_before_control_from() {
     let (_a_id, mut a) = session(
         &mut admin,
         dir.path(),
-        "a",
-        Some(scope("a", true, &[])),
-        &[],
-        &[],
+        TeamAgent::in_team("a", scope("a", true, &[])),
     )
     .await;
     let (_b_id, _b) = session(
         &mut admin,
         dir.path(),
-        "b",
-        Some(scope("b", true, &[])),
-        &[],
-        &["a"],
+        TeamAgent {
+            control_from: &["a"],
+            ..TeamAgent::in_team("b", scope("b", true, &[]))
+        },
     )
     .await;
     let response = a
@@ -236,19 +212,19 @@ async fn invisible_exit_notifications_are_not_queued() {
     let (same_id, _same) = session(
         &mut admin,
         dir.path(),
-        "same",
-        Some(scope("a", true, &[])),
-        &["same-peer"],
-        &[],
+        TeamAgent {
+            watch: &["same-peer"],
+            ..TeamAgent::in_team("same", scope("a", true, &[]))
+        },
     )
     .await;
     let (other_id, _other) = session(
         &mut admin,
         dir.path(),
-        "other",
-        Some(scope("a", true, &[])),
-        &["other-peer"],
-        &[],
+        TeamAgent {
+            watch: &["other-peer"],
+            ..TeamAgent::in_team("other", scope("a", true, &[]))
+        },
     )
     .await;
     let same_peer = exit_session(&mut admin, "same-peer", scope("a", true, &[])).await;
@@ -299,37 +275,31 @@ async fn mutual_agent_allow_limits_private_team_visibility_and_messaging() {
     let (_a_arch_id, mut a_arch) = session(
         &mut admin,
         dir.path(),
-        "a-architect",
-        Some(scope_with_agents("a", true, &[], &["b-architect"])),
-        &[],
-        &[],
+        TeamAgent::in_team(
+            "a-architect",
+            scope_with_agents("a", true, &[], &["b-architect"]),
+        ),
     )
     .await;
     let (_a_dev_id, mut a_dev) = session(
         &mut admin,
         dir.path(),
-        "a-developer",
-        Some(scope("a", true, &[])),
-        &[],
-        &[],
+        TeamAgent::in_team("a-developer", scope("a", true, &[])),
     )
     .await;
     let (_b_arch_id, mut b_arch) = session(
         &mut admin,
         dir.path(),
-        "b-architect",
-        Some(scope_with_agents("b", true, &[], &["a-architect"])),
-        &[],
-        &[],
+        TeamAgent::in_team(
+            "b-architect",
+            scope_with_agents("b", true, &[], &["a-architect"]),
+        ),
     )
     .await;
     let (_b_dev_id, _b_dev) = session(
         &mut admin,
         dir.path(),
-        "b-developer",
-        Some(scope("b", true, &[])),
-        &[],
-        &[],
+        TeamAgent::in_team("b-developer", scope("b", true, &[])),
     )
     .await;
 
@@ -370,19 +340,16 @@ async fn one_sided_agent_allow_hides_the_agent_and_refuses_messages() {
     let (_a_id, mut a) = session(
         &mut admin,
         dir.path(),
-        "a-architect",
-        Some(scope_with_agents("a", true, &[], &["b-architect"])),
-        &[],
-        &[],
+        TeamAgent::in_team(
+            "a-architect",
+            scope_with_agents("a", true, &[], &["b-architect"]),
+        ),
     )
     .await;
     let (_b_id, _b) = session(
         &mut admin,
         dir.path(),
-        "b-architect",
-        Some(scope("b", true, &[])),
-        &[],
-        &[],
+        TeamAgent::in_team("b-architect", scope("b", true, &[])),
     )
     .await;
     let addresses = listed_addresses(&mut a).await;
@@ -406,19 +373,22 @@ async fn mutual_agent_allow_controls_exit_notifications() {
     let (architect_id, _architect) = session(
         &mut admin,
         dir.path(),
-        "a-architect",
-        Some(scope_with_agents("a", true, &[], &["b-architect"])),
-        &["b-architect"],
-        &[],
+        TeamAgent {
+            watch: &["b-architect"],
+            ..TeamAgent::in_team(
+                "a-architect",
+                scope_with_agents("a", true, &[], &["b-architect"]),
+            )
+        },
     )
     .await;
     let (developer_id, _developer) = session(
         &mut admin,
         dir.path(),
-        "a-developer",
-        Some(scope("a", true, &[])),
-        &["b-architect"],
-        &[],
+        TeamAgent {
+            watch: &["b-architect"],
+            ..TeamAgent::in_team("a-developer", scope("a", true, &[]))
+        },
     )
     .await;
     let _peer_id = exit_session(

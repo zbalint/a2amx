@@ -7,10 +7,7 @@ async fn live_team_settings_are_consistent_until_the_first_member_exits() {
     let (first_id, _first) = session(
         &mut admin,
         dir.path(),
-        "first",
-        Some(scope("a", true, &[])),
-        &[],
-        &[],
+        TeamAgent::in_team("first", scope("a", true, &[])),
     )
     .await;
     assert_new_session_refused(
@@ -94,10 +91,7 @@ async fn daemon_validates_agent_allow_without_affecting_team_scope_consistency()
     let (_first_id, _first) = session(
         &mut admin,
         dir.path(),
-        "a-one",
-        Some(scope("a", true, &[])),
-        &[],
-        &[],
+        TeamAgent::in_team("a-one", scope("a", true, &[])),
     )
     .await;
     for (name, team, expected) in [

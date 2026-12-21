@@ -64,3 +64,24 @@ Callers: 21 `session(` calls in `team_visibility.rs` and 2 in `team_validation.r
 ## 5. Out of scope
 
 `new_agent` (5 arguments; a candidate row for the owner: five meaningful arguments over 70 callers), `create_confined_with_team` and `create_confined_with_token` (rows `:86`, `:123`), every other `Excess Number of Function Arguments` row, and any production code.
+
+## Review record
+
+Models: architect Claude Sonnet 5.5; consultant Claude Opus 5.5; developer Antigravity CLI, Gemini Helium (Medium, no advisor); tester OMP, openai-codex/gpt-5.6-luna. BLOCKED/amend cycles: 0.
+
+| Found at | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| Draft review | consultant (Opus 5.5) | The `session` wrapper discards the id `new_team_agent` already returns and re-finds it by polling `List` by name; the draft designed around the name | The spec uses the returned id and drops the loop (registry insert precedes `Created`, `launch.rs:231` and `:292`), stated as one deliberate simplification |
+| Draft review | consultant | `named(&str)` cannot serve `new_agent`, whose name is an `Option<&str>`; counts wrong (23 sessions not 22, five struct updates not four, 75 `new_agent` calls) | Spec text and counts corrected |
+| Draft review | consultant | My acceptance sentence claimed the sessions shrink; rustfmt keeps calls vertical past 60 columns and the `watch` struct updates grow one test (62 to 65) | Acceptance reworded to a no-test-over-70 bar with reported counts |
+| Architect | architect | The edit script that applied those findings failed on a string mismatch and the lock commit ran anyway, locking the unamended draft (same slip class as 3j149) | Caught before the developer was assigned; the edits were applied and the unpushed commit amended |
+| Implementation | developer | `Harness` became an unused import in `status_reporting.rs` once `in_team` defaulted it | Removed the import before the report |
+| Tester pass | tester (gpt-5.6-luna) | Two malformed mutation scripts and one that labeled zero-exit tests as PASS; two mutants targeted a helper the narrow filter did not call | Discarded, relabeled and rerun; the reported table is from the reruns |
+
+Times: not measured for this spec.
+
+Mutants (tester, scratch snapshot, soft `ulimit -S -u`, daemon count never above the start): all test-side, since the spec changes no product code. Killed: `watch` dropped (`mutual_agent_allow_controls_exit_notifications`), `team` dropped (private-team visibility test), `named` name `None` (`status_keeps_generic_running_note_as_the_session_id`), `session` returning a wrong id (the `--test teams` tests that use the id). Survived, classified gap and ledgered in one row (the same values were equally unpinned before the refactor, since the call-site literals were identical): `control_from` dropped in `new_team_agent`, the Agy harness and `generic_team_agent` delivery mode, the defaults of `named`, and `new_agent` passing a team, `watch` or `control_from`.
+
+CodeScene: 285 to 283. The `new_team_agent` row (8 arguments) and the teams `session` row (6) cleared; none added. `engineering`: the arguments are one thing, the description of the agent to start; 23 session calls lose their `&[], &[]` tails and a `#[allow(clippy::too_many_arguments)]` goes with a polling loop that re-derived an id the helper already held. Remaining rows in the family are owner candidates or later specs: `new_agent` (5 meaningful arguments, 75 calls), `create_confined_with_team` (5) and `create_confined_with_token` (7). Formatted non-blank lines: `new_team_agent` 48, `session` 5, the three named tests 61, 65, 61.
+
+Fresh checks (architect): full `cargo test` exit 0, 75 `test result: ok`, 0 failed; clippy `-D warnings`, `cargo fmt --check` and `git diff --check` clean; no added suppressions (one removed).

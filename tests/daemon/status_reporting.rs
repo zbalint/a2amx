@@ -1,4 +1,5 @@
 use super::*;
+use common::TeamAgent;
 
 use std::path::Path;
 
@@ -150,17 +151,15 @@ async fn assert_no_status_frames(attachment: &mut Attachment) {
 }
 
 async fn generic_team_agent(admin: &mut Client, dir: &Path, name: &str, team: TeamScope) -> String {
-    use a2amx::harness::{Deliver, Harness};
+    use a2amx::harness::Deliver;
 
     common::new_team_agent(
         admin,
         dir,
-        Some(name),
-        Harness::Generic,
-        Deliver::Auto,
-        Some(team),
-        &[],
-        &[],
+        TeamAgent {
+            deliver: Deliver::Auto,
+            ..TeamAgent::in_team(name, team)
+        },
     )
     .await
     .0
@@ -286,12 +285,11 @@ async fn agy_never_reports_starting_before_ready() {
     let agy = common::new_team_agent(
         &mut admin,
         dir.path(),
-        Some("agy"),
-        Harness::Agy,
-        Deliver::Auto,
-        Some(team),
-        &[],
-        &[],
+        TeamAgent {
+            harness: Harness::Agy,
+            deliver: Deliver::Auto,
+            ..TeamAgent::in_team("agy", team)
+        },
     )
     .await
     .0;

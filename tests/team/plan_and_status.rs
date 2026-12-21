@@ -1,4 +1,5 @@
 use super::*;
+use common::TeamAgent;
 use team::{ResetState, ResetTarget};
 
 fn summary(name: &str, id: &str, exit_code: Option<i32>) -> SessionSummary {
@@ -337,17 +338,18 @@ async fn start_config_agent(dir: &Path, name: &str, harness: Harness) {
     common::new_team_agent(
         &mut admin,
         dir,
-        Some(name),
-        harness,
-        Deliver::Hold,
-        Some(a2amx::messaging::TeamScope {
-            name: "config".into(),
-            private: true,
-            allow: Vec::new(),
-            agents: Vec::new(),
-        }),
-        &[],
-        &[],
+        TeamAgent {
+            harness,
+            ..TeamAgent::in_team(
+                name,
+                a2amx::messaging::TeamScope {
+                    name: "config".into(),
+                    private: true,
+                    allow: Vec::new(),
+                    agents: Vec::new(),
+                },
+            )
+        },
     )
     .await;
 }

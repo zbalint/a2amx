@@ -1,4 +1,5 @@
 use super::*;
+use common::TeamAgent;
 
 /// The screen lines of `session`, read through `client`.
 async fn screen_lines(client: &mut Client, session: &str) -> Vec<String> {
@@ -251,12 +252,10 @@ async fn reset_rejects_self_even_when_listed_in_control_from() {
     let (self_id, self_token, self_addr) = common::new_team_agent(
         &mut admin,
         dir.path(),
-        Some("self-controller"),
-        Harness::Generic,
-        Deliver::Hold,
-        None,
-        &[],
-        &["self-controller"],
+        TeamAgent {
+            control_from: &["self-controller"],
+            ..TeamAgent::named("self-controller")
+        },
     )
     .await;
     let mut self_client = Client::connect_addr(self_addr, &self_token).await.unwrap();

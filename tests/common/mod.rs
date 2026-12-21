@@ -412,6 +412,37 @@ where
     .expect("condition becomes true")
 }
 
+pub struct TeamAgent<'a> {
+    pub name: Option<&'a str>,
+    pub harness: Harness,
+    pub deliver: Deliver,
+    pub team: Option<TeamScope>,
+    pub watch: &'a [&'a str],
+    pub control_from: &'a [&'a str],
+}
+
+impl<'a> TeamAgent<'a> {
+    /// A held generic agent with no team, watches or controllers.
+    pub fn named(name: &'a str) -> Self {
+        Self {
+            name: Some(name),
+            harness: Harness::Generic,
+            deliver: Deliver::Hold,
+            team: None,
+            watch: &[],
+            control_from: &[],
+        }
+    }
+
+    /// `named` with a team: the shape most tests need.
+    pub fn in_team(name: &'a str, team: TeamScope) -> Self {
+        Self {
+            team: Some(team),
+            ..Self::named(name)
+        }
+    }
+}
+
 pub async fn new_agent(
     admin: &mut Client,
     dir: &Path,
@@ -419,18 +450,25 @@ pub async fn new_agent(
     harness: Harness,
     deliver: Deliver,
 ) -> (String, String, SocketAddr) {
-    new_team_agent(admin, dir, name, harness, deliver, None, &[], &[]).await
+    new_team_agent(
+        admin,
+        dir,
+        TeamAgent {
+            name,
+            harness,
+            deliver,
+            team: None,
+            watch: &[],
+            control_from: &[],
+        },
+    )
+    .await
 }
-#[allow(clippy::too_many_arguments)] // Locked spec requires this public integration-test seam.
+
 pub async fn new_team_agent(
     admin: &mut Client,
     dir: &Path,
-    name: Option<&str>,
-    harness: Harness,
-    deliver: Deliver,
-    team: Option<TeamScope>,
-    watch: &[&str],
-    control_from: &[&str],
+    agent: TeamAgent<'_>,
 ) -> (String, String, SocketAddr) {
     let output = tempfile::NamedTempFile::new_in(dir).expect("credential capture path");
     let response = admin
@@ -445,12 +483,16 @@ pub async fn new_team_agent(
             cwd: None,
             env: vec![("OUT".into(), output.path().to_string_lossy().into_owned())],
             reset: vec![],
-            control_from: control_from.iter().map(|name| (*name).to_owned()).collect(),
-            watch: watch.iter().map(|name| (*name).to_owned()).collect(),
-            name: name.map(str::to_owned),
-            harness,
-            deliver: Some(deliver),
-            team,
+            control_from: agent
+                .control_from
+                .iter()
+                .map(|name| (*name).to_owned())
+                .collect(),
+            watch: agent.watch.iter().map(|name| (*name).to_owned()).collect(),
+            name: agent.name.map(str::to_owned),
+            harness: agent.harness,
+            deliver: Some(agent.deliver),
+            team: agent.team,
             role: None,
             remote: None,
             heartbeat: None,

@@ -7,6 +7,7 @@ use a2amx::client::Client;
 use a2amx::harness::{Deliver, Harness};
 use a2amx::messaging::TeamScope;
 use a2amx::wire::{NewSession, Request, Response};
+use common::TeamAgent;
 use common::dirs::Dirs;
 use common::pty::PtyHarness;
 use std::path::Path;
@@ -25,37 +26,9 @@ fn scope_with_agents(name: &str, private: bool, allow: &[&str], agents: &[&str])
     }
 }
 
-async fn session(
-    admin: &mut Client,
-    dir: &std::path::Path,
-    name: &str,
-    team: Option<TeamScope>,
-    watch: &[&str],
-    control_from: &[&str],
-) -> (String, Client) {
-    let (_, token, address) = common::new_team_agent(
-        admin,
-        dir,
-        Some(name),
-        Harness::Generic,
-        Deliver::Hold,
-        team,
-        watch,
-        control_from,
-    )
-    .await;
+async fn session(admin: &mut Client, dir: &Path, agent: TeamAgent<'_>) -> (String, Client) {
+    let (id, token, address) = common::new_team_agent(admin, dir, agent).await;
     let client = Client::connect_addr(address, &token).await.unwrap();
-    let id = loop {
-        let response = admin.request(Request::List).await.unwrap();
-        if let Response::Sessions { sessions } = response
-            && let Some(session) = sessions
-                .into_iter()
-                .find(|session| session.name.as_deref() == Some(name))
-        {
-            break session.id;
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
-    };
     (id, client)
 }
 
