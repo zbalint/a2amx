@@ -44,3 +44,23 @@ Other tests in the file (`Low Cohesion` and `Overall Function Size` are file-lev
 - Whole-tree scan against the refreshed base: the `:118` row gone, no row added.
 - Mutation pass (tester, scratch snapshot; product mutants isolated, none on a re-exec path; run `cargo test --test daemon attach_streams` under `timeout`; a mutant that makes the test hang is recorded as killed by timeout): in `src/daemon/attach.rs` the refusal decision `if busy && !force` at `:134` made `if false` (killed by the takeover test) and the text at `:398` changed (takeover test, also `tests/attach_cli`); the notice text at `:222` changed (takeover test, also `repeated_force_takeovers`); `:225` `Ok(true)` to `Ok(false)` (takeover test); `:413` `previous.takeover.send(true)` deleted (killed by hang, as in `repeated_force_takeovers`); resize at `:340-343` skipped (lifecycle test, through the list reading 30x6) and `:350` `render_full` to `render_update` (killed only if the lifecycle test's wait for two copies works; report either way); `Detach` at `:291` `Ok(true)` to `Ok(false)` (lifecycle test, shared with `detached_output_snapshot_and_scroll_history_are_model_renders`); disconnect at `:247` `None => true` to `false` (lifecycle test's last list); the guard drop at `:35` (`state.attachment = None` deleted) (lifecycle test). Name each kill; test-side mutants separately.
 - Developer evidence: formatted non-blank line counts of the two new tests, the `--list` counts.
+
+## Review record
+
+Models: architect Claude Sonnet 5.5; consultant Claude Opus 5.5; developer Antigravity CLI, Gemini Helium (Medium, no advisor); tester OMP, openai-codex/gpt-5.6-luna. BLOCKED/amend cycles: 0.
+
+| Found at | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| Draft review | consultant (Opus 5.5) | The resize re-render assertion could pass on a stale frame: `cat` on the tty prints typed input twice (echo and its own write), so the first `wait_text` match can return before the second copy and the next `Data` after `Resize` may be a pending `render_update` | The lifecycle test waits for two copies before `Resize`. The tester later showed the wait is not load-bearing for the current assertions (a one-copy wait still passes), so the race is theoretical here; the wait stays as a cheap guard and is recorded as such |
+| Draft review | consultant | A file-local `attach_plain` helper would be the half-migration 3j151's review rejected (18 chains in the file, 28 in the binary) | Dropped; chains stay inline; one helper adopted everywhere is a recorded follow-up |
+| Draft review | consultant | The input and wait steps landed in both tests (a likely duplication pair and "lands exactly once" false) | The takeover test omits them; they land once in the lifecycle test |
+| Draft review | consultant | Step line numbers off by two, "11-line chain" really 6, "20-odd chains" really 14; the mutation plan named a non-site (`:398` only formats the text; the decision is `:134`), merged two takeover sites (`:225`, `:413`) and predicted a hang as a kill | Claims re-read and corrected; the plan names the real sites and expects `:413` to hang |
+| Tester pass | tester (gpt-5.6-luna) | Slips: a runner invocation without `cd` to the scratch snapshot (ten mutant results discarded and rerun), a full-module command that ran in the checkout, an `--exact` filter that selected 0 tests | Disclosed by the tester; none credited |
+
+Times: not measured for this spec.
+
+Mutants (tester, scratch snapshot, soft `ulimit -S -u`, daemon guard never exceeded, checksum unchanged at start and end): 10 product mutants, 8 killed (refusal guard, refusal text, notice text, takeover signal deleted (killed by timeout), resize skipped, Detach, disconnect, guard drop), 2 survivors: `render_full` to `render_update` at `attach.rs:350` (a gap) and `Ok(true)` to `Ok(false)` at `:225` (no seam: end of stream is the same either way); both in `docs/verification-debt.md`. Test-side: a one-copy wait still passes, the takeover test passes without its refusal step in the sense that the step is independent (the refusal is still killed by the refusal mutants).
+
+CodeScene: 298 to 297. The `attach_streams.rs:118` Large Method row (77 lines, now 45 and 56) cleared; no row added. `engineering`: two behaviors with two names, the input step lands once. Design read: the two-copy wait is a 12-line inline loop that duplicates the shape of `wait_text`; extending `wait_text` to count copies would be a follow-up. The lifecycle test at 56 lines is under the 70 threshold.
+
+Fresh checks (architect): full `cargo test` exit 0, 75 `test result: ok`, 0 failed; clippy `-D warnings`, `cargo fmt --check` and `git diff --check` clean; no added suppressions.

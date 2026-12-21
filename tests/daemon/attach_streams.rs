@@ -115,7 +115,7 @@ async fn resize_and_redraw_preserve_top_rows_origin() {
 }
 
 #[tokio::test]
-async fn input_resize_takeover_detach_and_disconnect_preserve_session() {
+async fn a_second_attach_is_refused_and_a_forced_attach_takes_over_the_first() {
     let (dir, daemon) = common::start_daemon().await;
     let mut client = Client::connect(dir.path()).await.unwrap();
     let id = create(&mut client, &["cat"], vec![]).await;
@@ -126,12 +126,6 @@ async fn input_resize_takeover_detach_and_disconnect_preserve_session() {
         .await
         .unwrap();
     assert!(matches!(next(&mut first).await, ServerFrame::Data(_)));
-    let mut emu = Emulator::new(Size { cols: 40, rows: 5 });
-    first
-        .send(ClientFrame::Input(b"consumer-input\n".to_vec()))
-        .await
-        .unwrap();
-    wait_text(&mut first, &mut emu, "consumer-input").await;
     let error = Client::connect(dir.path())
         .await
         .unwrap()
@@ -164,12 +158,44 @@ async fn input_resize_takeover_detach_and_disconnect_preserve_session() {
     assert_eq!(reason, "taken over by another attachment");
     assert!(first.recv().await.unwrap().is_none());
     assert!(matches!(next(&mut second).await, ServerFrame::Data(_)));
-    second
+    daemon.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn resize_detach_and_disconnect_keep_the_session_running() {
+    let (dir, daemon) = common::start_daemon().await;
+    let mut client = Client::connect(dir.path()).await.unwrap();
+    let id = create(&mut client, &["cat"], vec![]).await;
+    let mut attached = Client::connect(dir.path())
+        .await
+        .unwrap()
+        .attach(&id, false, Size { cols: 40, rows: 5 }, AttachMode::Plain)
+        .await
+        .unwrap();
+    assert!(matches!(next(&mut attached).await, ServerFrame::Data(_)));
+    let mut emu = Emulator::new(Size { cols: 40, rows: 5 });
+    attached
+        .send(ClientFrame::Input(b"consumer-input\n".to_vec()))
+        .await
+        .unwrap();
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while text(&emu).matches("consumer-input").count() < 2 {
+            match attached.recv().await.unwrap().expect("data before close") {
+                ServerFrame::Data(bytes) => {
+                    emu.feed(&bytes);
+                }
+                frame => panic!("expected text before {frame:?}"),
+            }
+        }
+    })
+    .await
+    .expect("screen text within deadline");
+    attached
         .send(ClientFrame::Resize { cols: 30, rows: 6 })
         .await
         .unwrap();
     let mut resized = Emulator::new(Size { cols: 30, rows: 6 });
-    match next(&mut second).await {
+    match next(&mut attached).await {
         ServerFrame::Data(bytes) => {
             resized.feed(&bytes);
         }
@@ -180,15 +206,15 @@ async fn input_resize_takeover_detach_and_disconnect_preserve_session() {
         s[0].cols == 30 && s[0].rows == 6 && s[0].attached
     })
     .await;
-    second.send(ClientFrame::Detach).await.unwrap();
+    attached.send(ClientFrame::Detach).await.unwrap();
     eventually_sessions(&mut client, |s| !s[0].attached).await;
-    let third = Client::connect(dir.path())
+    let reattached = Client::connect(dir.path())
         .await
         .unwrap()
         .attach(&id, false, Size { cols: 40, rows: 5 }, AttachMode::Plain)
         .await
         .unwrap();
-    drop(third);
+    drop(reattached);
     eventually_sessions(&mut client, |s| !s[0].attached && s[0].exit_code.is_none()).await;
     daemon.shutdown().await.unwrap();
 }
