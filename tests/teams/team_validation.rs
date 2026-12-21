@@ -13,100 +13,24 @@ async fn live_team_settings_are_consistent_until_the_first_member_exits() {
         &[],
     )
     .await;
-    let different = admin
-        .request(Request::NewSession(NewSession {
-            argv: vec!["sh".into(), "-c".into(), "sleep 30".into()],
-            cols: 40,
-            rows: 10,
-            cwd: None,
-            env: Vec::new(),
-            reset: Vec::new(),
-            control_from: Vec::new(),
-            watch: Vec::new(),
-            name: Some("second".into()),
-            harness: Harness::Generic,
-            deliver: Some(Deliver::Hold),
-            team: Some(scope("a", false, &[])),
-            role: None,
-            remote: None,
-            heartbeat: None,
-            activity: None,
-        }))
-        .await
-        .unwrap();
-    assert_eq!(
-        different,
-        Response::Error {
-            message: "team a is already running with different settings".into()
-        }
-    );
-    let same = admin
-        .request(Request::NewSession(NewSession {
-            argv: vec!["sh".into(), "-c".into(), "sleep 30".into()],
-            cols: 40,
-            rows: 10,
-            cwd: None,
-            env: Vec::new(),
-            reset: Vec::new(),
-            control_from: Vec::new(),
-            watch: Vec::new(),
-            name: Some("second".into()),
-            harness: Harness::Generic,
-            deliver: Some(Deliver::Hold),
-            team: Some(scope("a", true, &[])),
-            role: None,
-            remote: None,
-            heartbeat: None,
-            activity: None,
-        }))
-        .await
-        .unwrap();
-    let same_id = match same {
-        Response::Created { session } => session,
-        other => panic!("expected same-settings session, got {other:?}"),
-    };
-    assert_eq!(
-        admin
-            .request(Request::Kill {
-                session: first_id,
-                now: true,
-            })
-            .await
-            .unwrap(),
-        Response::Ok
-    );
-    assert_eq!(
-        admin
-            .request(Request::Kill {
-                session: same_id,
-                now: true,
-            })
-            .await
-            .unwrap(),
-        Response::Ok
-    );
-    let after_exit = admin
-        .request(Request::NewSession(NewSession {
-            argv: vec!["sh".into(), "-c".into(), "sleep 30".into()],
-            cols: 40,
-            rows: 10,
-            cwd: None,
-            env: Vec::new(),
-            reset: Vec::new(),
-            control_from: Vec::new(),
-            watch: Vec::new(),
-            name: Some("third".into()),
-            harness: Harness::Generic,
-            deliver: Some(Deliver::Hold),
-            team: Some(scope("a", false, &[])),
-            role: None,
-            remote: None,
-            heartbeat: None,
-            activity: None,
-        }))
-        .await
-        .unwrap();
-    assert!(matches!(after_exit, Response::Created { .. }));
+    assert_new_session_refused(
+        &mut admin,
+        "second",
+        scope("a", false, &[]),
+        "team a is already running with different settings",
+    )
+    .await;
+    let same_id = create_team_session(&mut admin, "second", scope("a", true, &[])).await;
+    for session in [first_id, same_id] {
+        assert_eq!(
+            admin
+                .request(Request::Kill { session, now: true })
+                .await
+                .unwrap(),
+            Response::Ok
+        );
+    }
+    create_team_session(&mut admin, "third", scope("a", false, &[])).await;
 }
 
 fn new_session_request(name: &str, team: TeamScope) -> Request {
@@ -128,6 +52,39 @@ fn new_session_request(name: &str, team: TeamScope) -> Request {
         heartbeat: None,
         activity: None,
     })
+}
+
+fn other_agents(count: usize) -> Vec<String> {
+    (0..count).map(|index| format!("other-{index}")).collect()
+}
+
+async fn create_team_session(admin: &mut Client, name: &str, team: TeamScope) -> String {
+    match admin
+        .request(new_session_request(name, team))
+        .await
+        .unwrap()
+    {
+        Response::Created { session } => session,
+        other => panic!("expected created session {name}, got {other:?}"),
+    }
+}
+
+async fn assert_new_session_refused(
+    admin: &mut Client,
+    name: &str,
+    team: TeamScope,
+    expected: &str,
+) {
+    assert_eq!(
+        admin
+            .request(new_session_request(name, team))
+            .await
+            .unwrap(),
+        Response::Error {
+            message: expected.into()
+        },
+        "{name}"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -169,9 +126,7 @@ async fn daemon_validates_agent_allow_without_affecting_team_scope_consistency()
         };
         assert!(message.contains(expected), "{message}");
     }
-    let too_many = (0..17)
-        .map(|index| format!("other-{index}"))
-        .collect::<Vec<_>>();
+    let too_many = other_agents(17);
     let response = admin
         .request(new_session_request(
             "too-many",
@@ -256,27 +211,24 @@ async fn new_session_team_validation_messages_and_precedence() {
 }
 
 #[tokio::test]
-async fn new_session_team_conflict_precedes_in_use_name() {
+async fn team_settings_conflict_is_reported_before_the_name_in_use() {
     let (dir, daemon) = common::start_daemon().await;
     let mut admin = Client::connect(dir.path()).await.unwrap();
-    let created = admin
-        .request(new_session_request("worker", scope("a", true, &[])))
-        .await
-        .unwrap();
-    assert!(matches!(created, Response::Created { .. }), "{created:?}");
-    assert_eq!(
-        admin
-            .request(new_session_request("worker", scope("a", false, &[])))
-            .await
-            .unwrap(),
-        Response::Error {
-            message: "team a is already running with different settings".into()
-        }
-    );
+    create_team_session(&mut admin, "worker", scope("a", true, &[])).await;
+    assert_new_session_refused(
+        &mut admin,
+        "worker",
+        scope("a", false, &[]),
+        "team a is already running with different settings",
+    )
+    .await;
+    daemon.shutdown().await.unwrap();
+}
 
-    let too_many = (0..17)
-        .map(|index| format!("other-{index}"))
-        .collect::<Vec<_>>();
+#[tokio::test]
+async fn new_session_session_allow_rules_are_refused_with_their_messages() {
+    let (dir, daemon) = common::start_daemon().await;
+    let mut admin = Client::connect(dir.path()).await.unwrap();
     for (name, team, expected) in [
         (
             "self",
@@ -299,17 +251,33 @@ async fn new_session_team_conflict_precedes_in_use_name() {
                 name: "b".into(),
                 private: true,
                 allow: Vec::new(),
-                agents: too_many.clone(),
+                agents: other_agents(17),
             },
             "session allow has at most 16 entries",
         ),
+        (
+            "valid-owner",
+            scope_with_agents("c", true, &[], &["Bad_Name"]),
+            "session allow entry \"Bad_Name\": invalid name \"Bad_Name\": expected [a-z0-9][a-z0-9-]{0,62}",
+        ),
+    ] {
+        assert_new_session_refused(&mut admin, name, team, expected).await;
+    }
+    daemon.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn new_session_validation_rules_are_checked_in_a_fixed_order() {
+    let (dir, daemon) = common::start_daemon().await;
+    let mut admin = Client::connect(dir.path()).await.unwrap();
+    for (name, team, expected) in [
         (
             "repeat-over-cap",
             TeamScope {
                 name: "b".into(),
                 private: true,
                 allow: vec!["x".into(), "x".into()],
-                agents: too_many,
+                agents: other_agents(17),
             },
             "team allow entry \"x\" is repeated",
         ),
@@ -334,31 +302,23 @@ async fn new_session_team_conflict_precedes_in_use_name() {
                 name: "b".into(),
                 private: true,
                 allow: Vec::new(),
-                agents: (0..16)
-                    .map(|index| format!("other-{index}"))
+                agents: other_agents(16)
+                    .into_iter()
                     .chain(std::iter::once("Bad_Name".into()))
                     .collect(),
             },
             "session allow has at most 16 entries",
         ),
-        (
-            "valid-owner",
-            scope_with_agents("c", true, &[], &["Bad_Name"]),
-            "session allow entry \"Bad_Name\": invalid name \"Bad_Name\": expected [a-z0-9][a-z0-9-]{0,62}",
-        ),
     ] {
-        assert_eq!(
-            admin
-                .request(new_session_request(name, team))
-                .await
-                .unwrap(),
-            Response::Error {
-                message: expected.into()
-            },
-            "{name}"
-        );
+        assert_new_session_refused(&mut admin, name, team, expected).await;
     }
+    daemon.shutdown().await.unwrap();
+}
 
+#[tokio::test]
+async fn a_natural_member_exit_clears_the_team_settings_conflict() {
+    let (dir, daemon) = common::start_daemon().await;
+    let mut admin = Client::connect(dir.path()).await.unwrap();
     // Natural exit of a team member clears team_settings_conflict without explicit kill.
     let mut short_req = new_session_request("short", scope("exited-team", true, &[]));
     if let Request::NewSession(NewSession { argv, .. }) = &mut short_req {
@@ -378,52 +338,23 @@ async fn new_session_team_conflict_precedes_in_use_name() {
             .find(|s| s.name.as_deref() == Some("short") && s.exit_code.is_some())
     })
     .await;
-    let after_natural_exit = admin
-        .request(new_session_request(
-            "next",
-            scope("exited-team", false, &[]),
-        ))
-        .await
-        .unwrap();
-    assert!(
-        matches!(after_natural_exit, Response::Created { .. }),
-        "{after_natural_exit:?}"
-    );
+    create_team_session(&mut admin, "next", scope("exited-team", false, &[])).await;
+    daemon.shutdown().await.unwrap();
+}
 
+#[tokio::test]
+async fn differing_team_allow_lists_conflict_and_identical_lists_are_accepted() {
+    let (dir, daemon) = common::start_daemon().await;
+    let mut admin = Client::connect(dir.path()).await.unwrap();
     // Differing team allow lists conflict, while identical allow lists succeed.
-    assert!(matches!(
-        admin
-            .request(new_session_request(
-                "allow-one",
-                scope("allow-team", true, &["b"]),
-            ))
-            .await
-            .unwrap(),
-        Response::Created { .. }
-    ));
-    assert_eq!(
-        admin
-            .request(new_session_request(
-                "allow-two",
-                scope("allow-team", true, &["c"]),
-            ))
-            .await
-            .unwrap(),
-        Response::Error {
-            message: "team allow-team is already running with different settings".into()
-        }
-    );
-    let matching_allow = admin
-        .request(new_session_request(
-            "allow-two",
-            scope("allow-team", true, &["b"]),
-        ))
-        .await
-        .unwrap();
-    assert!(
-        matches!(matching_allow, Response::Created { .. }),
-        "{matching_allow:?}"
-    );
-
+    create_team_session(&mut admin, "allow-one", scope("allow-team", true, &["b"])).await;
+    assert_new_session_refused(
+        &mut admin,
+        "allow-two",
+        scope("allow-team", true, &["c"]),
+        "team allow-team is already running with different settings",
+    )
+    .await;
+    create_team_session(&mut admin, "allow-two", scope("allow-team", true, &["b"])).await;
     daemon.shutdown().await.unwrap();
 }
