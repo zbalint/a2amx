@@ -63,3 +63,23 @@ Product mutants in `src/mcp.rs` (re-read each line against the tree): the latest
 ## 6. Out of scope
 
 `transport_retry.rs`; `line_limits.rs` duplication (it may adopt `rpc` and `call_tool` in a later spec); the scripted-server tests of this file; any behavior change.
+
+## Review record
+
+Models: architect Claude Sonnet 5.5; consultant Claude Opus 5.5; developer Antigravity CLI, Gemini Helium (Medium, no advisor); tester OMP, openai-codex/gpt-5.6-luna. BLOCKED/amend cycles: 0.
+
+| Found at | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| Draft review | consultant (Opus 5.5) | The runner took one agent, so the two-agent test would have hand-rolled the same setup (a duplication the design created, about 20 lines) | The runner takes a list of agent names and all six tests use it |
+| Draft review | consultant | rustfmt leaves a whole `spawn_blocking` closure unformatted when one line passes 100 columns (the 124-column `hold_explanation`); a formatted count was about 68 | The text became a const, so the closure formats |
+| Draft review | consultant | The spec did not say which requests keep literal form (missing and non-string method, `"1.0"`, omitted arguments, notification pairs), kept ids only for two tests, and `rpc` always writes `params` | Section 2 lists the literal requests, keeps every id, and states the `params` change |
+| Draft review | consultant | `agent: Option<&str>` contradicted its own bullet; the claims table had wrong line anchors (`:80-142`, `:149-151`) | Parameter replaced by the list; anchors corrected |
+| Tester pass | tester (gpt-5.6-luna) | First report called a `has_exact_keys` mutant a survivor because its validation-only run missed `mcp_reset_session_returns_text_and_rejects_extra_keys` | Architect asked a follow-up; the global mutant is killed, and the arm-level survivors for `send_message` and `message_status` were confirmed |
+
+Times: not measured for this spec.
+
+Mutants (tester, scratch snapshot, soft `ulimit -S -u`, daemon count at the start): killed by both the new tests and the old combined tests (no pin lost in the split): the latest protocol constant, a removed older version, an unsupported version echoed, `notifications/initialized` answered, a changed tool description, an unknown notification answered, parse error -32700 to -32600, the `"2.0"` check removed, the `-32601` code changed, a non-string argument accepted, omitted arguments rejected, an unknown tool accepted, a renamed `list_agents` or `message_status` field, `list_agents` accepting arguments, and `has_exact_keys` with its length check dropped (killed by the reset test). Equivalent: `params: {}` against absent params. Gap (ledgered): presence-only argument checks on the `send_message` and `message_status` arms survive; no extra-key request reaches them, before or after the split.
+
+CodeScene: 283 to 279. Both Large Methods of `tools_and_messages.rs` cleared and two Code Duplication rows of `tests/mcp/main.rs` (the repeated envelope) cleared; none added. `engineering`: one behavior per test, one runner for the setup, two builders for an envelope written about 25 times.
+
+Fresh checks (architect): full `cargo test` exit 0, 75 `test result: ok`, 0 failed; clippy `-D warnings`, `cargo fmt --check` and `git diff --check` clean; no added suppressions.

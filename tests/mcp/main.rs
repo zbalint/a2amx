@@ -194,6 +194,18 @@ impl Drop for McpProcess {
     }
 }
 
+fn rpc(id: impl Into<Value>, method: &str, params: Value) -> Value {
+    json!({"jsonrpc": "2.0", "id": id.into(), "method": method, "params": params})
+}
+
+fn call_tool(id: impl Into<Value>, name: &str, arguments: Value) -> Value {
+    rpc(
+        id,
+        "tools/call",
+        json!({"name": name, "arguments": arguments}),
+    )
+}
+
 fn tool_result(response: &Value) -> Value {
     assert_eq!(response["jsonrpc"], "2.0");
     assert_eq!(response["result"]["isError"], false);
