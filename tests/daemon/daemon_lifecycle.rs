@@ -1,3 +1,5 @@
+use std::path::Path;
+
 use super::*;
 
 #[test]
@@ -282,47 +284,44 @@ async fn kill_escalates_ignored_hangup_and_reports_the_signal_exit() {
     daemon.shutdown().await.unwrap();
 }
 
-#[test]
-fn newly_created_parents_are_private_even_with_a_restrictive_umask() {
-    use std::os::unix::process::CommandExt;
-
-    if let Some(path) = std::env::var_os("A2AMX_TEST_PRIVATE_STATE") {
-        let path = std::path::PathBuf::from(path);
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .unwrap();
-        let bwrap_dir = path.join("bwrap-path");
-        let daemon = runtime
-            .block_on(Daemon::start(DaemonConfig {
-                root: path.clone(),
-                listen: vec!["127.0.0.1:0".parse().unwrap()],
-                host_name: None,
-                limits: a2amx::messaging::Limits::default(),
-                bwrap_path: Some(bwrap_dir.clone().into_os_string()),
-                env_path: None,
-            }))
-            .unwrap();
-        std::fs::create_dir_all(&bwrap_dir).unwrap();
-        for directory in [path.clone(), path.parent().unwrap().to_owned()] {
-            assert_eq!(
-                std::fs::metadata(directory).unwrap().permissions().mode() & 0o777,
-                0o700
-            );
-        }
-        for file in ["run/admin.token", "run/addr"] {
-            assert_eq!(
-                std::fs::metadata(path.join(file))
-                    .unwrap()
-                    .permissions()
-                    .mode()
-                    & 0o777,
-                0o600
-            );
-        }
-        runtime.block_on(daemon.shutdown()).unwrap();
-        return;
+fn start_daemon_and_assert_state_is_private(root: &Path) {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let bwrap_dir = root.join("bwrap-path");
+    let daemon = runtime
+        .block_on(Daemon::start(DaemonConfig {
+            root: root.to_path_buf(),
+            listen: vec!["127.0.0.1:0".parse().unwrap()],
+            host_name: None,
+            limits: a2amx::messaging::Limits::default(),
+            bwrap_path: Some(bwrap_dir.clone().into_os_string()),
+            env_path: None,
+        }))
+        .unwrap();
+    std::fs::create_dir_all(&bwrap_dir).unwrap();
+    for directory in [root.to_path_buf(), root.parent().unwrap().to_owned()] {
+        assert_eq!(
+            std::fs::metadata(directory).unwrap().permissions().mode() & 0o777,
+            0o700
+        );
     }
+    for file in ["run/admin.token", "run/addr"] {
+        assert_eq!(
+            std::fs::metadata(root.join(file))
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o777,
+            0o600
+        );
+    }
+    runtime.block_on(daemon.shutdown()).unwrap();
+}
+
+fn run_child_with_umask_0777() {
+    use std::os::unix::process::CommandExt;
 
     let root = tempfile::tempdir().unwrap();
     let mut command = std::process::Command::new(std::env::current_exe().unwrap());
@@ -360,6 +359,15 @@ fn newly_created_parents_are_private_even_with_a_restrictive_umask() {
         "{}",
         String::from_utf8_lossy(&output.stdout)
     );
+}
+
+#[test]
+fn newly_created_parents_are_private_even_with_a_restrictive_umask() {
+    if let Some(path) = std::env::var_os("A2AMX_TEST_PRIVATE_STATE") {
+        start_daemon_and_assert_state_is_private(Path::new(&path));
+        return;
+    }
+    run_child_with_umask_0777();
 }
 
 #[tokio::test]
