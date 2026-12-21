@@ -1,8 +1,8 @@
 //! Shared remote-messaging fixture for integration tests.
 
 use super::{
-    create_confined_with_token, gateway, issue_and_redeem, start_confined_daemon_with_limits,
-    team_scope,
+    create_confined_with_team, create_confined_with_token, gateway, issue_and_redeem,
+    start_confined_daemon_with_limits, team_scope,
 };
 use a2amx::client::Client;
 use a2amx::daemon::Daemon;
@@ -30,6 +30,20 @@ impl RemoteFixture {
             dir,
             scope: scope.to_owned(),
         })
+    }
+
+    pub async fn target(&mut self, name: &str, mode: RemoteMode) -> String {
+        let fixture = tempfile::tempdir().unwrap();
+        let session_id = create_confined_with_team(
+            &mut self.admin,
+            fixture.path(),
+            name,
+            Some(mode),
+            Some(team_scope(&self.scope)),
+        )
+        .await;
+        self.sender_dirs.push(fixture);
+        session_id
     }
 
     pub async fn sender(&mut self, name: &str, mode: RemoteMode) -> (String, Client) {

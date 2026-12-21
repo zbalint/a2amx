@@ -27,3 +27,32 @@ mod inbound_admission;
 mod outbound;
 mod rate_limits;
 mod remote_mode;
+
+async fn human_inbound(gateway: &mut Client, to: &str, body: &str) -> Response {
+    gateway
+        .request(Request::HumanInbound {
+            to: to.into(),
+            body: body.into(),
+        })
+        .await
+        .unwrap()
+}
+
+fn assert_refused(response: Response, code: &str, message: &str) {
+    assert_eq!(failed_code(response.clone()), code);
+    assert_eq!(failed_message(response), message);
+}
+
+async fn message_count(admin: &mut Client) -> usize {
+    let Response::Messages { messages } = admin
+        .request(Request::ListMessages {
+            session: None,
+            state: None,
+        })
+        .await
+        .unwrap()
+    else {
+        panic!("expected message listing");
+    };
+    messages.len()
+}
