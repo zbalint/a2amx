@@ -48,3 +48,23 @@ Product mutants in `src/mcp.rs`: `send_message` calls `read_request` instead of 
 ## 6. Out of scope
 
 `line_limits.rs`, `channel.rs`, `envelope.rs`, `process_environment.rs`, any production change, the 200 ms window value.
+
+## Review record
+
+Models: architect Claude Sonnet 5.5; consultant Claude Opus 5.5; developer Antigravity CLI, Gemini Helium (Medium, no advisor); tester OMP, openai-codex/gpt-5.6-luna. BLOCKED/amend cycles: 0.
+
+| Found at | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| Draft review | consultant (Opus 5.5) | The mutation plan said a read-retry mutant leaves the client seeing `unknown_outcome`; `read_request` never yields that code (`src/mcp.rs:485-503`, `:555-561`), so the client's code assert alone kills it and the window pins nothing it was claimed to | Section 4 defines mutant A (killed twice) and a second mutant B that retries and still reports `unknown_outcome`, the only one the window catches |
+| Draft review | consultant | §1 said six `tools/call` literals; the file has nine (eight in the other tests plus this one) | Count corrected |
+| Draft review | consultant | Join before the asserts was the opposite of every sibling and its stated reason was weak | Asserts first, join last, like the siblings |
+| Tester pass | tester (gpt-5.6-luna) | Its first mutant edit targeted the checkout's `src/mcp.rs` through an absolute edit header; no run used it | Restored byte-for-byte from HEAD at once and reported; the architect verified `git diff -- src` empty and the test diff checksum unchanged |
+| Tester pass | tester | A `--exact` baseline ran 0 tests, one old-mutant command lacked `cd` and ran unmutated, one timeout came during compilation | Discarded and rerun before reporting |
+
+Times: not measured for this spec.
+
+Mutants (tester, scratch snapshot, soft `ulimit -S -u`, `timeout`, daemon count at the start): A, `send_message` through `read_request`, killed by the new test's code assert and window, and by the old test. B, `send_request` retrying once and still returning `unknown_outcome`, killed only by the new window (three runs, all failed; the old test passed it). Killed by new and old: `read_request` retrying twice, the `Io` arm not reconnecting, a broken reconnect after an unparseable reply, `daemon_unreachable` mapped to `internal`. No survivors. The old test lost no kill.
+
+CodeScene: 279 to 277. `transport_retry.rs:76` Large Method and Bumpy Road gone; none added. `engineering`: the test now uses the helper its sibling test already uses; it also pins one case the old one did not (a retry that still reports `unknown_outcome`), at the price of a 200 ms wait.
+
+Fresh checks (architect): full `cargo test` exit 0, 75 `test result: ok`, 0 failed; clippy `-D warnings`, `cargo fmt --check` and `git diff --check` clean; no added suppressions.

@@ -7,10 +7,7 @@ fn mcp_dead_daemon_is_a_tool_failure_and_stdout_stays_json() {
     drop(listener);
 
     let mut mcp = McpProcess::spawn(addr, &"a".repeat(64));
-    let response = mcp.send(json!({
-        "jsonrpc":"2.0", "id":1, "method":"tools/call",
-        "params":{"name":"list_agents","arguments":{}}
-    }));
+    let response = mcp.send(call_tool(1, "list_agents", json!({})));
     let failure = failed_tool_result(&response);
     assert_eq!(failure["code"], "daemon_unreachable");
     assert!(response.is_object());
@@ -38,12 +35,7 @@ fn mcp_retries_read_once_after_transport_io() {
     });
 
     let mut mcp = McpProcess::spawn(addr, &"a".repeat(64));
-    let response = mcp.send(json!({
-        "jsonrpc": "2.0",
-        "id": 1,
-        "method": "tools/call",
-        "params": {"name": "list_agents", "arguments": {}}
-    }));
+    let response = mcp.send(call_tool(1, "list_agents", json!({})));
     assert_eq!(tool_result(&response), json!({"agents": []}));
     server.join().expect("read retry server");
 }
@@ -61,12 +53,7 @@ fn mcp_does_not_retry_read_parse_errors() {
     });
 
     let mut mcp = McpProcess::spawn(addr, &"a".repeat(64));
-    let response = mcp.send(json!({
-        "jsonrpc": "2.0",
-        "id": 1,
-        "method": "tools/call",
-        "params": {"name": "list_agents", "arguments": {}}
-    }));
+    let response = mcp.send(call_tool(1, "list_agents", json!({})));
     let failure = failed_tool_result(&response);
     assert_eq!(failure["code"], "internal");
     server.join().expect("parse-error server");
@@ -74,77 +61,36 @@ fn mcp_does_not_retry_read_parse_errors() {
 
 #[test]
 fn mcp_send_never_retries_after_transport_loss() {
-    let listener = TcpListener::bind("127.0.0.1:0").expect("send daemon listener");
-    let addr = listener.local_addr().expect("send daemon address");
-    listener
-        .set_nonblocking(true)
-        .expect("set send listener mode");
-    let (stop_sender, stop_receiver) = mpsc::channel();
-    let server = thread::spawn(move || {
-        let (mut stream, _) = loop {
-            match listener.accept() {
-                Ok(connection) => break connection,
-                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
-                    thread::yield_now();
-                }
-                Err(_) => panic!("accept send connection"),
-            }
-        };
+    let (addr, server) = spawn_scripted_server(|listener| {
+        let (mut stream, _) = listener.accept().expect("accept send connection");
         expect_hello(&mut stream);
         let request = read_request(&mut stream);
         assert!(matches!(request, Request::SendMessage { .. }));
         drop(stream);
 
-        loop {
-            match listener.accept() {
-                Ok((mut retry, _)) => {
-                    expect_hello(&mut retry);
-                    let request = read_request(&mut retry);
-                    assert!(matches!(request, Request::SendMessage { .. }));
-                    write_response(
-                        &mut retry,
-                        &Response::Accepted {
-                            id: "m_retry".to_owned(),
-                            recipient_hold: None,
-                            recipient_quota: None,
-                            owner_present: None,
-                        },
-                    );
-                    return;
-                }
-                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
-                    match stop_receiver.try_recv() {
-                        Ok(()) | Err(TryRecvError::Disconnected) => return,
-                        Err(TryRecvError::Empty) => thread::yield_now(),
-                    }
-                }
-                Err(_) => return,
-            }
-        }
+        assert!(
+            accept_within(&listener, Duration::from_millis(200)).is_none(),
+            "a send must never be retried"
+        );
     });
 
     let mut mcp = McpProcess::spawn(addr, &"a".repeat(64));
-    let response = mcp.send(json!({
-        "jsonrpc": "2.0",
-        "id": 1,
-        "method": "tools/call",
-        "params": {
-            "name": "send_message",
-            "arguments": {
-                "to": "agent-review@host-a",
-                "subject": "Parser issue",
-                "message": "The daemon connection closed after the request."
-            }
-        }
-    }));
-    let _ = stop_sender.send(());
-    server.join().expect("send retry server");
+    let response = mcp.send(call_tool(
+        1,
+        "send_message",
+        json!({
+            "to": "agent-review@host-a",
+            "subject": "Parser issue",
+            "message": "The daemon connection closed after the request."
+        }),
+    ));
     let failure = failed_tool_result(&response);
     assert_eq!(failure["code"], "unknown_outcome");
     assert_eq!(
         failure["message"],
         "connection lost; the message may or may not have been accepted"
     );
+    server.join().expect("send retry server");
 }
 
 #[test]
@@ -185,12 +131,7 @@ fn mcp_retries_message_status_once_after_transport_io() {
     });
 
     let mut mcp = McpProcess::spawn(addr, &"a".repeat(64));
-    let response = mcp.send(json!({
-        "jsonrpc": "2.0",
-        "id": 1,
-        "method": "tools/call",
-        "params": {"name": "message_status", "arguments": {"id": "m_1"}}
-    }));
+    let response = mcp.send(call_tool(1, "message_status", json!({"id": "m_1"})));
     let payload = tool_result(&response);
     assert_eq!(payload["id"], "m_1");
     assert_eq!(payload["state"], "submitted");
@@ -213,12 +154,7 @@ fn mcp_gives_up_after_one_retry_of_a_read() {
     });
 
     let mut mcp = McpProcess::spawn(addr, &"a".repeat(64));
-    let response = mcp.send(json!({
-        "jsonrpc": "2.0",
-        "id": 1,
-        "method": "tools/call",
-        "params": {"name": "list_agents", "arguments": {}}
-    }));
+    let response = mcp.send(call_tool(1, "list_agents", json!({})));
     assert_eq!(failed_tool_result(&response)["code"], "daemon_unreachable");
     server.join().expect("single retry server");
 }
@@ -251,20 +187,10 @@ fn mcp_reconnects_after_an_unparseable_daemon_reply() {
     });
 
     let mut mcp = McpProcess::spawn(addr, &"a".repeat(64));
-    let first = mcp.send(json!({
-        "jsonrpc": "2.0",
-        "id": 1,
-        "method": "tools/call",
-        "params": {"name": "list_agents", "arguments": {}}
-    }));
+    let first = mcp.send(call_tool(1, "list_agents", json!({})));
     assert_eq!(failed_tool_result(&first)["code"], "internal");
 
-    let second = mcp.send(json!({
-        "jsonrpc": "2.0",
-        "id": 2,
-        "method": "tools/call",
-        "params": {"name": "list_agents", "arguments": {}}
-    }));
+    let second = mcp.send(call_tool(2, "list_agents", json!({})));
     second_rx
         .recv_timeout(Duration::from_secs(5))
         .expect("second call must open a new connection");
@@ -284,12 +210,7 @@ fn mcp_reports_unreachable_when_the_retry_cannot_reconnect() {
     });
 
     let mut mcp = McpProcess::spawn(addr, &"a".repeat(64));
-    let response = mcp.send(json!({
-        "jsonrpc": "2.0",
-        "id": 1,
-        "method": "tools/call",
-        "params": {"name": "list_agents", "arguments": {}}
-    }));
+    let response = mcp.send(call_tool(1, "list_agents", json!({})));
     assert_eq!(failed_tool_result(&response)["code"], "daemon_unreachable");
     server.join().expect("closed listener server");
 }
