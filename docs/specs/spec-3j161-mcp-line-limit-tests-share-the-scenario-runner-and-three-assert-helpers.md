@@ -49,3 +49,22 @@ Product mutants in `src/mcp.rs` (re-read each line first; none on a path that re
 ## 6. Out of scope
 
 `channel.rs`, `envelope.rs`, `process_environment.rs`; any production change; merging the line-limit tests.
+
+## Review record
+
+Models: architect Claude Sonnet 5.5; consultant Claude Opus 5.5; developer Antigravity CLI, Gemini Helium (Medium, no advisor); tester OMP, openai-codex/gpt-5.6-luna. BLOCKED/amend cycles: 0.
+
+| Found at | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| Draft review | consultant (Opus 5.5) | The draft rejected a ping helper as "two uses only"; the ping reply assert pair occurs three times (`line_limits.rs:26-27`, `:62-63`, `:148-149`), which would have left the Duplicated Assertion Blocks row open | A third helper, `assert_pong`, added; all helpers `#[track_caller]` |
+| Draft review | consultant | The debt clause covered only the oversized-line pair; the EOF pair could also remain; the spec called `child` a public field though it is private to the module tree | Clause widened; wording corrected; a mutant for a request without `params` named |
+| Tester pass | tester (gpt-5.6-luna) | Three scratch setup slips, disclosed after the report: a `cp` of a baseline file that existed only in the other scratch, an old-snapshot baseline copied in by hand, and a restoration `cmp` on a mistyped path (exit 2, rechecked on the right path, exit 0); the checkout's `src` and test diff checksum never changed | Every mutant ran from a verified scratch baseline; the architect verified `git diff -- src` empty and the checksum |
+| Architect review | architect | After the refactor the oversized-line pair (tests 1 and 2) still shares a four-line tail: two Code Duplication rows remain | Kept as accepted debt per the locked clause, recorded as owner candidate row 29 in `docs/cs-false-positive-candidates.md`; not merged |
+
+Times: not measured for this spec.
+
+Mutants (tester, scratch snapshot, soft `ulimit -S -u`, `timeout`, daemon count at the start): ten product mutants in `src/mcp.rs`, each killed by the named test in both the new set and the old file (the limit off by one both ways, the error code, the error message, the rest of an oversized line not discarded, an oversized line at EOF not reported, an unterminated final line at EOF not served, a 2 MiB `send_message` frame admitted, a nonzero exit at EOF, a ping without `params` unanswered). No survivors, no pin lost.
+
+CodeScene: 277 to 273. Five Code Duplication rows to two and the Duplicated Assertion Blocks row cleared; none added. `engineering`: the daemon-and-agent setup repeated in six tests becomes one runner; the three assert helpers name conventions of the file (request too large, clean exit, pong). The two remaining rows are a shared tail over two different ways of sending the same oversized line, accepted as debt.
+
+Fresh checks (architect): full `cargo test` exit 0, 75 `test result: ok`, 0 failed; clippy `-D warnings`, `cargo fmt --check` and `git diff --check` clean; no added suppressions.

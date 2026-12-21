@@ -228,6 +228,31 @@ fn failed_tool_result(response: &Value) -> Value {
     .expect("failed tool result text is compact json")
 }
 
+async fn mcp_scenario(agents: &[&str], scenario: impl FnOnce(McpProcess) + Send + 'static) {
+    let (dir, _daemon) = common::start_daemon().await;
+    let mut admin = Client::connect(dir.path()).await.expect("admin client");
+    let mut first = None;
+    for name in agents {
+        let (_, token, addr) = common::new_agent(
+            &mut admin,
+            dir.path(),
+            Some(name),
+            Harness::Generic,
+            Deliver::Hold,
+        )
+        .await;
+        if first.is_none() {
+            first = Some((addr, token));
+        }
+    }
+    let (addr, token) = first.expect("at least one agent");
+    tokio::task::spawn_blocking(move || {
+        scenario(McpProcess::spawn(addr, &token));
+    })
+    .await
+    .expect("MCP scenario");
+}
+
 mod channel;
 mod envelope;
 mod line_limits;

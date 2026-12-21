@@ -1,89 +1,58 @@
 use super::*;
 
+#[track_caller]
+fn assert_request_too_large(response: &Value) {
+    assert_eq!(response["error"]["code"], -32600);
+    assert_eq!(response["id"], Value::Null);
+    assert_eq!(response["error"]["message"], "request too large");
+}
+
+#[track_caller]
+fn assert_exits_cleanly(mcp: &mut McpProcess) {
+    let trailing = mcp.read_to_eof();
+    assert!(trailing.is_empty());
+    assert_eq!(mcp.child.wait().expect("wait for MCP").code(), Some(0));
+}
+
+#[track_caller]
+fn assert_pong(response: &Value) {
+    assert_eq!(response["id"], 1);
+    assert_eq!(response["result"], json!({}));
+}
+
 #[tokio::test]
 async fn mcp_rejects_oversized_line_and_resumes() {
-    let (dir, _daemon) = common::start_daemon().await;
-    let mut admin = Client::connect(dir.path()).await.expect("admin client");
-    let (_id, token, addr) = common::new_agent(
-        &mut admin,
-        dir.path(),
-        None,
-        Harness::Generic,
-        Deliver::Hold,
-    )
-    .await;
-    tokio::task::spawn_blocking(move || {
-        let mut mcp = McpProcess::spawn(addr, &token);
+    mcp_scenario(&["agent-plan"], |mut mcp| {
         let mut line = vec![b'x'; MAX_FRAME_LEN + 1];
         line.push(b'\n');
         mcp.send_bytes(&line);
-        let oversized = mcp.read();
-        assert_eq!(oversized["error"]["code"], -32600);
-        assert_eq!(oversized["id"], Value::Null);
-        assert_eq!(oversized["error"]["message"], "request too large");
-
-        let ping = mcp.send(json!({"jsonrpc":"2.0","id":1,"method":"ping"}));
-        assert_eq!(ping["id"], 1);
-        assert_eq!(ping["result"], json!({}));
+        assert_request_too_large(&mcp.read());
+        assert_pong(&mcp.send(rpc(1, "ping", json!({}))));
         mcp.close_stdin();
-        let trailing = mcp.read_to_eof();
-        assert!(trailing.is_empty());
-        assert_eq!(mcp.child.wait().expect("wait for MCP").code(), Some(0));
+        assert_exits_cleanly(&mut mcp);
     })
-    .await
-    .expect("oversized MCP line scenario");
+    .await;
 }
 
 #[tokio::test]
 async fn mcp_discards_the_rest_of_an_oversized_line() {
-    let (dir, _daemon) = common::start_daemon().await;
-    let mut admin = Client::connect(dir.path()).await.expect("admin client");
-    let (_id, token, addr) = common::new_agent(
-        &mut admin,
-        dir.path(),
-        None,
-        Harness::Generic,
-        Deliver::Hold,
-    )
-    .await;
-    tokio::task::spawn_blocking(move || {
-        let mut mcp = McpProcess::spawn(addr, &token);
+    mcp_scenario(&["agent-plan"], |mut mcp| {
         let line = vec![b'x'; 2 * MAX_FRAME_LEN];
         for chunk in line.chunks(300_000) {
             mcp.send_bytes(chunk);
         }
         mcp.send_bytes(b"\n");
-        let oversized = mcp.read();
-        assert_eq!(oversized["error"]["code"], -32600);
-        assert_eq!(oversized["id"], Value::Null);
-        assert_eq!(oversized["error"]["message"], "request too large");
-
-        let ping = mcp.send(json!({"jsonrpc":"2.0","id":1,"method":"ping"}));
-        assert_eq!(ping["id"], 1);
-        assert_eq!(ping["result"], json!({}));
+        assert_request_too_large(&mcp.read());
+        assert_pong(&mcp.send(rpc(1, "ping", json!({}))));
         mcp.close_stdin();
-        let trailing = mcp.read_to_eof();
-        assert!(trailing.is_empty());
-        assert_eq!(mcp.child.wait().expect("wait for MCP").code(), Some(0));
+        assert_exits_cleanly(&mut mcp);
     })
-    .await
-    .expect("oversized MCP discard scenario");
+    .await;
 }
 
 #[tokio::test]
 async fn mcp_accepts_a_line_at_the_inclusive_limit() {
-    let (dir, _daemon) = common::start_daemon().await;
-    let mut admin = Client::connect(dir.path()).await.expect("admin client");
-    let (_id, token, addr) = common::new_agent(
-        &mut admin,
-        dir.path(),
-        None,
-        Harness::Generic,
-        Deliver::Hold,
-    )
-    .await;
-    tokio::task::spawn_blocking(move || {
-        let mut mcp = McpProcess::spawn(addr, &token);
+    mcp_scenario(&["agent-plan"], |mut mcp| {
         let mut line = vec![b'x'; MAX_FRAME_LEN];
         line.push(b'\n');
         mcp.send_bytes(&line);
@@ -91,98 +60,47 @@ async fn mcp_accepts_a_line_at_the_inclusive_limit() {
         assert_eq!(parse_error["error"]["code"], -32700);
         assert_eq!(parse_error["id"], Value::Null);
         mcp.close_stdin();
-        let trailing = mcp.read_to_eof();
-        assert!(trailing.is_empty());
-        assert_eq!(mcp.child.wait().expect("wait for MCP").code(), Some(0));
+        assert_exits_cleanly(&mut mcp);
     })
-    .await
-    .expect("inclusive MCP limit scenario");
+    .await;
 }
 
 #[tokio::test]
 async fn mcp_reports_an_oversized_line_terminated_by_eof() {
-    let (dir, _daemon) = common::start_daemon().await;
-    let mut admin = Client::connect(dir.path()).await.expect("admin client");
-    let (_id, token, addr) = common::new_agent(
-        &mut admin,
-        dir.path(),
-        None,
-        Harness::Generic,
-        Deliver::Hold,
-    )
-    .await;
-    tokio::task::spawn_blocking(move || {
-        let mut mcp = McpProcess::spawn(addr, &token);
+    mcp_scenario(&["agent-plan"], |mut mcp| {
         mcp.send_bytes(&vec![b'x'; MAX_FRAME_LEN + 1]);
         mcp.close_stdin();
-        let oversized = mcp.read();
-        assert_eq!(oversized["error"]["code"], -32600);
-        assert_eq!(oversized["id"], Value::Null);
-        assert_eq!(oversized["error"]["message"], "request too large");
-
-        let trailing = mcp.read_to_eof();
-        assert!(trailing.is_empty());
-        assert_eq!(mcp.child.wait().expect("wait for MCP").code(), Some(0));
+        assert_request_too_large(&mcp.read());
+        assert_exits_cleanly(&mut mcp);
     })
-    .await
-    .expect("oversized MCP EOF scenario");
+    .await;
 }
 
 #[tokio::test]
 async fn mcp_accepts_an_unterminated_ping_at_eof() {
-    let (dir, _daemon) = common::start_daemon().await;
-    let mut admin = Client::connect(dir.path()).await.expect("admin client");
-    let (_id, token, addr) = common::new_agent(
-        &mut admin,
-        dir.path(),
-        None,
-        Harness::Generic,
-        Deliver::Hold,
-    )
-    .await;
-    tokio::task::spawn_blocking(move || {
-        let mut mcp = McpProcess::spawn(addr, &token);
+    mcp_scenario(&["agent-plan"], |mut mcp| {
         mcp.send_bytes(br#"{"jsonrpc":"2.0","id":1,"method":"ping"}"#);
         mcp.close_stdin();
-        let ping = mcp.read();
-        assert_eq!(ping["id"], 1);
-        assert_eq!(ping["result"], json!({}));
-
-        let trailing = mcp.read_to_eof();
-        assert!(trailing.is_empty());
-        assert_eq!(mcp.child.wait().expect("wait for MCP").code(), Some(0));
+        assert_pong(&mcp.read());
+        assert_exits_cleanly(&mut mcp);
     })
-    .await
-    .expect("unterminated MCP ping scenario");
+    .await;
 }
 
 #[tokio::test]
 async fn mcp_rejects_oversized_send_message_before_daemon_write() {
-    let (dir, _daemon) = common::start_daemon().await;
-    let mut admin = Client::connect(dir.path()).await.expect("admin");
-    let (_, token, addr) = common::new_agent(
-        &mut admin,
-        dir.path(),
-        Some("agent-plan"),
-        Harness::Generic,
-        Deliver::Hold,
-    )
-    .await;
-    tokio::task::spawn_blocking(move || {
-        let mut mcp = McpProcess::spawn(addr, &token);
-        let response = mcp.send(json!({
-            "jsonrpc":"2.0","id":1,"method":"tools/call",
-            "params":{"name":"send_message","arguments":{
-                "to":"a".repeat(2 * 1024 * 1024),"subject":"Subject","message":"Body"
-            }}
-        }));
-        assert_eq!(response["error"]["code"], -32600);
-        assert_eq!(response["id"], Value::Null);
-        assert_eq!(response["error"]["message"], "request too large");
-        let response = mcp.send(json!({
-            "jsonrpc":"2.0","id":2,"method":"tools/call",
-            "params":{"name":"list_agents","arguments":{}}
-        }));
+    mcp_scenario(&["agent-plan"], |mut mcp| {
+        let response = mcp.send(call_tool(
+            1,
+            "send_message",
+            json!({
+                "to": "a".repeat(2 * 1024 * 1024),
+                "subject": "Subject",
+                "message": "Body",
+            }),
+        ));
+        assert_request_too_large(&response);
+        let response = mcp.send(call_tool(2, "list_agents", json!({})));
         assert_eq!(
             tool_result(&response),
             json!({"agents":[
@@ -190,10 +108,7 @@ async fn mcp_rejects_oversized_send_message_before_daemon_write() {
             ]})
         );
         mcp.close_stdin();
-        let trailing = mcp.read_to_eof();
-        assert!(trailing.is_empty());
-        assert_eq!(mcp.child.wait().expect("wait for MCP").code(), Some(0));
+        assert_exits_cleanly(&mut mcp);
     })
-    .await
-    .expect("prewrite boundary scenario");
+    .await;
 }
