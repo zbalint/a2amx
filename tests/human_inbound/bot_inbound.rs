@@ -7,14 +7,7 @@ async fn bot_inbound_rejects_invalid_bot_name_before_other_work() {
     };
     let mut gateway = common::gateway(dir.path(), daemon.addrs()[0]).await;
     for bad in ["", "-a", "Bot:1", "bot:a", "a b", "a_b", &"a".repeat(33)] {
-        let response = gateway
-            .request(Request::BotInbound {
-                to: "unknown@host-a".into(),
-                bot: bad.into(),
-                body: "hello".into(),
-            })
-            .await
-            .unwrap();
+        let response = bot_inbound(&mut gateway, "unknown@host-a", bad, "hello").await;
         assert_eq!(failed_code(response), code::INVALID_CONTENT, "bot={bad:?}");
     }
     daemon.shutdown().await.unwrap();
@@ -22,30 +15,20 @@ async fn bot_inbound_rejects_invalid_bot_name_before_other_work() {
 
 #[tokio::test]
 async fn bot_inbound_requires_active_lease() {
-    let Some((dir, daemon)) = start_confined_daemon().await else {
+    let Some(mut fx) = RemoteFixture::start(Limits::default(), "no-lease-bot-team").await else {
         return;
     };
-    let mut admin = Client::connect(dir.path()).await.unwrap();
-    let fixture = tempfile::tempdir().unwrap();
-    create_confined_with_team(
-        &mut admin,
-        fixture.path(),
-        "no-lease-bot-target",
-        Some(RemoteMode::Both),
-        Some(team_scope("no-lease-bot-team")),
+    fx.target("no-lease-bot-target", RemoteMode::Both).await;
+    let mut gateway = gateway(fx.dir.path(), fx.daemon.addrs()[0]).await;
+    let response = bot_inbound(
+        &mut gateway,
+        "no-lease-bot-target@host-a",
+        "assistant",
+        "hello",
     )
     .await;
-    let mut gateway = common::gateway(dir.path(), daemon.addrs()[0]).await;
-    let response = gateway
-        .request(Request::BotInbound {
-            to: "no-lease-bot-target@host-a".into(),
-            bot: "assistant".into(),
-            body: "hello".into(),
-        })
-        .await
-        .unwrap();
     assert_eq!(failed_code(response), code::NOT_PERMITTED);
-    daemon.shutdown().await.unwrap();
+    fx.shutdown().await;
 }
 
 #[tokio::test]
@@ -112,134 +95,29 @@ async fn queued_bot_message_rechecks_recipient_eligibility_before_delivery() {
 }
 
 #[tokio::test]
-async fn bot_inbound_minute_and_hour_windows_refuse_independently_and_isolate_bots() {
+async fn bot_inbound_minute_window_refuses_the_third_message_and_isolates_a_second_bot() {
     let limits = Limits {
         bot_inbound_per_minute: 2,
         bot_inbound_per_hour: 10,
         ..Limits::default()
     };
-    let Some((dir, daemon)) = start_confined_daemon_with_limits(limits).await else {
+    let Some(mut fx) = RemoteFixture::start(limits, "bot-minute-team").await else {
         return;
     };
-    let mut admin = Client::connect(dir.path()).await.unwrap();
-    let fixture = tempfile::tempdir().unwrap();
-    create_confined_with_team(
-        &mut admin,
-        fixture.path(),
-        "bot-minute-target",
-        Some(RemoteMode::Both),
-        Some(team_scope("bot-minute-team")),
-    )
-    .await;
-    let mut gateway = common::gateway(dir.path(), daemon.addrs()[0]).await;
-    issue_and_redeem(&mut admin, &mut gateway, "bot-minute-team").await;
+    fx.target("bot-minute-target", RemoteMode::Both).await;
+    let mut gateway = fx.pair().await;
+    let to = "bot-minute-target@host-a";
 
     for i in 1..=2 {
-        assert!(matches!(
-            gateway
-                .request(Request::BotInbound {
-                    to: "bot-minute-target@host-a".into(),
-                    bot: "assistant".into(),
-                    body: format!("msg {i}"),
-                })
-                .await
-                .unwrap(),
-            Response::Accepted { .. }
-        ));
+        accepted_id(bot_inbound(&mut gateway, to, "assistant", &format!("msg {i}")).await);
     }
-    let refused = gateway
-        .request(Request::BotInbound {
-            to: "bot-minute-target@host-a".into(),
-            bot: "assistant".into(),
-            body: "msg 3".into(),
-        })
-        .await
-        .unwrap();
+    let refused = bot_inbound(&mut gateway, to, "assistant", "msg 3").await;
     assert_eq!(failed_code(refused), code::RATE_LIMITED);
 
     // Second bot has its own windows.
-    assert!(matches!(
-        gateway
-            .request(Request::BotInbound {
-                to: "bot-minute-target@host-a".into(),
-                bot: "helper".into(),
-                body: "helper msg".into(),
-            })
-            .await
-            .unwrap(),
-        Response::Accepted { .. }
-    ));
-
-    let Response::Messages { messages } = admin
-        .request(Request::ListMessages {
-            session: None,
-            state: None,
-        })
-        .await
-        .unwrap()
-    else {
-        panic!("expected messages");
-    };
-    assert_eq!(messages.len(), 3);
-    daemon.shutdown().await.unwrap();
-
-    // Hour window refuses on its own even when minute limit is higher.
-    let hour_limits = Limits {
-        bot_inbound_per_minute: 10,
-        bot_inbound_per_hour: 2,
-        ..Limits::default()
-    };
-    let Some((dir, daemon)) = start_confined_daemon_with_limits(hour_limits).await else {
-        return;
-    };
-    let mut admin = Client::connect(dir.path()).await.unwrap();
-    let fixture = tempfile::tempdir().unwrap();
-    create_confined_with_team(
-        &mut admin,
-        fixture.path(),
-        "bot-hour-target",
-        Some(RemoteMode::Both),
-        Some(team_scope("bot-hour-team")),
-    )
-    .await;
-    let mut gateway = common::gateway(dir.path(), daemon.addrs()[0]).await;
-    issue_and_redeem(&mut admin, &mut gateway, "bot-hour-team").await;
-
-    for i in 1..=2 {
-        assert!(matches!(
-            gateway
-                .request(Request::BotInbound {
-                    to: "bot-hour-target@host-a".into(),
-                    bot: "assistant".into(),
-                    body: format!("hour {i}"),
-                })
-                .await
-                .unwrap(),
-            Response::Accepted { .. }
-        ));
-    }
-    let refused = gateway
-        .request(Request::BotInbound {
-            to: "bot-hour-target@host-a".into(),
-            bot: "assistant".into(),
-            body: "hour 3".into(),
-        })
-        .await
-        .unwrap();
-    assert_eq!(failed_code(refused), code::RATE_LIMITED);
-
-    let Response::Messages { messages } = admin
-        .request(Request::ListMessages {
-            session: None,
-            state: None,
-        })
-        .await
-        .unwrap()
-    else {
-        panic!("expected messages");
-    };
-    assert_eq!(messages.len(), 2);
-    daemon.shutdown().await.unwrap();
+    accepted_id(bot_inbound(&mut gateway, to, "helper", "helper msg").await);
+    assert_eq!(message_count(&mut fx.admin).await, 3);
+    fx.shutdown().await;
 }
 
 #[tokio::test]
@@ -249,58 +127,22 @@ async fn bot_hour_window_isolates_bots() {
         bot_inbound_per_hour: 2,
         ..Limits::default()
     };
-    let Some((dir, daemon)) = start_confined_daemon_with_limits(limits).await else {
+    let Some(mut fx) = RemoteFixture::start(limits, "hour-iso-team").await else {
         return;
     };
-    let mut admin = Client::connect(dir.path()).await.unwrap();
-    let fixture = tempfile::tempdir().unwrap();
-    create_confined_with_team(
-        &mut admin,
-        fixture.path(),
-        "hour-iso-target",
-        Some(RemoteMode::Both),
-        Some(team_scope("hour-iso-team")),
-    )
-    .await;
-    let mut gateway = common::gateway(dir.path(), daemon.addrs()[0]).await;
-    issue_and_redeem(&mut admin, &mut gateway, "hour-iso-team").await;
+    fx.target("hour-iso-target", RemoteMode::Both).await;
+    let mut gateway = fx.pair().await;
+    let to = "hour-iso-target@host-a";
 
     for i in 1..=2 {
-        assert!(matches!(
-            gateway
-                .request(Request::BotInbound {
-                    to: "hour-iso-target@host-a".into(),
-                    bot: "assistant".into(),
-                    body: format!("a {i}"),
-                })
-                .await
-                .unwrap(),
-            Response::Accepted { .. }
-        ));
+        accepted_id(bot_inbound(&mut gateway, to, "assistant", &format!("a {i}")).await);
     }
-    let refused = gateway
-        .request(Request::BotInbound {
-            to: "hour-iso-target@host-a".into(),
-            bot: "assistant".into(),
-            body: "a 3".into(),
-        })
-        .await
-        .unwrap();
+    let refused = bot_inbound(&mut gateway, to, "assistant", "a 3").await;
     assert_eq!(failed_code(refused), code::RATE_LIMITED);
 
     // Bot B with the same hour limit is still accepted.
-    assert!(matches!(
-        gateway
-            .request(Request::BotInbound {
-                to: "hour-iso-target@host-a".into(),
-                bot: "helper".into(),
-                body: "b 1".into(),
-            })
-            .await
-            .unwrap(),
-        Response::Accepted { .. }
-    ));
-    daemon.shutdown().await.unwrap();
+    accepted_id(bot_inbound(&mut gateway, to, "helper", "b 1").await);
+    fx.shutdown().await;
 }
 
 #[tokio::test]
@@ -309,49 +151,15 @@ async fn bot_budget_is_shared_across_sessions() {
         bot_inbound_per_minute: 1,
         ..Limits::default()
     };
-    let Some((dir, daemon)) = start_confined_daemon_with_limits(limits).await else {
+    let Some(mut fx) = RemoteFixture::start(limits, "shared-bot-team").await else {
         return;
     };
-    let mut admin = Client::connect(dir.path()).await.unwrap();
-    let fixture = tempfile::tempdir().unwrap();
-    create_confined_with_team(
-        &mut admin,
-        fixture.path(),
-        "shared-one",
-        Some(RemoteMode::Both),
-        Some(team_scope("shared-bot-team")),
-    )
-    .await;
-    create_confined_with_team(
-        &mut admin,
-        fixture.path(),
-        "shared-two",
-        Some(RemoteMode::Both),
-        Some(team_scope("shared-bot-team")),
-    )
-    .await;
-    let mut gateway = common::gateway(dir.path(), daemon.addrs()[0]).await;
-    issue_and_redeem(&mut admin, &mut gateway, "shared-bot-team").await;
+    fx.target("shared-one", RemoteMode::Both).await;
+    fx.target("shared-two", RemoteMode::Both).await;
+    let mut gateway = fx.pair().await;
 
-    assert!(matches!(
-        gateway
-            .request(Request::BotInbound {
-                to: "shared-one@host-a".into(),
-                bot: "assistant".into(),
-                body: "to one".into(),
-            })
-            .await
-            .unwrap(),
-        Response::Accepted { .. }
-    ));
-    let refused = gateway
-        .request(Request::BotInbound {
-            to: "shared-two@host-a".into(),
-            bot: "assistant".into(),
-            body: "to two".into(),
-        })
-        .await
-        .unwrap();
+    accepted_id(bot_inbound(&mut gateway, "shared-one@host-a", "assistant", "to one").await);
+    let refused = bot_inbound(&mut gateway, "shared-two@host-a", "assistant", "to two").await;
     assert_eq!(failed_code(refused), code::RATE_LIMITED);
-    daemon.shutdown().await.unwrap();
+    fx.shutdown().await;
 }

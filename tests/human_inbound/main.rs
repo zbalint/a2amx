@@ -38,6 +38,17 @@ async fn human_inbound(gateway: &mut Client, to: &str, body: &str) -> Response {
         .unwrap()
 }
 
+async fn bot_inbound(gateway: &mut Client, to: &str, bot: &str, body: &str) -> Response {
+    gateway
+        .request(Request::BotInbound {
+            to: to.into(),
+            bot: bot.into(),
+            body: body.into(),
+        })
+        .await
+        .unwrap()
+}
+
 fn assert_refused(response: Response, code: &str, message: &str) {
     assert_eq!(failed_code(response.clone()), code);
     assert_eq!(failed_message(response), message);
