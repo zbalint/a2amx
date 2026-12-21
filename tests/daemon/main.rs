@@ -18,32 +18,46 @@ use a2amx::wire::{
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 
-async fn create(client: &mut Client, argv: &[&str], env: Vec<(String, String)>) -> String {
-    match client
-        .request(Request::NewSession(NewSession {
-            argv: argv.iter().map(|s| (*s).to_owned()).collect(),
-            cols: 40,
-            rows: 5,
-            cwd: None,
-            env,
-            reset: vec![],
-            control_from: vec![],
-            watch: vec![],
-            name: None,
-            harness: a2amx::harness::Harness::Generic,
-            deliver: None,
-            heartbeat: None,
-            activity: None,
-            team: None,
-            role: None,
-            remote: None,
-        }))
-        .await
-        .unwrap()
-    {
+/// A generic 40x5 session request with no name, cwd, env, reset, watch or team; callers override
+/// fields with struct update (`NewSession { cols: 0, ..generic_session(&["cat"]) }`).
+fn generic_session(argv: &[&str]) -> NewSession {
+    NewSession {
+        argv: argv.iter().map(|s| (*s).to_owned()).collect(),
+        cols: 40,
+        rows: 5,
+        cwd: None,
+        env: vec![],
+        reset: vec![],
+        control_from: vec![],
+        watch: vec![],
+        name: None,
+        harness: a2amx::harness::Harness::Generic,
+        deliver: None,
+        heartbeat: None,
+        activity: None,
+        team: None,
+        role: None,
+        remote: None,
+    }
+}
+
+/// Creates `session` and returns its id; any other response fails the test with it.
+async fn create_session(client: &mut Client, session: NewSession) -> String {
+    match client.request(Request::NewSession(session)).await.unwrap() {
         Response::Created { session } => session,
         response => panic!("unexpected creation response: {response:?}"),
     }
+}
+
+async fn create(client: &mut Client, argv: &[&str], env: Vec<(String, String)>) -> String {
+    create_session(
+        client,
+        NewSession {
+            env,
+            ..generic_session(argv)
+        },
+    )
+    .await
 }
 
 async fn list(client: &mut Client) -> Vec<SessionSummary> {
