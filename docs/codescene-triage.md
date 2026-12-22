@@ -65,7 +65,7 @@ again. Current rows: `scripts/codescene-count.sh scan --index`. The grouping is 
 - `src/relay_files.rs`: Overall Code Complexity
 - `src/slack/watch.rs`: Overall Code Complexity
 
-## E. Assertion blocks in tests (2-3 specs, by test area)
+## E. Assertion blocks in tests (all candidates, row 31; no spec)
 
 - `tests/codescene_count/scan.rs`: Large Assertion Blocks x6
 - `tests/confine/plan_basics.rs`: Large Assertion Blocks x4
@@ -102,7 +102,7 @@ again. Current rows: `scripts/codescene-count.sh scan --index`. The grouping is 
 - `tests/status_layout.rs`: Code Duplication x2
 - `tests/suggest.rs`: Code Duplication x4
 
-## G. Test helper argument shape (one spec)
+## G. Test helper argument shape (candidates row 32, except `create_confined_*` and `bridged_omp_session`)
 
 - `tests/attach_model/main.rs`: Excess Number of Function Arguments
 - `tests/common/mod.rs`: Excess Number of Function Arguments x3
