@@ -1,6 +1,6 @@
 # CodeScene triage
 
-Triage of the 270 findings left after spec 3j163 (255 after spec 3j164, 245 after spec 3j165, 244 after spec 3j166, 233 after spec 3j167, 228 after spec 3j168, 226 after spec 3j169), grouped by shared cause. One spec takes a whole group or a
+Triage of the 270 findings left after spec 3j163 (255 after spec 3j164, 245 after spec 3j165, 244 after spec 3j166, 233 after spec 3j167, 228 after spec 3j168, 226 after spec 3j169, 221 after spec 3j170), grouped by shared cause. One spec takes a whole group or a
 large part of one, never a single finding. Update the group here when a spec clears or reclassifies its rows; do not triage
 again. Current rows: `scripts/codescene-count.sh scan --index`. The grouping is by path and rule; each spec still reads the code.
 
@@ -163,7 +163,7 @@ again. Current rows: `scripts/codescene-count.sh scan --index`. The grouping is 
 - `tests/privilege.rs`: Bumpy Road Ahead
 - `tests/privilege.rs`: Complex Method
 
-## J. Low cohesion (five files to split: `broker/sessions_and_naming`, `confine/git_dirs_and_roots`, `gateway_background`, `team/plan_and_status`, `team/team_config`; the rest are candidates, row 36)
+## J. Low cohesion (five files split in spec 3j170; the rest are candidates, row 36)
 
 - `tests/attach_cli/viewer.rs`: Low Cohesion
 - `tests/broker/sessions_and_naming.rs`: Low Cohesion

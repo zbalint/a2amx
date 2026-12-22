@@ -199,6 +199,37 @@ fn plan_error(fixture: &Fixture, request: ConfineRequest, what: &str) -> anyhow:
         .expect(what)
 }
 
+fn plan_in(
+    fixture: &Fixture,
+    harness: Harness,
+    cwd: &Path,
+    request: ConfineRequest,
+) -> confine::Plan {
+    confine::plan(&request, harness, cwd, &fixture.host())
+        .unwrap_or_else(|error| panic!("unexpected plan failure for {request:?}: {error}"))
+}
+
+fn assert_writable(plan: &confine::Plan, path: &Path) {
+    let canonical = path.canonicalize().expect("canonical path");
+    assert!(
+        plan.writable.contains(&canonical),
+        "expected {} to be writable",
+        path.display()
+    );
+}
+
+fn plan_refusal(
+    fixture: &Fixture,
+    harness: Harness,
+    cwd: &Path,
+    request: ConfineRequest,
+) -> String {
+    match confine::plan(&request, harness, cwd, &fixture.host()) {
+        Ok(_) => panic!("unexpected plan success for {request:?}"),
+        Err(error) => error.to_string(),
+    }
+}
+
 fn argv_has(argv: &[String], sequence: &[&str]) -> bool {
     argv.windows(sequence.len())
         .any(|window| window == sequence)
@@ -206,7 +237,7 @@ fn argv_has(argv: &[String], sequence: &[&str]) -> bool {
 
 mod bwrap_probe_messages;
 mod git_config_case;
-mod git_dirs_and_roots;
+mod git_dirs;
 mod grant_dir_reasons;
 mod grant_writes_and_create;
 mod grants_links_and_env;
@@ -222,4 +253,5 @@ mod paths_and_git_config;
 mod plan_basics;
 mod plan_limits;
 mod real_bwrap;
+mod roots_and_symlinks;
 mod wrap_and_sockets;

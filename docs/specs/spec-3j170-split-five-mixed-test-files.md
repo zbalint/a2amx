@@ -82,3 +82,16 @@ directory writable). Two helpers, the only body changes in this spec:
 
 Every assertion and expected value stays. Acceptance section 5 then requires no added finding; if one
 of these remains after its helper, that helper is reverted and the finding is reported.
+
+## Review record
+
+Models: architect Claude Sonnet 5.6; consultant Codex CLI (model not stated); developer Antigravity CLI, Gemini Helium (Medium); tester OMP, opencode-go/deepseek-v4.1-flash. BLOCKED cycles: 0; amendments: 1.
+
+| Found at | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| Draft review | consultant | Both confine halves call three helpers the draft gave no home, outside the edit scope | `tests/confine/main.rs` added to section 2 and the scope |
+| Draft review | consultant | The tester check ("every item in exactly one new file") excluded items kept in retained files | Section 4 rewritten |
+| Draft review | consultant | `primitives.rs` was a vague name; the broker file kept two subjects | Named `gateway_proc.rs`; `message_status.rs` added |
+| Architect review | architect (scan) | The smaller files showed four duplication findings the large files hid; the draft allowed only a move | Amendment 1: two named helpers, all four gone |
+
+Tester: no findings. Architect: full suite 2359 passed. CodeScene 226 to 221, none added. The five splits and both helpers are `engineering`.

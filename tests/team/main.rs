@@ -43,13 +43,15 @@ fn parse_error(text: &str, dir: &str) -> String {
     error.to_string()
 }
 
+mod activity_config;
+mod confine_config;
 mod dry_run;
 mod global_guard;
 mod lifecycle;
 mod parse_and_guards;
 mod parse_sessions;
-mod plan_and_status;
+mod plan;
 mod reset_and_validation;
-mod team_config;
+mod status;
 mod team_file_lookup;
 mod validation_errors;
