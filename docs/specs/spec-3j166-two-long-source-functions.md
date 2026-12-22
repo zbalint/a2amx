@@ -1,0 +1,35 @@
+# Spec 3j166: two long source functions
+
+## 0. Status
+
+LOCKED after the consultant pre-lock review. Context `a2amx-3j166-2026-12-22`. Location: main checkout `/home/zbalint/workspace/a2amx`, branch `develop`, base `2b886b6`. Scan baseline: 245 findings. `AGENTS.md` carries an uncommitted edit of the owner's: do not touch or stage it.
+
+Scope (may edit): `src/config/daemon_file.rs`, `src/session/spawn.rs`, `docs/codescene-triage.md`. No test file changes.
+
+## 1. Why
+
+The two Large Method rows left in group D of `docs/codescene-triage.md`. Behavior-preserving. A bug found is reported, not fixed. The other four group D rows are file-level or a public signature and are not in this spec.
+
+## 2. Target shape
+
+| File | Change |
+| --- | --- |
+| `src/config/daemon_file.rs` | `resolve_limits` binds two local closures over `path`, `counter(key, default, value)` for `resolve_counter` and `seconds(key, default, text)` for `resolve_seconds`, and uses them for the ten fields. Same keys, same defaults, same evaluation order (the first bad key in today's order is the one reported), same `Source` array order. |
+| `src/session/spawn.rs` | `fn run_pty(opened: OpenedPty, shared: Arc<Shared>) -> RunningPty`, where `RunningPty { input, master, pid, drop_requested, child_done }`: the input channel (256) and the writer, reader and monitor threads, spawned in that order, with `run_pty` destructuring `opened` on entry. `Session::spawn` keeps validation, `open_pty`, `started`, `Shared::new` and builds `Self`. |
+
+## 3. Claims
+
+| Claim | Where | How verified |
+| --- | --- | --- |
+| `resolve_counter` takes `u32`, `resolve_seconds` `u64`, so one closure each type-checks | `src/config/daemon_file.rs` | read |
+| Nothing between `open_pty` and the three thread starts returns an error. A panic there (thread creation) would drop the PTY parts in another order; that path is not preserved and not tested | `src/session/spawn.rs` | read |
+
+## 4. Verification (tester)
+
+Line by line comparison of the ten key, default and value triples and of the thread wiring (which clone goes to which thread), then mutants in a scratch snapshot: swap two keys, swap two `Source` entries, give the monitor a fresh `drop_requested` flag, pass the reader a disconnected reply sender. All are isolated: none touches a path that re-executes the binary. Survivors are classified.
+
+## 5. Acceptance
+
+- `cargo test` passes; clippy `--all-targets -- -D warnings`, `cargo fmt --check`, `git diff --check` clean.
+- No test file changes; no new suppression.
+- Architect: CodeScene scan of the staged tree: no row added. Group D in `docs/codescene-triage.md` is updated in the implementation commit.
