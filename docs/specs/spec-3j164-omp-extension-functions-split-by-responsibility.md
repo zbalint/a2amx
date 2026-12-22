@@ -70,3 +70,19 @@ The section 2 shape leaves 11 of the 18 rows (probed on the developer's diff): m
 - Module level `lastStderrTail(buffer)` (the last line of the tail text, as today) and `wantsRespawn(state, code, signal)`, used by `finishBridge`.
 
 Anything still flagged after this is reported, not split further.
+
+## Amendment 2 (a regression in the refusal path, and tests for the gaps)
+
+**F1 (tester).** `handleRefused` notifies on `state.final`, which persists. A final refusal followed by the duplicate-attachment refusal on the same bridge raises a second notice; the base code did not. The section 2 words "for final refusals only" mean the refusal being handled: decide by the current reason, never by the flag. The section 2 sentence on resets being ahead of the call does not apply to `shutdown`, where `bridgeReady = false` stays after the call, as before.
+
+**Tests.** The scope now also includes `tests/omp_extension/` (`*.test.mjs`, and `harness.mjs` or `fake_bridge.mjs` only where a test needs a seam). One named test each, none grown into an existing test:
+
+1. A final refusal, then a duplicate-attachment refusal on the same bridge: one notice.
+2. Two different final refusals on one bridge: two notices (the keys differ).
+3. A receipt that arrives during a delivery while another envelope heads the FIFO.
+4. No head is dropped while the host has pending messages.
+5. A `null` or typeless frame is ignored.
+6. The cannot-reach-daemon notice carries the last line of multi-line stderr with a trailing newline.
+7. A clean exit (code 0) after a duplicate-attachment refusal respawns.
+
+Characterization: every new test must also pass against the base extension (`git show 330aec7:extension/omp.ts`, rendered into a scratch file and run through `A2AMX_TEST_EXTENSION`), and test 1 must fail against the current diff before the fix. A case that cannot be reached through the harness is reported, not forced. The two deliveries in tests 3 and 4 need the same-stream barrier the other tests use; never assert absence after a sleep.
