@@ -224,12 +224,12 @@ async fn gateway_4007_and_4009_clear_session_and_grow_identify_gaps() {
     );
 }
 
-#[tokio::test]
-async fn gateway_resume_seq_tracks_filtered_message_dispatch() {
+async fn resume_after_dispatch(dispatch: serde_json::Value) -> serde_json::Value {
     let resume = Arc::new(Mutex::new(None));
     let resume_slot = Arc::clone(&resume);
     let fake = ws_fake(2, move |index, mut socket| {
         let resume_slot = Arc::clone(&resume_slot);
+        let dispatch = dispatch.clone();
         async move {
             hello(&mut socket, 100).await;
             let handshake = next_json(&mut socket).await.unwrap();
@@ -240,11 +240,7 @@ async fn gateway_resume_seq_tracks_filtered_message_dispatch() {
                     json!({"op":0,"s":1,"t":"READY","d":{"session_id":"session"}}),
                 )
                 .await;
-                send_json(
-                    &mut socket,
-                    json!({"op":0,"s":7,"t":"MESSAGE_CREATE","d":{"guild_id":"123","id":"not-numeric","channel_id":"1","author":{"id":"a"},"content":"ignored"}}),
-                )
-                .await;
+                send_json(&mut socket, dispatch).await;
                 let _ = socket.send(Message::Close(None)).await;
             } else {
                 *resume_slot.lock().unwrap() = Some(handshake);
@@ -273,61 +269,19 @@ async fn gateway_resume_seq_tracks_filtered_message_dispatch() {
     })
     .await
     .unwrap();
-    let resume = resume.lock().unwrap().clone().unwrap();
+    resume.lock().unwrap().clone().unwrap()
+}
+
+#[tokio::test]
+async fn gateway_resume_seq_tracks_filtered_message_dispatch() {
+    let resume = resume_after_dispatch(json!({"op":0,"s":7,"t":"MESSAGE_CREATE","d":{"guild_id":"123","id":"not-numeric","channel_id":"1","author":{"id":"a"},"content":"ignored"}})).await;
     assert_eq!(resume["op"], 6);
     assert_eq!(resume["d"]["seq"], 7);
 }
 
 #[tokio::test]
 async fn gateway_resume_seq_tracks_other_dispatch() {
-    let resume = Arc::new(Mutex::new(None));
-    let resume_slot = Arc::clone(&resume);
-    let fake = ws_fake(2, move |index, mut socket| {
-        let resume_slot = Arc::clone(&resume_slot);
-        async move {
-            hello(&mut socket, 100).await;
-            let handshake = next_json(&mut socket).await.unwrap();
-            if index == 0 {
-                assert_eq!(handshake["op"], 2);
-                send_json(
-                    &mut socket,
-                    json!({"op":0,"s":1,"t":"READY","d":{"session_id":"session"}}),
-                )
-                .await;
-                send_json(
-                    &mut socket,
-                    json!({"op":0,"s":8,"t":"CHANNEL_CREATE","d":{}}),
-                )
-                .await;
-                let _ = socket.send(Message::Close(None)).await;
-            } else {
-                *resume_slot.lock().unwrap() = Some(handshake);
-                let _ = socket
-                    .send(Message::Close(Some(CloseFrame {
-                        code: tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode::from(4004_u16),
-                        reason: "auth".into(),
-                    })))
-                    .await;
-            }
-        }
-    })
-    .await;
-    let mut config = DiscordConfig::new("token".into(), "123".into());
-    config.gateway_url = fake.url.clone();
-    config.reconnect_base = Duration::from_millis(1);
-    let discord = Discord::new(config);
-    let _watch = discord.watch();
-    timeout(Duration::from_secs(1), async {
-        loop {
-            if resume.lock().unwrap().is_some() {
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(2)).await;
-        }
-    })
-    .await
-    .unwrap();
-    let resume = resume.lock().unwrap().clone().unwrap();
+    let resume = resume_after_dispatch(json!({"op":0,"s":8,"t":"CHANNEL_CREATE","d":{}})).await;
     assert_eq!(resume["op"], 6);
     assert_eq!(resume["d"]["seq"], 8);
 }

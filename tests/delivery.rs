@@ -116,12 +116,7 @@ impl Case {
                     panic!("fake exited")
                 };
                 mirror.feed(&bytes);
-                let screen = mirror.screen();
-                if screen.modes.bracketed_paste
-                    && screen.cursor.visible
-                    && screen.cell(2, 0).ch == '❯'
-                    && screen.cell(3, 0).ch == '─'
-                {
+                if common::composer_is_ready(&mirror.screen()) {
                     break;
                 }
             }

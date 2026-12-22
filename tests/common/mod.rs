@@ -13,6 +13,7 @@ pub mod remote_fixture;
 use a2amx::client::Client;
 use a2amx::confine::ConfineRequest;
 use a2amx::daemon::{Daemon, DaemonConfig};
+use a2amx::emulator::Screen;
 use a2amx::harness::{Deliver, Harness};
 use a2amx::messaging::{Limits, RemoteMode, TeamScope};
 use a2amx::wire::{NewSession, Request, Response};
@@ -535,4 +536,11 @@ pub async fn fake_send_frame(stream: &mut TcpStream, payload: &[u8]) -> anyhow::
     stream.write_u32(payload.len() as u32).await?;
     stream.write_all(payload).await?;
     Ok(())
+}
+
+pub fn composer_is_ready(screen: &Screen) -> bool {
+    screen.modes.bracketed_paste
+        && screen.cursor.visible
+        && screen.cell(2, 0).ch == '❯'
+        && screen.cell(3, 0).ch == '─'
 }

@@ -59,3 +59,20 @@ Also compare each removed block with the helper that replaces it, value for valu
   pass with `A2AMX_REQUIRE_NODE=1`; the number of tests is unchanged.
 - `scripts/codescene-count.sh` scan and compare against the base show no new finding. The findings on
   the changed tests are expected to clear; one that remains is reported, not worked around.
+
+## Amendment 1: item 4 is dropped
+
+With `accepted_hold_and_quota` the scan reports a new String Heavy Function Arguments finding on
+`tests/quota/daemon_limits.rs` and clears nothing there. `tests/quota/daemon_limits.rs` stays as it
+was and leaves the scope; its mutant in section 4 goes with it.
+## Review record
+
+Models: architect Claude Sonnet 5.6; consultant Codex CLI (model not stated); developer Antigravity CLI, Gemini Helium (Medium); tester OMP, opencode-go/deepseek-v4.1-flash. BLOCKED cycles: 0; amendments: 1.
+
+| Found at | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| Architect review | architect (scan) | The fourth helper added a String Heavy finding and cleared nothing | Amendment 1: reverted |
+| Architect review | architect | Loosening `composer_is_ready` survives `delivery` and `hook` | Debt ledger |
+| Architect review | architect (scan) | Section 5 expected the findings on every changed test to clear; the five `agy_status.rs` duplications remain | Recorded, candidate row 34 |
+
+Result: CodeScene 233 to 228, none added. All three helpers are `engineering`.

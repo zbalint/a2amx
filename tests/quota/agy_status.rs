@@ -1,9 +1,8 @@
 use super::*;
 
-#[test]
-fn agy_status_selects_model_group_windows() {
-    let input = serde_json::json!({
-        "model": {"id": "gemini-3.8-flash-low"},
+fn status_with_every_group(model_id: &str) -> serde_json::Value {
+    serde_json::json!({
+        "model": {"id": model_id},
         "quota": {
             "3p-5h": {"remaining_fraction": 0.4, "reset_time": "2026-11-14T20:00:00Z", "reset_in_seconds": 100},
             "3p-weekly": {"remaining_fraction": 0.9, "reset_time": "2026-11-14T20:00:00Z", "reset_in_seconds": 200},
@@ -12,7 +11,12 @@ fn agy_status_selects_model_group_windows() {
             "gemini-argon-wtu-weekly": {"remaining_fraction": 0.8, "reset_time": "2026-11-14T20:00:00Z", "reset_in_seconds": 500},
             "ignored": {"remaining_fraction": 0.01, "reset_in_seconds": 1}
         }
-    });
+    })
+}
+
+#[test]
+fn agy_status_selects_model_group_windows() {
+    let input = status_with_every_group("gemini-3.8-flash-low");
     assert_eq!(
         quota::from_agy_status(&input, 1000),
         Some(quota::ClaudeRateLimits {
@@ -30,17 +34,7 @@ fn agy_status_selects_model_group_windows() {
 
 #[test]
 fn agy_status_display_claude_selects_model_group_windows() {
-    let input = serde_json::json!({
-        "model": {"id": "Claude Opus 5.5 (Low)"},
-        "quota": {
-            "3p-5h": {"remaining_fraction": 0.4, "reset_time": "2026-11-14T20:00:00Z", "reset_in_seconds": 100},
-            "3p-weekly": {"remaining_fraction": 0.9, "reset_time": "2026-11-14T20:00:00Z", "reset_in_seconds": 200},
-            "gemini-5h": {"remaining_fraction": 0.763, "reset_time": "2026-11-14T20:00:00Z", "reset_in_seconds": 300},
-            "gemini-weekly": {"remaining_fraction": 0.9, "reset_time": "2026-11-14T20:00:00Z", "reset_in_seconds": 400},
-            "gemini-argon-wtu-weekly": {"remaining_fraction": 0.8, "reset_time": "2026-11-14T20:00:00Z", "reset_in_seconds": 500},
-            "ignored": {"remaining_fraction": 0.01, "reset_in_seconds": 1}
-        }
-    });
+    let input = status_with_every_group("Claude Opus 5.5 (Low)");
     assert_eq!(
         quota::from_agy_status(&input, 1000),
         Some(quota::ClaudeRateLimits {
@@ -58,17 +52,7 @@ fn agy_status_display_claude_selects_model_group_windows() {
 
 #[test]
 fn agy_status_display_gpt_selects_model_group_windows() {
-    let input = serde_json::json!({
-        "model": {"id": "GPT-OSS 120B (Medium)"},
-        "quota": {
-            "3p-5h": {"remaining_fraction": 0.4, "reset_time": "2026-11-14T20:00:00Z", "reset_in_seconds": 100},
-            "3p-weekly": {"remaining_fraction": 0.9, "reset_time": "2026-11-14T20:00:00Z", "reset_in_seconds": 200},
-            "gemini-5h": {"remaining_fraction": 0.763, "reset_time": "2026-11-14T20:00:00Z", "reset_in_seconds": 300},
-            "gemini-weekly": {"remaining_fraction": 0.9, "reset_time": "2026-11-14T20:00:00Z", "reset_in_seconds": 400},
-            "gemini-argon-wtu-weekly": {"remaining_fraction": 0.8, "reset_time": "2026-11-14T20:00:00Z", "reset_in_seconds": 500},
-            "ignored": {"remaining_fraction": 0.01, "reset_in_seconds": 1}
-        }
-    });
+    let input = status_with_every_group("GPT-OSS 120B (Medium)");
     assert_eq!(
         quota::from_agy_status(&input, 1000),
         Some(quota::ClaudeRateLimits {
@@ -86,17 +70,7 @@ fn agy_status_display_gpt_selects_model_group_windows() {
 
 #[test]
 fn agy_status_display_argon_selects_model_group_windows() {
-    let input = serde_json::json!({
-        "model": {"id": "Gemini 4 Argon (Medium)"},
-        "quota": {
-            "3p-5h": {"remaining_fraction": 0.4, "reset_time": "2026-11-14T20:00:00Z", "reset_in_seconds": 100},
-            "3p-weekly": {"remaining_fraction": 0.9, "reset_time": "2026-11-14T20:00:00Z", "reset_in_seconds": 200},
-            "gemini-5h": {"remaining_fraction": 0.763, "reset_time": "2026-11-14T20:00:00Z", "reset_in_seconds": 300},
-            "gemini-weekly": {"remaining_fraction": 0.9, "reset_time": "2026-11-14T20:00:00Z", "reset_in_seconds": 400},
-            "gemini-argon-wtu-weekly": {"remaining_fraction": 0.8, "reset_time": "2026-11-14T20:00:00Z", "reset_in_seconds": 500},
-            "ignored": {"remaining_fraction": 0.01, "reset_in_seconds": 1}
-        }
-    });
+    let input = status_with_every_group("Gemini 4 Argon (Medium)");
     assert_eq!(
         quota::from_agy_status(&input, 1000),
         Some(quota::ClaudeRateLimits {
@@ -111,17 +85,7 @@ fn agy_status_display_argon_selects_model_group_windows() {
 
 #[test]
 fn agy_status_display_gemini_selects_model_group_windows() {
-    let input = serde_json::json!({
-        "model": {"id": "Gemini 3.8 Flash (Medium)"},
-        "quota": {
-            "3p-5h": {"remaining_fraction": 0.4, "reset_time": "2026-11-14T20:00:00Z", "reset_in_seconds": 100},
-            "3p-weekly": {"remaining_fraction": 0.9, "reset_time": "2026-11-14T20:00:00Z", "reset_in_seconds": 200},
-            "gemini-5h": {"remaining_fraction": 0.763, "reset_time": "2026-11-14T20:00:00Z", "reset_in_seconds": 300},
-            "gemini-weekly": {"remaining_fraction": 0.9, "reset_time": "2026-11-14T20:00:00Z", "reset_in_seconds": 400},
-            "gemini-argon-wtu-weekly": {"remaining_fraction": 0.8, "reset_time": "2026-11-14T20:00:00Z", "reset_in_seconds": 500},
-            "ignored": {"remaining_fraction": 0.01, "reset_in_seconds": 1}
-        }
-    });
+    let input = status_with_every_group("Gemini 3.8 Flash (Medium)");
     assert_eq!(
         quota::from_agy_status(&input, 1000),
         Some(quota::ClaudeRateLimits {
