@@ -33,3 +33,7 @@ Line by line comparison of the ten key, default and value triples and of the thr
 - `cargo test` passes; clippy `--all-targets -- -D warnings`, `cargo fmt --check`, `git diff --check` clean.
 - No test file changes; no new suppression.
 - Architect: CodeScene scan of the staged tree: no row added. Group D in `docs/codescene-triage.md` is updated in the implementation commit.
+
+## Amendment 1: `resolve_limits` stays as it is
+
+The closure shape left `resolve_limits` at 79 lines, so it cleared nothing and was not clearly easier to read. The function is one flat mapping of ten config keys to ten fields; a split would hand a bag of values between helpers. The `daemon_file.rs` change is reverted and the Large Method row is recorded as a false-positive candidate in `docs/cs-false-positive-candidates.md`. Only the `spawn.rs` change remains, and the config key mutants of section 4 are not needed.
