@@ -176,3 +176,75 @@ test("17 tools throw before ready and reject on disconnect or timeout", async (t
   mock.timers.tick(1);
   await assert.rejects(pending, { message: "A2AMX did not answer in time" });
 });
+
+// The ack of a later delivery proves the extension has handled both refusals.
+async function noticesAfterRefusals(t, reasons) {
+  const server = await startServer();
+  const { h, connection } = await connected(server);
+  t.after(async () => h.teardown());
+  for (const reason of reasons) server.send(connection, { type: "refused", reason });
+  const ack = server.waitForNewFrame(connection, (frame) => frame.type === "ack", connection.frames.length);
+  server.send(connection, { type: "deliver", id: "barrier", envelope: "barrier" });
+  await ack;
+  return h.ctx.notifications.map((notice) => notice.message);
+}
+
+test("duplicate refusal after a final refusal does not notify again", async (t) => {
+  const notices = await noticesAfterRefusals(t, ["protocol_mismatch", "a bridge is already attached to this session"]);
+  assert.deepEqual(notices, ["A2AMX and this OMP extension disagree on the protocol version; update A2AMX."]);
+});
+
+test("two different final refusals on one bridge each notify once", async (t) => {
+  const notices = await noticesAfterRefusals(t, ["protocol_mismatch", "session is not an omp session"]);
+  assert.deepEqual(notices, [
+    "A2AMX and this OMP extension disagree on the protocol version; update A2AMX.",
+    "This session was not started with a2amx new --harness omp.",
+  ]);
+});
+
+test("null and typeless frames from the bridge are ignored", async (t) => {
+  const server = await startServer();
+  const { h, connection } = await ready(server);
+  t.after(async () => h.teardown());
+  const before = connection.frames.length;
+  server.send(connection, null);
+  server.send(connection, {});
+  server.send(connection, { type: 123 });
+  h.ctx.idle = false;
+  const barrier = server.waitForNewFrame(connection, (frame) => frame.type === "state" && frame.idle === false, before);
+  await h.pi.emit("turn_start", {}, h.ctx);
+  await barrier;
+  assert.equal(connection.frames.length, before + 1);
+  assert.equal(h.ctx.notifications.length, 0);
+});
+
+test("cannot reach daemon notice carries last line of multi-line stderr", async (t) => {
+  enableTimers(mock);
+  const server = await startServer();
+  const { h } = await connected(server, { env: { FAKE_BRIDGE_STDERR: "first line\nsecond line\n" } });
+  t.after(async () => h.teardown());
+  for (let number = 1; number <= 10; number += 1) {
+    server.close(server.connections[number - 1]);
+    await h.waitForBridgeExit(number);
+    mock.timers.tick(Math.min(300 * 2 ** (number - 1), 5000));
+    await server.waitForConnection(number + 1);
+  }
+  assert.deepEqual(h.ctx.notifications.map((notice) => notice.message), [
+    "A2AMX cannot reach its daemon (second line); still retrying.",
+  ]);
+});
+
+test("clean exit after duplicate attachment refusal still respawns", async (t) => {
+  enableTimers(mock);
+  const server = await startServer();
+  const { h, connection } = await connected(server, { env: { FAKE_BRIDGE_CLOSE_CODE: "0" } });
+  t.after(async () => h.teardown());
+  server.send(connection, { type: "refused", reason: "a bridge is already attached to this session" });
+  server.close(connection);
+  await h.waitForBridgeExit(1);
+  mock.timers.tick(299);
+  assert.equal(server.connections.length, 1);
+  mock.timers.tick(1);
+  await server.waitForConnection(2);
+  assert.equal(h.ctx.notifications.length, 0);
+});

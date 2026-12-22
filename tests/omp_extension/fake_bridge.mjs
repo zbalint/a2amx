@@ -25,7 +25,16 @@ socket.on("connect", () => {
     }
   });
 });
+const closeCode = process.env.FAKE_BRIDGE_CLOSE_CODE ? Number(process.env.FAKE_BRIDGE_CLOSE_CODE) : 1;
+const exitWithStderr = (code) => {
+  const text = process.env.FAKE_BRIDGE_STDERR;
+  if (text) {
+    process.stderr.write(text, () => finish(code));
+  } else {
+    finish(code);
+  }
+};
 socket.on("data", (chunk) => process.stdout.write(chunk));
-socket.on("close", () => finish(1));
+socket.on("close", () => exitWithStderr(closeCode));
 socket.on("error", () => finish(1));
 process.stdin.on("error", () => finish(1));

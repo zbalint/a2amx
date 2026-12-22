@@ -1,6 +1,6 @@
 # CodeScene triage
 
-Triage of the 270 findings left after spec 3j163, grouped by shared cause. One spec takes a whole group or a
+Triage of the 270 findings left after spec 3j163 (255 after spec 3j164), grouped by shared cause. One spec takes a whole group or a
 large part of one, never a single finding. Update the group here when a spec clears or reclassifies its rows; do not triage
 again. Current rows: `scripts/codescene-count.sh scan --index`. The grouping is by path and rule; each spec still reads the code.
 
@@ -8,7 +8,7 @@ again. Current rows: `scripts/codescene-count.sh scan --index`. The grouping is 
 | --- | --- | --- |
 | A | 41 | Already in docs/cs-false-positive-candidates.md (no spec; owner decides at the end) |
 | B | 12 | slack watch tests: candidate row 11 predates the file split; re-verify first |
-| C | 18 | extension/omp.ts (one spec) |
+| C | 3 | extension/omp.ts (done, 3j164) |
 | D | 16 | Function-level findings in src/ and build.rs (1-2 specs) |
 | E | 64 | Assertion blocks in tests (2-3 specs, by test area) |
 | F | 41 | Duplicated test scenarios (2-3 specs) |
@@ -52,11 +52,9 @@ again. Current rows: `scripts/codescene-count.sh scan --index`. The grouping is 
 - `tests/slack/watch/events.rs`: Code Duplication x4
 - `tests/slack/watch/reconnect.rs`: Code Duplication x2
 
-## C. extension/omp.ts (one spec)
+## C. extension/omp.ts (done in spec 3j164; 3 rows left and accepted)
 
-- `extension/omp.ts`: Bumpy Road Ahead
-- `extension/omp.ts`: Complex Conditional x8
-- `extension/omp.ts`: Complex Method x8
+- `extension/omp.ts`: Complex Method x2 (`expireReceipts` and the `session_start` handler, both cc 9)
 - `extension/omp.ts`: Overall Code Complexity
 
 ## D. Function-level findings in src/ and build.rs (1-2 specs)

@@ -11,19 +11,92 @@ function firstContentText(content) {
   return String(first ?? "");
 }
 
-function receiptText(message) {
-  if (message?.role !== "user" || message.attribution !== "agent") {
-    return null;
-  }
-  if (typeof message.content === "string") return message.content;
-  if (!Array.isArray(message.content)) return null;
+function isAgentPrompt(message) {
+  return message?.role === "user" && message.attribution === "agent";
+}
+
+function joinedTextParts(content) {
   let text = "";
-  for (const part of message.content) {
+  for (const part of content) {
     if (part?.type === "text" && typeof part.text === "string") {
       text += part.text;
     }
   }
   return text;
+}
+
+function receiptText(message) {
+  if (!isAgentPrompt(message)) return null;
+  if (typeof message.content === "string") return message.content;
+  if (!Array.isArray(message.content)) return null;
+  return joinedTextParts(message.content);
+}
+
+function missingApis(pi, sessionContext) {
+  const required = [
+    ["sendUserMessage", pi?.sendUserMessage],
+    ["registerTool", pi?.registerTool],
+    ["isIdle", sessionContext?.isIdle],
+    ["hasPendingMessages", sessionContext?.hasPendingMessages],
+    ["getEditorText", sessionContext?.ui?.getEditorText],
+  ];
+  return required
+    .filter(([, value]) => typeof value !== "function")
+    .map(([name]) => name);
+}
+
+function errorTail(error) {
+  return String(error?.message ?? error).slice(-2048);
+}
+
+function missingEnvironmentName(environment) {
+  for (const name of ["A2AMX_BIN", "A2AMX_ADDR", "A2AMX_TOKEN"]) {
+    if (typeof environment[name] !== "string" || environment[name].length === 0) {
+      return name;
+    }
+  }
+  return undefined;
+}
+
+function refusalNotice(reason) {
+  if (reason === "protocol_mismatch") {
+    return [
+      "protocol_mismatch",
+      "A2AMX and this OMP extension disagree on the protocol version; update A2AMX.",
+    ];
+  }
+  if (reason.startsWith("missing_apis: ")) {
+    return [
+      "missing_apis",
+      `A2AMX needs OMP features this OMP version lacks (${reason.slice("missing_apis: ".length)}); update A2AMX or OMP.`,
+    ];
+  }
+  if (reason === "session is not an omp session") {
+    return [
+      "non_omp_session",
+      "This session was not started with a2amx new --harness omp.",
+    ];
+  }
+  return [`refused:${reason}`, reason];
+}
+
+function sameState(a, b) {
+  return (
+    a.idle === b.idle &&
+    a.pending === b.pending &&
+    a.draft === b.draft &&
+    a.queue === b.queue &&
+    a.host_pending === b.host_pending &&
+    a.provider === b.provider
+  );
+}
+
+function lastStderrTail(buffer) {
+  return buffer.toString("utf8").replace(/[\r\n]+$/, "").split("\n").pop();
+}
+
+function wantsRespawn(state, code, signal) {
+  return state.retryOnClose || code !== 0 || signal !== null;
 }
 
 function parseStderr(state, chunk) {
@@ -60,20 +133,6 @@ export default function a2amxExtension(pi) {
     if (notified.has(reason)) return;
     notified.add(reason);
     ctx.ui.notify(message, "error");
-  }
-
-  function missingApis(sessionContext) {
-    const missing = [];
-    if (typeof pi?.sendUserMessage !== "function") missing.push("sendUserMessage");
-    if (typeof pi?.registerTool !== "function") missing.push("registerTool");
-    if (typeof sessionContext?.isIdle !== "function") missing.push("isIdle");
-    if (typeof sessionContext?.hasPendingMessages !== "function") {
-      missing.push("hasPendingMessages");
-    }
-    if (typeof sessionContext?.ui?.getEditorText !== "function") {
-      missing.push("getEditorText");
-    }
-    return missing;
   }
 
   function safeDraft() {
@@ -125,6 +184,11 @@ export default function a2amxExtension(pi) {
     }
   }
 
+  function stopBridgeWork() {
+    stopPoll();
+    rejectPendingCalls();
+  }
+
   function handleMcpResponse(response) {
     if (!response) return;
     const id = response.id;
@@ -166,29 +230,33 @@ export default function a2amxExtension(pi) {
     }
   }
 
+  function takeLateReceipt(text) {
+    const index = late.findIndex(
+      (entry) => entry.envelope === text && Date.now() - entry.droppedAt < 120000,
+    );
+    if (index < 0) return false;
+    const [entry] = late.splice(index, 1);
+    sendReceipt(entry.id);
+    reportState(false);
+    return true;
+  }
+
+  function deferReceipt(text) {
+    const expected = fifo.length > 0 ? fifo[0].envelope : delivering.envelope;
+    if (text === expected) {
+      deferredReceipts.push(text);
+    }
+  }
+
   function handleReceiptText(text) {
     if (text === null) return;
-    if (fifo.length === 0 || text !== fifo[0].envelope) {
-      const index = late.findIndex(
-        (entry) => entry.envelope === text && Date.now() - entry.droppedAt < 120000,
-      );
-      if (index >= 0) {
-        const [entry] = late.splice(index, 1);
-        sendReceipt(entry.id);
-        reportState(false);
-        return;
-      }
-    }
+    const isHead = fifo.length > 0 && text === fifo[0].envelope;
+    if (!isHead && takeLateReceipt(text)) return;
     if (delivering) {
-      if (
-        (fifo.length > 0 && text === fifo[0].envelope) ||
-        (fifo.length === 0 && delivering.envelope === text)
-      ) {
-        deferredReceipts.push(text);
-      }
+      deferReceipt(text);
       return;
     }
-    if (fifo.length === 0 || text !== fifo[0].envelope) return;
+    if (!isHead) return;
     const entry = fifo.shift();
     sendReceipt(entry.id);
     reportState(false);
@@ -206,23 +274,23 @@ export default function a2amxExtension(pi) {
     drainDeferredReceipts();
   }
 
-  function reportState(force) {
-    const now = Date.now();
+  function pruneLate(now) {
     while (late.length > 0 && now - late[0].droppedAt >= 120000) late.shift();
-    const state = bridge;
-    if (!bridgeReady || !isCurrentBridge(state) || (delivering && !force)) return;
+  }
 
-    const idle = ctx.isIdle();
-    const hasPending = ctx.hasPendingMessages();
+  function expireReceipts(now, hasPending) {
     if (hasPending && fifo.length > 0) fifo[0].sawPending = true;
-    if (!delivering && !hasPending && fifo.length > 0 && fifo[0].sawPending) {
+    if (delivering || hasPending) return;
+    if (fifo[0]?.sawPending) {
       dropHeadForLateReceipt(now);
     }
     // shortcut: fixed 120 s grace for changed message_end events; late receipts share that ceiling.
-    while (!delivering && !hasPending && fifo.length > 0 && now - fifo[0].at > 120000) {
+    while (fifo.length > 0 && now - fifo[0].at > 120000) {
       dropHeadForLateReceipt(now);
     }
+  }
 
+  function currentValue(idle, hasPending) {
     const value = {
       idle,
       pending: fifo.length > 0 || hasPending,
@@ -236,19 +304,29 @@ export default function a2amxExtension(pi) {
     } catch {
       // OMP can unload the model while changing sessions; omit provider until it is available.
     }
-    if (
-      !force &&
-      lastState &&
-      lastState.idle === value.idle &&
-      lastState.pending === value.pending &&
-      lastState.draft === value.draft &&
-      lastState.queue === value.queue &&
-      lastState.host_pending === value.host_pending &&
-      lastState.provider === value.provider &&
-      now - lastSentAt < KEEPALIVE_MS
-    ) {
-      return;
-    }
+    return value;
+  }
+
+  function canReport(state, force) {
+    return bridgeReady && isCurrentBridge(state) && (!delivering || force);
+  }
+
+  function isUnchanged(value, now) {
+    return lastState !== null && sameState(lastState, value) && now - lastSentAt < KEEPALIVE_MS;
+  }
+
+  function reportState(force) {
+    const now = Date.now();
+    pruneLate(now);
+    const state = bridge;
+    if (!canReport(state, force)) return;
+
+    const idle = ctx.isIdle();
+    const hasPending = ctx.hasPendingMessages();
+    expireReceipts(now, hasPending);
+
+    const value = currentValue(idle, hasPending);
+    if (!force && isUnchanged(value, now)) return;
     if (!sendFrame(state, { type: "state", ...value })) return;
     lastState = value;
     lastSentAt = now;
@@ -284,59 +362,39 @@ export default function a2amxExtension(pi) {
     drainDeferredReceipts();
   }
 
+  function handleReady(state) {
+    state.ready = true;
+    bridgeReady = true;
+    failedStarts = 0;
+    backoff = 300;
+    lastState = null;
+    startPoll();
+    reportState(true);
+  }
+
+  function handleRefused(state, reason) {
+    const duplicate = reason === "a bridge is already attached to this session";
+    if (duplicate) {
+      state.retryOnClose = true;
+    } else {
+      state.final = true;
+    }
+    bridgeReady = false;
+    stopBridgeWork();
+    if (!duplicate) {
+      const [key, message] = refusalNotice(reason);
+      notifyOnce(key, message);
+    }
+  }
+
   function handleBridgeFrame(state, frame) {
-    if (!isCurrentBridge(state) || !frame || typeof frame.type !== "string") return;
+    if (!isCurrentBridge(state) || typeof frame?.type !== "string") return;
     if (frame.type === "ready") {
-      state.ready = true;
-      bridgeReady = true;
-      failedStarts = 0;
-      backoff = 300;
-      lastState = null;
-      startPoll();
-      reportState(true);
+      handleReady(state);
       return;
     }
     if (frame.type === "refused") {
-      const reason = String(frame.reason ?? "");
-      if (reason === "protocol_mismatch") {
-        state.final = true;
-        bridgeReady = false;
-        stopPoll();
-        rejectPendingCalls();
-        notifyOnce(
-          "protocol_mismatch",
-          "A2AMX and this OMP extension disagree on the protocol version; update A2AMX.",
-        );
-      } else if (reason.startsWith("missing_apis: ")) {
-        state.final = true;
-        bridgeReady = false;
-        stopPoll();
-        rejectPendingCalls();
-        notifyOnce(
-          "missing_apis",
-          `A2AMX needs OMP features this OMP version lacks (${reason.slice("missing_apis: ".length)}); update A2AMX or OMP.`,
-        );
-      } else if (reason === "session is not an omp session") {
-        state.final = true;
-        bridgeReady = false;
-        stopPoll();
-        rejectPendingCalls();
-        notifyOnce(
-          "non_omp_session",
-          "This session was not started with a2amx new --harness omp.",
-        );
-      } else if (reason === "a bridge is already attached to this session") {
-        state.retryOnClose = true;
-        bridgeReady = false;
-        stopPoll();
-        rejectPendingCalls();
-      } else {
-        state.final = true;
-        bridgeReady = false;
-        stopPoll();
-        rejectPendingCalls();
-        notifyOnce(`refused:${reason}`, reason);
-      }
+      handleRefused(state, String(frame.reason ?? ""));
       return;
     }
     if (frame.type === "deliver") {
@@ -377,8 +435,12 @@ export default function a2amxExtension(pi) {
     );
   }
 
+  function canSpawn() {
+    return !shuttingDown && respawnTimer === null && bridge === null;
+  }
+
   function scheduleRespawn() {
-    if (shuttingDown || respawnTimer !== null || bridge !== null) return;
+    if (!canSpawn()) return;
     const delay = backoff;
     backoff = Math.min(backoff * 2, 5000);
     respawnTimer = setTimeout(() => {
@@ -391,16 +453,15 @@ export default function a2amxExtension(pi) {
     if (!isCurrentBridge(state) || state.processError) return;
     state.processError = error;
     if (state.stderrTail.length === 0) {
-      lastStderrLine = String(error?.message ?? error).slice(-2048);
+      lastStderrLine = errorTail(error);
     }
     bridgeReady = false;
     late.length = 0;
-    stopPoll();
-    rejectPendingCalls();
+    stopBridgeWork();
     try {
       state.child.kill();
     } catch (error) {
-      lastStderrLine = String(error?.message ?? error).slice(-2048);
+      lastStderrLine = errorTail(error);
     }
   }
 
@@ -408,25 +469,23 @@ export default function a2amxExtension(pi) {
     if (state.finished) return;
     state.finished = true;
     if (state.stderrTail.length > 0) {
-      lastStderrLine = state.stderrTail.toString("utf8").replace(/[\r\n]+$/, "").split("\n").pop();
+      lastStderrLine = lastStderrTail(state.stderrTail);
     }
     if (bridge !== state) return;
     bridge = null;
     bridgeReady = false;
     lastState = null;
     late.length = 0;
-    stopPoll();
-    rejectPendingCalls();
+    stopBridgeWork();
     if (shuttingDown || state.final) return;
 
-    const shouldRespawn = state.retryOnClose || code !== 0 || signal !== null;
-    if (!shouldRespawn) return;
+    if (!wantsRespawn(state, code, signal)) return;
     if (!state.ready) failedStartNotice();
     scheduleRespawn();
   }
 
   function spawnBridge() {
-    if (shuttingDown || bridge !== null || respawnTimer !== null) return;
+    if (!canSpawn()) return;
     const env = process.env || {};
     const binary = env.A2AMX_BIN;
     let child;
@@ -436,7 +495,7 @@ export default function a2amxExtension(pi) {
         env,
       });
     } catch (error) {
-      lastStderrLine = String(error?.message ?? error).slice(-2048);
+      lastStderrLine = errorTail(error);
       failedStartNotice();
       scheduleRespawn();
       return;
@@ -527,6 +586,23 @@ export default function a2amxExtension(pi) {
     return promise;
   }
 
+  function endBridge(state) {
+    try {
+      state.child.stdin.end();
+    } catch (error) {
+      lastStderrLine = errorTail(error);
+    }
+    setTimeout(() => {
+      if (!state.finished) {
+        try {
+          state.child.kill();
+        } catch (error) {
+          lastStderrLine = errorTail(error);
+        }
+      }
+    }, 1000);
+  }
+
   function shutdown() {
     if (!isMainSession()) return;
     shuttingDown = true;
@@ -535,25 +611,11 @@ export default function a2amxExtension(pi) {
       clearTimeout(respawnTimer);
       respawnTimer = null;
     }
-    stopPoll();
-    rejectPendingCalls();
+    stopBridgeWork();
     const state = bridge;
     bridgeReady = false;
     if (!state || state.finished) return;
-    try {
-      state.child.stdin.end();
-    } catch (error) {
-      lastStderrLine = String(error?.message ?? error).slice(-2048);
-    }
-    setTimeout(() => {
-      if (!state.finished) {
-        try {
-          state.child.kill();
-        } catch (error) {
-          lastStderrLine = String(error?.message ?? error).slice(-2048);
-        }
-      }
-    }, 1000);
+    endBridge(state);
   }
 
   pi.on("session_start", (_event, sessionContext) => {
@@ -562,18 +624,16 @@ export default function a2amxExtension(pi) {
     if (initialized) return;
     initialized = true;
 
-    const environment = process.env || {};
-    for (const name of ["A2AMX_BIN", "A2AMX_ADDR", "A2AMX_TOKEN"]) {
-      if (typeof environment[name] !== "string" || environment[name].length === 0) {
-        notifyOnce(
-          `environment:${name}`,
-          `A2AMX could not start: ${name} is not set. Start this session with a2amx new --harness omp.`,
-        );
-        return;
-      }
+    const missingEnv = missingEnvironmentName(process.env || {});
+    if (missingEnv !== undefined) {
+      notifyOnce(
+        `environment:${missingEnv}`,
+        `A2AMX could not start: ${missingEnv} is not set. Start this session with a2amx new --harness omp.`,
+      );
+      return;
     }
 
-    helloMissing = missingApis(sessionContext);
+    helloMissing = missingApis(pi, sessionContext);
     helloVersion = String(pi?.pi?.VERSION ?? "unknown");
     registerTools();
     spawnBridge();

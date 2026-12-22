@@ -184,3 +184,50 @@ test("11 late receipts honor 120000ms grace and stale heads expire", async (t) =
   await staleBarrier;
   assert.equal(connection.frames.slice(before).some((frame) => frame.type === "receipt"), false);
 });
+
+test("receipt arriving during delivery is ignored while another envelope heads FIFO", async (t) => {
+  const server = await startServer();
+  const { h, connection } = await ready(server);
+  t.after(async () => h.teardown());
+  const one = "<a2amx-message>one</a2amx-message>";
+  const two = "<a2amx-message>two</a2amx-message>";
+  await deliver(server, connection, "m1", one);
+  h.pi.sendUserMessage = (text, options) => {
+    h.pi.calls.push({ text, options });
+    h.pi.emit("message_end", { message: { role: "user", attribution: "agent", content: text } }, h.ctx);
+  };
+  const negativeStart = connection.frames.length;
+  await deliver(server, connection, "m2", two);
+  const firstReceipt = server.waitForNewFrame(connection, (frame) => frame.type === "receipt" && frame.id === "m1", negativeStart);
+  await h.pi.emit("message_end", { message: { role: "user", attribution: "agent", content: one } }, h.ctx);
+  await firstReceipt;
+  h.ctx.idle = false;
+  const barrier = server.waitForNewFrame(connection, (frame) => frame.type === "state" && frame.idle === false, negativeStart);
+  await h.pi.emit("turn_start", {}, h.ctx);
+  await barrier;
+  assert.equal(connection.frames.slice(negativeStart).some((frame) => frame.type === "receipt" && frame.id === "m2"), false);
+});
+
+test("no FIFO head is dropped while host has pending messages", async (t) => {
+  enableTimers(mock);
+  const server = await startServer();
+  const { h, connection } = await ready(server);
+  t.after(async () => h.teardown());
+  const one = "<a2amx-message>one</a2amx-message>";
+  await deliver(server, connection, "m1", one);
+  h.ctx.hasPending = true;
+  const pendingState = server.waitForNewFrame(connection, (frame) => frame.type === "state" && frame.host_pending === true);
+  await h.pi.emit("turn_start", {}, h.ctx);
+  assert.equal((await pendingState).queue, 1);
+  mock.timers.tick(120001);
+  h.ctx.idle = false;
+  const barrierStart = connection.frames.length;
+  const barrier = server.waitForNewFrame(connection, (frame) => frame.type === "state" && frame.idle === false, barrierStart);
+  await h.pi.emit("agent_start", {}, h.ctx);
+  const barrierFrame = await barrier;
+  assert.equal(barrierFrame.queue, 1);
+  assert.equal(barrierFrame.pending, true);
+  const receipt = server.waitForNewFrame(connection, (frame) => frame.type === "receipt" && frame.id === "m1", barrierStart);
+  await h.pi.emit("message_end", { message: { role: "user", attribution: "agent", content: one } }, h.ctx);
+  await receipt;
+});

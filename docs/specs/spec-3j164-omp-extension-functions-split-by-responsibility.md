@@ -86,3 +86,20 @@ Anything still flagged after this is reported, not split further.
 7. A clean exit (code 0) after a duplicate-attachment refusal respawns.
 
 Characterization: every new test must also pass against the base extension (`git show 330aec7:extension/omp.ts`, rendered into a scratch file and run through `A2AMX_TEST_EXTENSION`), and test 1 must fail against the current diff before the fix. A case that cannot be reached through the harness is reported, not forced. The two deliveries in tests 3 and 4 need the same-stream barrier the other tests use; never assert absence after a sleep.
+
+## Review record
+
+Models: architect Claude Sonnet 5.6; consultant Codex CLI (model not stated; its session was not reset, `draft_present`); developer Antigravity CLI, Gemini Helium (Medium); tester OMP, opencode-go/deepseek-v4.1-flash. BLOCKED cycles: 0; amendments: 2.
+
+| Found at | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| Draft review | consultant | A `disconnect()` helper could not keep the order of the resets; there are five copies of the error tail, not four | Draft amended before lock |
+| Architect review | architect (`cs check`) | The first target shape moved code but left repeated and unnamed conditions (11 rows) | Amendment 1 |
+| Tester pass | tester | Regression: a duplicate-attachment refusal after a final one notified twice (`state.final` persists). Missed by the developer and by the architect's diff read; the spec wording invited it | Amendment 2: fixed, with a test shown failing first |
+| Tester pass | tester | Surviving mutants on paths no test reached (refusal keys, receipt during delivery, pending host, malformed frame, stderr line, clean-exit retry) | Amendment 2 tests; the architect killed each |
+| Tester pass | tester | The spec sentence about reset order was wrong for `shutdown` | Amendment 2 |
+| Architect review | architect | Two new tests asserted absence after a sleep and added two duplication rows | Replaced by one helper with an ack barrier |
+
+Mutants (scratch copies): tester, the section 4 list and the Amendment 1 helpers; architect, after the new tests, killed F1, both refusal-key mutants, S6, A1, A5, A6 and A7a. Equivalent or unobservable: `pruneLate` moved below the guards, a renamed but still unique refusal key, `canSpawn` without the timer check. The one harness gap is in `docs/verification-debt.md`. No second tester pass after Amendment 2.
+
+CodeScene: 270 to 255, none added; `extension/omp.ts` 18 to 3, the rest accepted. `engineering`: named predicates and helpers, one refusal path. `cs-driven`: `deferReceipt` and `lastStderrTail`.
