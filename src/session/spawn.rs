@@ -300,6 +300,53 @@ fn open_pty(
     })
 }
 
+struct RunningPty {
+    input: mpsc::Sender<Option<Vec<u8>>>,
+    master: File,
+    pid: Pid,
+    drop_requested: Arc<AtomicBool>,
+    child_done: Arc<AtomicBool>,
+}
+
+fn run_pty(opened: OpenedPty, shared: Arc<Shared>) -> RunningPty {
+    let OpenedPty {
+        pty,
+        reader,
+        writer,
+        master,
+        pid,
+    } = opened;
+    let (input, writes) = mpsc::channel::<Option<Vec<u8>>>(256);
+    std::thread::spawn(move || writer_loop(writes, writer));
+    let reader_state = shared.clone();
+    let replies = input.clone();
+    let reader_thread = std::thread::spawn(move || reader_loop(reader, reader_state, replies));
+    let drop_requested = Arc::new(AtomicBool::new(false));
+    let child_done = Arc::new(AtomicBool::new(false));
+    let monitor_drop = drop_requested.clone();
+    let monitor_done = child_done.clone();
+    let monitor_state = shared.clone();
+    let stop_writer = input.clone();
+    std::thread::spawn(move || {
+        monitor_loop(MonitorArgs {
+            pty,
+            pid,
+            drop_requested: monitor_drop,
+            child_done: monitor_done,
+            state: monitor_state,
+            stop_writer,
+            reader_thread,
+        });
+    });
+    RunningPty {
+        input,
+        master,
+        pid,
+        drop_requested,
+        child_done,
+    }
+}
+
 impl Session {
     pub(crate) async fn spawn_confined(id: SessionId, spec: SessionSpec) -> anyhow::Result<Self> {
         spawn_on_worker(move || Self::spawn(id, spec)).await
@@ -317,37 +364,16 @@ impl Session {
             bail!("session dimensions must be nonzero");
         }
         let cwd = spec.cwd.clone();
-        let OpenedPty {
-            pty,
-            reader,
-            writer,
-            master,
-            pid,
-        } = open_pty(&launch_argv, spec.cwd, spec.size, spec.env)?;
+        let opened = open_pty(&launch_argv, spec.cwd, spec.size, spec.env)?;
         let started = Instant::now();
         let shared = Shared::new(spec.size);
-        let (input, writes) = mpsc::channel::<Option<Vec<u8>>>(256);
-        std::thread::spawn(move || writer_loop(writes, writer));
-        let reader_state = shared.clone();
-        let replies = input.clone();
-        let reader_thread = std::thread::spawn(move || reader_loop(reader, reader_state, replies));
-        let drop_requested = Arc::new(AtomicBool::new(false));
-        let child_done = Arc::new(AtomicBool::new(false));
-        let monitor_drop = drop_requested.clone();
-        let monitor_done = child_done.clone();
-        let monitor_state = shared.clone();
-        let stop_writer = input.clone();
-        std::thread::spawn(move || {
-            monitor_loop(MonitorArgs {
-                pty,
-                pid,
-                drop_requested: monitor_drop,
-                child_done: monitor_done,
-                state: monitor_state,
-                stop_writer,
-                reader_thread,
-            });
-        });
+        let RunningPty {
+            input,
+            master,
+            pid,
+            drop_requested,
+            child_done,
+        } = run_pty(opened, shared.clone());
         Ok(Self {
             id,
             started,

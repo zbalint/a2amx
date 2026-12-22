@@ -37,3 +37,16 @@ Line by line comparison of the ten key, default and value triples and of the thr
 ## Amendment 1: `resolve_limits` stays as it is
 
 The closure shape left `resolve_limits` at 79 lines, so it cleared nothing and was not clearly easier to read. The function is one flat mapping of ten config keys to ten fields; a split would hand a bag of values between helpers. The `daemon_file.rs` change is reverted and the Large Method row is recorded as a false-positive candidate in `docs/cs-false-positive-candidates.md`. Only the `spawn.rs` change remains, and the config key mutants of section 4 are not needed.
+
+## Review record
+
+Models: architect Claude Sonnet 5.6; consultant Codex CLI (model not stated); developer Antigravity CLI, Gemini Helium (Medium); tester OMP, opencode-go/deepseek-v4.1-flash. BLOCKED cycles: 0; amendments: 1.
+
+| Found at | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| Draft review | consultant | The claim that moving the thread starts cannot change cleanup ignored a panic in thread creation | Claim narrowed to error returns |
+| Architect review | architect (scan) | The closure shape left `resolve_limits` at 79 lines, so the drafted shape did not clear its row | Amendment 1: reverted, recorded as candidate row 30 |
+
+Mutants: tester, both thread-wiring mutants killed. Flake seen again in the tester's run, already backlog I27 and I29: `agy_plugin` `descendant_pipe_holder_fails_with_pipe_error`.
+
+CodeScene: 245 to 244, none added; `engineering`.

@@ -1,6 +1,6 @@
 # CodeScene triage
 
-Triage of the 270 findings left after spec 3j163 (255 after spec 3j164, 245 after spec 3j165), grouped by shared cause. One spec takes a whole group or a
+Triage of the 270 findings left after spec 3j163 (255 after spec 3j164, 245 after spec 3j165, 244 after spec 3j166), grouped by shared cause. One spec takes a whole group or a
 large part of one, never a single finding. Update the group here when a spec clears or reclassifies its rows; do not triage
 again. Current rows: `scripts/codescene-count.sh scan --index`. The grouping is by path and rule; each spec still reads the code.
 
@@ -9,7 +9,7 @@ again. Current rows: `scripts/codescene-count.sh scan --index`. The grouping is 
 | A | 41 | Already in docs/cs-false-positive-candidates.md (no spec; owner decides at the end) |
 | B | 12 | slack watch tests: candidate row 11 predates the file split; re-verify first |
 | C | 3 | extension/omp.ts (done, 3j164) |
-| D | 6 | Function-level findings in src/ and build.rs (1 spec) |
+| D | 5 | Function-level and file-level leftovers in src/ (candidates to verify, render_envelope needs the owner) |
 | E | 64 | Assertion blocks in tests (2-3 specs, by test area) |
 | F | 41 | Duplicated test scenarios (2-3 specs) |
 | G | 19 | Test helper argument shape (one spec) |
@@ -57,13 +57,12 @@ again. Current rows: `scripts/codescene-count.sh scan --index`. The grouping is 
 - `extension/omp.ts`: Complex Method x2 (`expireReceipts` and the `session_start` handler, both cc 9)
 - `extension/omp.ts`: Overall Code Complexity
 
-## D. Function-level findings in src/ and build.rs (Bumpy Road part done in spec 3j165; 1 spec left)
+## D. Function-level findings in src/ and build.rs (done in specs 3j165 and 3j166 except these five)
 
-- `src/config/daemon_file.rs`: Large Method
+- `src/config/daemon_file.rs`: Large Method (candidate row 30)
 - `src/messaging/envelope.rs`: Excess Number of Function Arguments
 - `src/prefix.rs`: Primitive Obsession
 - `src/relay_files.rs`: Overall Code Complexity
-- `src/session/spawn.rs`: Large Method
 - `src/slack/watch.rs`: Overall Code Complexity
 
 ## E. Assertion blocks in tests (2-3 specs, by test area)
