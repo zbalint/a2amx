@@ -114,3 +114,31 @@ main risk of the diff.
   new finding. Expected to clear: `serve`, `pump` (two), `visible` (two), `startServer`,
   `root_commands_are_refused` (two), `create_confined_with_team`, `create_confined_with_token`,
   `bridged_omp_session`. A finding that remains is reported, not worked around.
+
+## Amendment 1: two findings the first candidate left
+
+The scan of the first candidate still reports `pump` as Bumpy Road, and reports `target` and
+`sender` in `tests/common/remote_fixture.rs` as duplicated.
+
+- `pump`: the `select!` yields a `bool`, "keep pumping", from every arm (send succeeded; close
+  requested gives `false`; `Some(Ok(message))` gives the handler's answer, anything else `false`),
+  and the loop has one `if` that breaks.
+- `RemoteFixture`: `fn scoped_agent<'a>(&self, name: &'a str, mode: RemoteMode) -> ConfinedAgent<'a>`
+  is the agent with that remote mode in the fixture's scope; `target` and `sender` use it.
+
+## Review record
+
+Models: architect Claude Sonnet 5.6; consultant Codex CLI (model not stated); developer Antigravity CLI, Gemini Helium (Medium); tester OMP, opencode-go/deepseek-v4.1-flash (advisor model not exposed). BLOCKED cycles: 0; amendments: 1.
+
+| Found at | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| Draft review | consultant | The draft gave `ConfinedAgent` a `harness` field every caller sets the same way, extracted a request loop that left `serve` as glue, coupled the frame handler to transport errors, and lacked mutant isolation labels and a path-swap mutant | Draft corrected before locking |
+| Architect review | architect (scan) | The first candidate left `pump` as Bumpy Road and added two duplication findings in `remote_fixture.rs`, against section 5 | Amendment 1 |
+| Implementation | developer | CodeScene scan not run: no token in the developer's environment | Run by the architect |
+| Tester pass | tester | Waiter removal in `deliverLine` is not pinned | Debt ledger |
+| Tester pass | tester | A client close frame and the heartbeat acknowledgement in the fake guild are not pinned | Already in the debt ledger (fake guild row) |
+| Architect review | architect | The architect's first mutant of `scoped_agent` ran the wrong test targets and looked like a survivor | Rerun on `presence`: killed |
+
+Result: CodeScene 244 to 233, none added. All changes are `engineering`, except that the two
+struct parameters (`ConfinedAgent`, `OmpSessionSpec`) were prompted by the argument-count rule; both
+name values that were positional `Option`s or paths at the call sites.

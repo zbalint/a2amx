@@ -13,7 +13,7 @@ use a2amx::wire::{
 };
 use common::remote_fixture::{RemoteFixture, accepted_id, send_to_owner, take_outbound};
 use common::{
-    create_confined_with_token, gateway, issue_and_redeem, new_session_request,
+    ConfinedAgent, create_confined_with_token, gateway, issue_and_redeem, new_session_request,
     start_confined_daemon, start_confined_daemon_with_limits, start_daemon, team_scope,
 };
 use std::time::{Duration, Instant};

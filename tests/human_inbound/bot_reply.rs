@@ -93,22 +93,23 @@ async fn bot_reply_refuses_non_remote_and_send_only_sessions_with_not_permitted(
     let (_none_id, none_token) = create_confined_with_token(
         &mut admin,
         none_fixture.path(),
-        "none-remote-sender",
-        None,
-        Some(team_scope("bot-perm-team")),
-        Harness::Generic,
-        None,
+        ConfinedAgent {
+            team: Some(team_scope("bot-perm-team")),
+            deliver: None,
+            ..ConfinedAgent::named("none-remote-sender")
+        },
     )
     .await;
     let send_fixture = tempfile::tempdir().unwrap();
     let (_send_id, send_token) = create_confined_with_token(
         &mut admin,
         send_fixture.path(),
-        "send-only-sender",
-        Some(RemoteMode::Send),
-        Some(team_scope("bot-perm-team")),
-        Harness::Generic,
-        None,
+        ConfinedAgent {
+            remote: Some(RemoteMode::Send),
+            team: Some(team_scope("bot-perm-team")),
+            deliver: None,
+            ..ConfinedAgent::named("send-only-sender")
+        },
     )
     .await;
     let mut gateway = common::gateway(dir.path(), daemon.addrs()[0]).await;
@@ -190,11 +191,11 @@ async fn bot_reply_without_a_team_is_refused_with_not_permitted() {
     let (_no_team_id, no_team_token) = create_confined_with_token(
         &mut admin,
         no_team_fixture.path(),
-        "no-team-bot-sender",
-        Some(RemoteMode::Both),
-        None,
-        Harness::Generic,
-        None,
+        ConfinedAgent {
+            remote: Some(RemoteMode::Both),
+            deliver: None,
+            ..ConfinedAgent::named("no-team-bot-sender")
+        },
     )
     .await;
     let mut no_team_sender = Client::connect_addr(daemon.addrs()[0], no_team_token.trim())

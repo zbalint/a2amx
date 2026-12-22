@@ -41,11 +41,12 @@ async fn queued_bot_message_rechecks_recipient_eligibility_before_delivery() {
     let (_session, _token) = create_confined_with_token(
         &mut admin,
         fixture.path(),
-        "expiring-bot-inbound",
-        Some(RemoteMode::Both),
-        Some(team_scope("expiring-bot-team")),
-        Harness::Generic,
-        Some(Deliver::Auto),
+        ConfinedAgent {
+            remote: Some(RemoteMode::Both),
+            team: Some(team_scope("expiring-bot-team")),
+            deliver: Some(Deliver::Auto),
+            ..ConfinedAgent::named("expiring-bot-inbound")
+        },
     )
     .await;
     let mut gateway = common::gateway(dir.path(), daemon.addrs()[0]).await;

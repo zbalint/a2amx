@@ -23,11 +23,11 @@ async fn seed_control_and_fail_new_channels(
     let (_session, _token) = common::create_confined_with_token(
         admin,
         fixture.path(),
-        "init-fail-agent",
-        Some(RemoteMode::Both),
-        Some(common::team_scope("init-fail-team")),
-        a2amx::harness::Harness::Generic,
-        Some(a2amx::harness::Deliver::Hold),
+        common::ConfinedAgent {
+            remote: Some(RemoteMode::Both),
+            team: Some(common::team_scope("init-fail-team")),
+            ..common::ConfinedAgent::named("init-fail-agent")
+        },
     )
     .await;
     let mut gateway = common::gateway(home, daemon.addrs()[0]).await;
@@ -117,11 +117,11 @@ async fn create_team_agent(
     let (_session, token) = common::create_confined_with_token(
         &mut admin,
         fixture.path(),
-        name,
-        Some(RemoteMode::Both),
-        Some(common::team_scope(team)),
-        a2amx::harness::Harness::Generic,
-        Some(a2amx::harness::Deliver::Hold),
+        common::ConfinedAgent {
+            remote: Some(RemoteMode::Both),
+            team: Some(common::team_scope(team)),
+            ..common::ConfinedAgent::named(name)
+        },
     )
     .await;
     let mut gateway = common::gateway(home, daemon.addrs()[0]).await;

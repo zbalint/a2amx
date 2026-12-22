@@ -368,6 +368,27 @@ async fn handshake(
     Some((sink, source))
 }
 
+async fn handle_gateway_frame(sink: &mut GatewaySink, message: Message) -> bool {
+    match message {
+        Message::Text(text) => {
+            if let Ok(value) = serde_json::from_str::<Value>(&text)
+                && value["op"] == 1
+            {
+                return sink
+                    .send(Message::Text(
+                        json!({"op": 11, "d": null}).to_string().into(),
+                    ))
+                    .await
+                    .is_ok();
+            }
+            true
+        }
+        Message::Ping(payload) => sink.send(Message::Pong(payload)).await.is_ok(),
+        Message::Close(_) => false,
+        _ => true,
+    }
+}
+
 async fn pump(
     mut sink: GatewaySink,
     mut source: GatewaySource,
@@ -375,37 +396,21 @@ async fn pump(
     mut close_rx: tokio::sync::mpsc::UnboundedReceiver<()>,
 ) {
     loop {
-        tokio::select! {
+        let keep_pumping = tokio::select! {
             Some(value) = out_rx.recv() => {
-                if sink.send(Message::Text(value.to_string().into())).await.is_err() {
-                    break;
-                }
+                sink.send(Message::Text(value.to_string().into())).await.is_ok()
             }
             Some(()) = close_rx.recv() => {
                 let _ = sink.send(Message::Close(None)).await;
-                break;
+                false
             }
-            message = source.next() => {
-                match message {
-                    Some(Ok(Message::Text(text))) => {
-                        if let Ok(value) = serde_json::from_str::<Value>(&text)
-                            && value["op"] == 1
-                            && sink.send(Message::Text(
-                                json!({"op": 11, "d": null}).to_string().into(),
-                            )).await.is_err()
-                        {
-                            break;
-                        }
-                    }
-                    Some(Ok(Message::Ping(payload))) => {
-                        if sink.send(Message::Pong(payload)).await.is_err() {
-                            break;
-                        }
-                    }
-                    Some(Ok(Message::Close(_))) | None | Some(Err(_)) => break,
-                    Some(Ok(_)) => {}
-                }
+            message = source.next() => match message {
+                Some(Ok(message)) => handle_gateway_frame(&mut sink, message).await,
+                None | Some(Err(_)) => false,
             }
+        };
+        if !keep_pumping {
+            break;
         }
     }
 }

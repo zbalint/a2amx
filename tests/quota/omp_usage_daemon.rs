@@ -55,22 +55,26 @@ fn bridged_fake_executable(dir: &Path, usage: &str, screen: BridgedScreen) -> Pa
     path
 }
 
+struct OmpSessionSpec<'a> {
+    name: &'a str,
+    executable: &'a Path,
+    cwd: &'a Path,
+    output: &'a Path,
+    provider: &'a str,
+}
+
 async fn bridged_omp_session(
     admin: &mut Client,
     daemon_address: std::net::SocketAddr,
-    name: &str,
-    executable: &Path,
-    cwd: &Path,
-    output: &Path,
-    provider: &str,
+    spec: OmpSessionSpec<'_>,
 ) -> (String, BridgeLink) {
     let response = admin
         .request(Request::NewSession(NewSession {
-            argv: vec![executable.to_string_lossy().into_owned()],
+            argv: vec![spec.executable.to_string_lossy().into_owned()],
             cols: 169,
             rows: 51,
-            cwd: Some(cwd.to_string_lossy().into_owned()),
-            env: vec![("OUT".into(), output.to_string_lossy().into_owned())],
+            cwd: Some(spec.cwd.to_string_lossy().into_owned()),
+            env: vec![("OUT".into(), spec.output.to_string_lossy().into_owned())],
             reset: vec![],
             control_from: vec![],
             watch: vec![],
@@ -79,7 +83,7 @@ async fn bridged_omp_session(
             team: None,
             role: None,
             remote: None,
-            name: Some(name.into()),
+            name: Some(spec.name.into()),
             harness: Harness::Omp,
             deliver: Some(Deliver::Hold),
         }))
@@ -89,7 +93,7 @@ async fn bridged_omp_session(
         panic!("session creation failed: {response:?}");
     };
     let token = common::eventually(|| async {
-        let text = fs::read_to_string(output).ok()?;
+        let text = fs::read_to_string(spec.output).ok()?;
         let mut lines = text.lines();
         let token = lines.next()?.to_owned();
         let _address = lines.next()?;
@@ -121,7 +125,7 @@ async fn bridged_omp_session(
             draft: false,
             queue: Some(0),
             host_pending: Some(false),
-            provider: Some(provider.to_owned()),
+            provider: Some(spec.provider.to_owned()),
         })
         .await
         .unwrap();
@@ -171,11 +175,13 @@ async fn list_and_list_agents_report_omp_usage_percentages() {
     let (id, mut bridge) = bridged_omp_session(
         &mut admin,
         daemon.addrs()[0],
-        "agent-omp-usage",
-        &executable,
-        fake_dir.path(),
-        &output,
-        "openai-codex",
+        OmpSessionSpec {
+            name: "agent-omp-usage",
+            executable: &executable,
+            cwd: fake_dir.path(),
+            output: &output,
+            provider: "openai-codex",
+        },
     )
     .await;
 
@@ -239,21 +245,25 @@ async fn send_message_uses_recipient_omp_provider_quota() {
     let (open_id, _open_bridge) = bridged_omp_session(
         &mut admin,
         daemon.addrs()[0],
-        "agent-omp-open",
-        &executable,
-        fake_dir.path(),
-        &open_output,
-        "openai-codex",
+        OmpSessionSpec {
+            name: "agent-omp-open",
+            executable: &executable,
+            cwd: fake_dir.path(),
+            output: &open_output,
+            provider: "openai-codex",
+        },
     )
     .await;
     let (glm_id, _glm_bridge) = bridged_omp_session(
         &mut admin,
         daemon.addrs()[0],
-        "agent-omp-glm",
-        &executable,
-        fake_dir.path(),
-        &glm_output,
-        "opencode-go",
+        OmpSessionSpec {
+            name: "agent-omp-glm",
+            executable: &executable,
+            cwd: fake_dir.path(),
+            output: &glm_output,
+            provider: "opencode-go",
+        },
     )
     .await;
     assert_eq!(
@@ -516,11 +526,13 @@ async fn omp_provider_usage_ors_screen_limit_reached() {
     let (id, _bridge) = bridged_omp_session(
         &mut admin,
         daemon.addrs()[0],
-        "agent-omp-usage-limit",
-        &executable,
-        fake_dir.path(),
-        &output,
-        "openai-codex",
+        OmpSessionSpec {
+            name: "agent-omp-usage-limit",
+            executable: &executable,
+            cwd: fake_dir.path(),
+            output: &output,
+            provider: "openai-codex",
+        },
     )
     .await;
 

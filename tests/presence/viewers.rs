@@ -215,11 +215,11 @@ async fn unchanged_mode_frame_does_not_double_count_presence() {
     let (session, token) = create_confined_with_token(
         &mut admin,
         fixture.path(),
-        "mode-unchanged",
-        Some(RemoteMode::Both),
-        Some(team_scope("mode-unchanged")),
-        Harness::Generic,
-        Some(Deliver::Hold),
+        ConfinedAgent {
+            remote: Some(RemoteMode::Both),
+            team: Some(team_scope("mode-unchanged")),
+            ..ConfinedAgent::named("mode-unchanged")
+        },
     )
     .await;
     let mut gateway = gateway(dir.path(), daemon.addrs()[0]).await;

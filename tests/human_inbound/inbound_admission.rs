@@ -100,11 +100,12 @@ async fn queued_human_message_rechecks_recipient_eligibility_before_delivery() {
     let (_session, _token) = create_confined_with_token(
         &mut admin,
         fixture.path(),
-        "expiring-inbound",
-        Some(RemoteMode::Both),
-        Some(team_scope("expiring-inbound-team")),
-        Harness::Generic,
-        Some(Deliver::Auto),
+        ConfinedAgent {
+            remote: Some(RemoteMode::Both),
+            team: Some(team_scope("expiring-inbound-team")),
+            deliver: Some(Deliver::Auto),
+            ..ConfinedAgent::named("expiring-inbound")
+        },
     )
     .await;
     let mut gateway = gateway(dir.path(), daemon.addrs()[0]).await;
@@ -384,17 +385,21 @@ async fn five_wrong_codes_drop_other_teams_pending_codes() {
     create_confined_with_team(
         &mut admin,
         fixture.path(),
-        "alpha-agent",
-        Some(RemoteMode::Both),
-        Some(team_scope("team-a")),
+        ConfinedAgent {
+            remote: Some(RemoteMode::Both),
+            team: Some(team_scope("team-a")),
+            ..ConfinedAgent::named("alpha-agent")
+        },
     )
     .await;
     create_confined_with_team(
         &mut admin,
         fixture.path(),
-        "beta-agent",
-        Some(RemoteMode::Both),
-        Some(team_scope("team-b")),
+        ConfinedAgent {
+            remote: Some(RemoteMode::Both),
+            team: Some(team_scope("team-b")),
+            ..ConfinedAgent::named("beta-agent")
+        },
     )
     .await;
     let mut gateway = gateway(dir.path(), daemon.addrs()[0]).await;
@@ -439,17 +444,21 @@ async fn redeeming_one_teams_code_starts_its_lease_and_leaves_other_team_pending
     create_confined_with_team(
         &mut admin,
         fixture.path(),
-        "alpha-agent",
-        Some(RemoteMode::Both),
-        Some(team_scope("team-a")),
+        ConfinedAgent {
+            remote: Some(RemoteMode::Both),
+            team: Some(team_scope("team-a")),
+            ..ConfinedAgent::named("alpha-agent")
+        },
     )
     .await;
     create_confined_with_team(
         &mut admin,
         fixture.path(),
-        "beta-agent",
-        Some(RemoteMode::Both),
-        Some(team_scope("team-b")),
+        ConfinedAgent {
+            remote: Some(RemoteMode::Both),
+            team: Some(team_scope("team-b")),
+            ..ConfinedAgent::named("beta-agent")
+        },
     )
     .await;
     let mut gateway = gateway(dir.path(), daemon.addrs()[0]).await;

@@ -19,6 +19,14 @@ pub fn info(address: &str) -> StatusInfo {
     }
 }
 
+fn skip_csi(bytes: &mut impl Iterator<Item = u8>) {
+    for byte in bytes.by_ref() {
+        if (0x40..=0x7e).contains(&byte) {
+            break;
+        }
+    }
+}
+
 pub fn visible(bytes: &[u8]) -> String {
     let bar = b"\x1b[24;1H";
     let Some(start) = bytes.windows(bar.len()).position(|window| window == bar) else {
@@ -31,11 +39,7 @@ pub fn visible(bytes: &[u8]) -> String {
         if byte != 0x1b {
             text.push(byte);
         } else if bytes.next() == Some(b'[') {
-            for byte in bytes.by_ref() {
-                if (0x40..=0x7e).contains(&byte) {
-                    break;
-                }
-            }
+            skip_csi(&mut bytes);
         }
     }
     String::from_utf8_lossy(&text).into_owned()

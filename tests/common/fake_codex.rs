@@ -152,17 +152,21 @@ fn user_message(client_id: &str, text: &str) -> Value {
     })
 }
 
-async fn serve(mut stream: UnixStream, state: Arc<Mutex<State>>) {
+async fn upgrade_websocket(stream: &mut UnixStream) -> bool {
     let mut head = Vec::new();
     let mut byte = [0u8; 1];
     while !head.ends_with(b"\r\n\r\n") {
         match stream.read(&mut byte).await {
             Ok(1) => head.push(byte[0]),
-            _ => return,
+            _ => return false,
         }
     }
     let reply = "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: unchecked\r\n\r\n";
-    if stream.write_all(reply.as_bytes()).await.is_err() {
+    stream.write_all(reply.as_bytes()).await.is_ok()
+}
+
+async fn serve(mut stream: UnixStream, state: Arc<Mutex<State>>) {
+    if !upgrade_websocket(&mut stream).await {
         return;
     }
     while let Some(request) = read_message(&mut stream).await {

@@ -1,6 +1,6 @@
 # CodeScene triage
 
-Triage of the 270 findings left after spec 3j163 (255 after spec 3j164, 245 after spec 3j165, 244 after spec 3j166), grouped by shared cause. One spec takes a whole group or a
+Triage of the 270 findings left after spec 3j163 (255 after spec 3j164, 245 after spec 3j165, 244 after spec 3j166, 233 after spec 3j167), grouped by shared cause. One spec takes a whole group or a
 large part of one, never a single finding. Update the group here when a spec clears or reclassifies its rows; do not triage
 again. Current rows: `scripts/codescene-count.sh scan --index`. The grouping is by path and rule; each spec still reads the code.
 
@@ -140,7 +140,7 @@ again. Current rows: `scripts/codescene-count.sh scan --index`. The grouping is 
 - `tests/wire/messaging.rs`: Large Method
 - `tests/wire/requests.rs`: Large Method
 
-## I. Complex logic in test support code (one spec)
+## I. Complex logic in test support code (spec 3j167 done; `omp_smoke.rs` blocked on backlog I33; the rest are candidates, row 33)
 
 - `tests/common/fake_codex.rs`: Complex Method
 - `tests/common/fake_discord/guild.rs`: Bumpy Road Ahead

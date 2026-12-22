@@ -65,6 +65,17 @@ function timeout(message) {
   return new Promise((_, reject) => realSetTimeout(() => reject(new Error(message)), 5000));
 }
 
+function deliverLine(connection, line) {
+  const frame = JSON.parse(line);
+  connection.frames.push(frame);
+  for (const waiter of [...connection.waiters]) {
+    if (waiter.predicate(frame)) {
+      connection.waiters.splice(connection.waiters.indexOf(waiter), 1);
+      waiter.resolve(frame);
+    }
+  }
+}
+
 export async function startServer() {
   const server = net.createServer();
   const connections = [];
@@ -79,13 +90,7 @@ export async function startServer() {
         const line = connection.buffer.slice(0, end);
         connection.buffer = connection.buffer.slice(end + 1);
         if (!line) continue;
-        connection.frames.push(JSON.parse(line));
-        for (const waiter of [...connection.waiters]) {
-          if (waiter.predicate(connection.frames.at(-1))) {
-            connection.waiters.splice(connection.waiters.indexOf(waiter), 1);
-            waiter.resolve(connection.frames.at(-1));
-          }
-        }
+        deliverLine(connection, line);
       }
     });
   });

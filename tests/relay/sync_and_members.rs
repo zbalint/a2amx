@@ -241,9 +241,11 @@ async fn member_pause_holds_inbound_messages_and_channel_creation() {
     let _u_session = common::create_confined_with_team(
         &mut relay.agent.admin,
         u_fixture.path(),
-        "u-pause",
-        Some(RemoteMode::Both),
-        Some(common::team_scope("u-team")),
+        common::ConfinedAgent {
+            remote: Some(RemoteMode::Both),
+            team: Some(common::team_scope("u-team")),
+            ..common::ConfinedAgent::named("u-pause")
+        },
     )
     .await;
     common::issue_and_redeem(&mut relay.agent.admin, &mut relay.agent.gateway, "u-team").await;

@@ -3,13 +3,12 @@
 use a2amx::client::Client;
 use a2amx::daemon::Daemon;
 use a2amx::gateway::Gateway;
-use a2amx::harness::Harness;
 use a2amx::messaging::{Limits, RemoteMode};
 use tempfile::TempDir;
 
 use super::{
-    create_confined_with_token, gateway, issue_and_redeem, start_confined_daemon_with_limits,
-    team_scope,
+    ConfinedAgent, create_confined_with_token, gateway, issue_and_redeem,
+    start_confined_daemon_with_limits, team_scope,
 };
 
 pub struct Stack {
@@ -52,11 +51,12 @@ impl Stack {
         let (session_id, token) = create_confined_with_token(
             &mut self.admin,
             self.fixture.path(),
-            name,
-            Some(mode),
-            Some(team_scope(team)),
-            Harness::Generic,
-            None,
+            ConfinedAgent {
+                remote: Some(mode),
+                team: Some(team_scope(team)),
+                deliver: None,
+                ..ConfinedAgent::named(name)
+            },
         )
         .await;
         let sender = Client::connect_addr(self.daemon.addrs()[0], token.trim())

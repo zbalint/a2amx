@@ -11,9 +11,10 @@ async fn an_agent_to_agent_message_is_not_claimable_by_the_gateway() {
     let _target = create_confined_with_team(
         &mut fx.admin,
         target_fixture.path(),
-        "agent-target",
-        None,
-        Some(team_scope("outbound-team")),
+        ConfinedAgent {
+            team: Some(team_scope("outbound-team")),
+            ..ConfinedAgent::named("agent-target")
+        },
     )
     .await;
     let agent_id = accepted_id(
@@ -154,11 +155,7 @@ async fn send_to_human_requires_enablement_and_stores_nothing_when_refused() {
     let (_session, token) = create_confined_with_token(
         &mut admin,
         fixture.path(),
-        "outbound-disabled",
-        None,
-        None,
-        Harness::Generic,
-        Some(Deliver::Hold),
+        ConfinedAgent::named("outbound-disabled"),
     )
     .await;
     let mut sender = Client::connect_addr(daemon.addrs()[0], token.trim())
@@ -201,22 +198,20 @@ async fn send_to_human_without_a_team_is_refused_for_send_and_both_modes() {
     let (_send_session, send_token) = create_confined_with_token(
         &mut admin,
         send_fixture.path(),
-        "no-team-send",
-        Some(RemoteMode::Send),
-        None,
-        Harness::Generic,
-        Some(Deliver::Hold),
+        ConfinedAgent {
+            remote: Some(RemoteMode::Send),
+            ..ConfinedAgent::named("no-team-send")
+        },
     )
     .await;
     let both_fixture = tempfile::tempdir().unwrap();
     let (_both_session, both_token) = create_confined_with_token(
         &mut admin,
         both_fixture.path(),
-        "no-team-both",
-        Some(RemoteMode::Both),
-        None,
-        Harness::Generic,
-        Some(Deliver::Hold),
+        ConfinedAgent {
+            remote: Some(RemoteMode::Both),
+            ..ConfinedAgent::named("no-team-both")
+        },
     )
     .await;
     let mut send_client = Client::connect_addr(daemon.addrs()[0], send_token.trim())

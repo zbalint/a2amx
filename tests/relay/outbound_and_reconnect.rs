@@ -10,11 +10,11 @@ async fn confined_agent(
     let (session, token) = common::create_confined_with_token(
         admin,
         fixture.path(),
-        name,
-        Some(mode),
-        Some(common::team_scope(team)),
-        a2amx::harness::Harness::Generic,
-        Some(a2amx::harness::Deliver::Hold),
+        common::ConfinedAgent {
+            remote: Some(mode),
+            team: Some(common::team_scope(team)),
+            ..common::ConfinedAgent::named(name)
+        },
     )
     .await;
     (fixture, session, token)
@@ -87,9 +87,11 @@ impl ConfinedRelay {
         let _no_lease = common::create_confined_with_team(
             &mut admin,
             no_lease_fixture.path(),
-            "unleased-agent",
-            Some(RemoteMode::Both),
-            Some(common::team_scope("unleased-team")),
+            common::ConfinedAgent {
+                remote: Some(RemoteMode::Both),
+                team: Some(common::team_scope("unleased-team")),
+                ..common::ConfinedAgent::named("unleased-agent")
+            },
         )
         .await;
         let gateway = common::gateway(home.path(), daemon.addrs()[0]).await;

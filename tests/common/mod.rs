@@ -83,35 +83,51 @@ pub async fn start_confined_daemon() -> Option<(TempDir, Daemon)> {
     start_confined_daemon_with_limits(Limits::default()).await
 }
 
-pub async fn create_confined_with_team(
+pub struct ConfinedAgent<'a> {
+    pub name: &'a str,
+    pub remote: Option<RemoteMode>,
+    pub team: Option<TeamScope>,
+    pub deliver: Option<Deliver>,
+}
+
+impl<'a> ConfinedAgent<'a> {
+    /// A held agent with no remote mode and no team.
+    pub fn named(name: &'a str) -> Self {
+        Self {
+            name,
+            remote: None,
+            team: None,
+            deliver: Some(Deliver::Hold),
+        }
+    }
+}
+
+async fn send_confined(
     admin: &mut Client,
     fixture: &Path,
-    name: &str,
-    remote: Option<RemoteMode>,
-    team: Option<TeamScope>,
-) -> String {
-    let response = admin
+    argv: &[&str],
+    agent: ConfinedAgent<'_>,
+) -> anyhow::Result<Response> {
+    admin
         .request(Request::Confine {
             confine: ConfineRequest::default(),
             request: Box::new(Request::NewSession(NewSession {
-                argv: vec!["sleep".into(), "30".into()],
-                cols: 40,
-                rows: 10,
                 cwd: Some(fixture.to_string_lossy().into_owned()),
-                env: vec![],
-                reset: vec![],
-                control_from: vec![],
-                watch: vec![],
-                activity: None,
-                heartbeat: None,
-                name: Some(name.into()),
-                harness: Harness::Generic,
-                deliver: Some(Deliver::Hold),
-                team,
-                role: None,
-                remote,
+                deliver: agent.deliver,
+                team: agent.team,
+                remote: agent.remote,
+                ..new_session(Some(agent.name), argv)
             })),
         })
+        .await
+}
+
+pub async fn create_confined_with_team(
+    admin: &mut Client,
+    fixture: &Path,
+    agent: ConfinedAgent<'_>,
+) -> String {
+    let response = send_confined(admin, fixture, &["sleep", "30"], agent)
         .await
         .expect("create confined session");
     match response {
@@ -123,40 +139,20 @@ pub async fn create_confined_with_team(
 pub async fn create_confined_with_token(
     admin: &mut Client,
     fixture: &Path,
-    name: &str,
-    remote: Option<RemoteMode>,
-    team: Option<TeamScope>,
-    harness: Harness,
-    deliver: Option<Deliver>,
+    agent: ConfinedAgent<'_>,
 ) -> (String, String) {
-    let response = admin
-        .request(Request::Confine {
-            confine: ConfineRequest::default(),
-            request: Box::new(Request::NewSession(NewSession {
-                argv: vec![
-                    "sh".into(),
-                    "-c".into(),
-                    "printf %s \"$A2AMX_TOKEN\" > token; exec sleep 90".into(),
-                ],
-                cols: 40,
-                rows: 10,
-                cwd: Some(fixture.to_string_lossy().into_owned()),
-                env: vec![],
-                reset: vec![],
-                control_from: vec![],
-                watch: vec![],
-                activity: None,
-                heartbeat: None,
-                name: Some(name.into()),
-                harness,
-                deliver,
-                team,
-                role: None,
-                remote,
-            })),
-        })
-        .await
-        .expect("create confined token session");
+    let response = send_confined(
+        admin,
+        fixture,
+        &[
+            "sh",
+            "-c",
+            "printf %s \"$A2AMX_TOKEN\" > token; exec sleep 90",
+        ],
+        agent,
+    )
+    .await
+    .expect("create confined token session");
     let session = match response {
         Response::Created { session } => session,
         response => panic!("confined token session creation failed: {response:?}"),
@@ -176,7 +172,15 @@ pub async fn create_confined(
     name: &str,
     remote: Option<RemoteMode>,
 ) -> String {
-    create_confined_with_team(admin, fixture, name, remote, None).await
+    create_confined_with_team(
+        admin,
+        fixture,
+        ConfinedAgent {
+            remote,
+            ..ConfinedAgent::named(name)
+        },
+    )
+    .await
 }
 
 pub async fn gateway(dir: &Path, address: SocketAddr) -> Client {

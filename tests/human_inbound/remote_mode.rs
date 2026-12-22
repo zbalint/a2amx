@@ -232,9 +232,11 @@ async fn issue_lease_code_skips_a_remote_member_that_has_exited() {
     create_confined_with_team(
         &mut admin,
         scratch.path(),
-        "running-member",
-        Some(RemoteMode::Both),
-        Some(team),
+        ConfinedAgent {
+            remote: Some(RemoteMode::Both),
+            team: Some(team),
+            ..ConfinedAgent::named("running-member")
+        },
     )
     .await;
     let Response::LeaseCode { agents, .. } = admin.request(issue).await.unwrap() else {

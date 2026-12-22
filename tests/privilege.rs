@@ -82,6 +82,37 @@ fn stderr(output: &Output) -> String {
     String::from_utf8_lossy(&output.stderr).into_owned()
 }
 
+fn check_root_refusal(name: &str, args: &[&str], assert_empty: bool) -> Vec<String> {
+    let mut failures = Vec::new();
+    let directory = tempfile::tempdir().expect("temporary home");
+    let output = run_root(directory.path(), args);
+    if name == "daemon start" && output.status.success() {
+        let cleanup = run_root(directory.path(), &["daemon", "stop", "--yes"]);
+        if !cleanup.status.success() {
+            failures.push(format!("daemon start cleanup failed: {}", stderr(&cleanup)));
+        }
+    }
+    if output.status.code() != Some(1) {
+        failures.push(format!(
+            "{name}: expected exit 1, got {:?}",
+            output.status.code()
+        ));
+    }
+    if !stderr(&output).contains(REFUSAL) {
+        failures.push(format!("{name}: stderr was {:?}", stderr(&output)));
+    }
+    if assert_empty {
+        let entries = fs::read_dir(directory.path())
+            .expect("read temporary home")
+            .collect::<Result<Vec<_>, _>>()
+            .expect("read temporary home entries");
+        if !entries.is_empty() {
+            failures.push(format!("{name}: home was not empty: {entries:?}"));
+        }
+    }
+    failures
+}
+
 #[test]
 fn root_commands_are_refused() {
     if !userns_available() {
@@ -95,35 +126,10 @@ fn root_commands_are_refused() {
         ("mcp", ["mcp"].as_slice(), false),
         ("hook", ["hook"].as_slice(), false),
     ];
-    let mut failures = Vec::new();
-    for (name, args, assert_empty) in cases {
-        let directory = tempfile::tempdir().expect("temporary home");
-        let output = run_root(directory.path(), args);
-        if name == "daemon start" && output.status.success() {
-            let cleanup = run_root(directory.path(), &["daemon", "stop", "--yes"]);
-            if !cleanup.status.success() {
-                failures.push(format!("daemon start cleanup failed: {}", stderr(&cleanup)));
-            }
-        }
-        if output.status.code() != Some(1) {
-            failures.push(format!(
-                "{name}: expected exit 1, got {:?}",
-                output.status.code()
-            ));
-        }
-        if !stderr(&output).contains(REFUSAL) {
-            failures.push(format!("{name}: stderr was {:?}", stderr(&output)));
-        }
-        if assert_empty {
-            let entries = fs::read_dir(directory.path())
-                .expect("read temporary home")
-                .collect::<Result<Vec<_>, _>>()
-                .expect("read temporary home entries");
-            if !entries.is_empty() {
-                failures.push(format!("{name}: home was not empty: {entries:?}"));
-            }
-        }
-    }
+    let failures: Vec<String> = cases
+        .into_iter()
+        .flat_map(|(name, args, assert_empty)| check_root_refusal(name, args, assert_empty))
+        .collect();
     assert!(failures.is_empty(), "root refusal failures: {failures:#?}");
 }
 

@@ -9,7 +9,7 @@ use a2amx::messaging::{HUMAN_SESSION, HUMAN_SUBJECT, Limits, RemoteMode};
 use a2amx::wire::{GatewayAgent, MessageInfo, NewSession, Request, Response};
 use common::gateway_stack::Stack;
 use common::{
-    create_confined_with_team, eventually, gateway as gateway_client, issue_code,
+    ConfinedAgent, create_confined_with_team, eventually, gateway as gateway_client, issue_code,
     new_session_request_with_remote, start_confined_daemon, team_scope,
 };
 use std::collections::HashSet;
@@ -168,9 +168,11 @@ async fn paired_dedup_target() -> Option<(Stack, Conversation)> {
     create_confined_with_team(
         &mut stack.admin,
         stack.fixture.path(),
-        "dedup-target",
-        Some(RemoteMode::Both),
-        Some(team_scope("dedup-team")),
+        ConfinedAgent {
+            remote: Some(RemoteMode::Both),
+            team: Some(team_scope("dedup-team")),
+            ..ConfinedAgent::named("dedup-target")
+        },
     )
     .await;
     let daemon_gateway = stack.pair("dedup-team").await;
@@ -198,9 +200,11 @@ async fn second_message_is_refused(limits: Limits, name: &str, expected: &str) {
     create_confined_with_team(
         &mut stack.admin,
         stack.fixture.path(),
-        &target,
-        Some(RemoteMode::Both),
-        Some(team_scope(&team)),
+        ConfinedAgent {
+            remote: Some(RemoteMode::Both),
+            team: Some(team_scope(&team)),
+            ..ConfinedAgent::named(&target)
+        },
     )
     .await;
     let daemon_gateway = stack.pair(&team).await;
@@ -235,9 +239,11 @@ async fn gateway_agents_lists_only_running_confined_leased_remote_agents() {
         create_confined_with_team(
             &mut stack.admin,
             stack.fixture.path(),
-            name,
-            mode,
-            Some(team_scope(team)),
+            ConfinedAgent {
+                remote: mode,
+                team: Some(team_scope(team)),
+                ..ConfinedAgent::named(name)
+            },
         )
         .await;
     }
@@ -374,17 +380,21 @@ async fn gateway_routes_each_bound_channel_to_its_own_agent() {
     create_confined_with_team(
         &mut stack.admin,
         stack.fixture.path(),
-        "channel-a-agent",
-        Some(RemoteMode::Both),
-        Some(team_scope("channel-team")),
+        ConfinedAgent {
+            remote: Some(RemoteMode::Both),
+            team: Some(team_scope("channel-team")),
+            ..ConfinedAgent::named("channel-a-agent")
+        },
     )
     .await;
     create_confined_with_team(
         &mut stack.admin,
         stack.fixture.path(),
-        "channel-b-agent",
-        Some(RemoteMode::Both),
-        Some(team_scope("channel-team")),
+        ConfinedAgent {
+            remote: Some(RemoteMode::Both),
+            team: Some(team_scope("channel-team")),
+            ..ConfinedAgent::named("channel-b-agent")
+        },
     )
     .await;
     let daemon_gateway = stack.pair("channel-team").await;
@@ -425,9 +435,11 @@ async fn gateway_posts_fixed_lines_for_unbound_and_control_channels() {
     let _recipient = create_confined_with_team(
         &mut admin,
         fixture.path(),
-        "control-target",
-        Some(RemoteMode::Both),
-        Some(team_scope("control-team")),
+        ConfinedAgent {
+            remote: Some(RemoteMode::Both),
+            team: Some(team_scope("control-team")),
+            ..ConfinedAgent::named("control-target")
+        },
     )
     .await;
     let mut daemon_gateway = gateway_client(dir.path(), daemon.addrs()[0]).await;
@@ -472,9 +484,11 @@ async fn gateway_maps_daemon_refusals_without_copying_daemon_text() {
     create_confined_with_team(
         &mut stack.admin,
         stack.fixture.path(),
-        "send-only-target",
-        Some(RemoteMode::Send),
-        Some(team_scope("refusal-team")),
+        ConfinedAgent {
+            remote: Some(RemoteMode::Send),
+            team: Some(team_scope("refusal-team")),
+            ..ConfinedAgent::named("send-only-target")
+        },
     )
     .await;
     let daemon_gateway = stack.pair("refusal-team").await;
@@ -550,9 +564,11 @@ async fn gateway_maps_an_exited_recipient_refusal() {
     let exited = create_confined_with_team(
         &mut stack.admin,
         stack.fixture.path(),
-        "exited-target",
-        Some(RemoteMode::Both),
-        Some(team_scope("exited-team")),
+        ConfinedAgent {
+            remote: Some(RemoteMode::Both),
+            team: Some(team_scope("exited-team")),
+            ..ConfinedAgent::named("exited-target")
+        },
     )
     .await;
     let daemon_gateway = stack.pair("exited-team").await;
@@ -753,9 +769,11 @@ async fn gateway_ignores_a_bot_event_even_from_the_paired_author() {
     create_confined_with_team(
         &mut stack.admin,
         stack.fixture.path(),
-        "bot-filter-target",
-        Some(RemoteMode::Both),
-        Some(team_scope("bot-filter-team")),
+        ConfinedAgent {
+            remote: Some(RemoteMode::Both),
+            team: Some(team_scope("bot-filter-team")),
+            ..ConfinedAgent::named("bot-filter-target")
+        },
     )
     .await;
     let daemon_gateway = stack.pair("bot-filter-team").await;

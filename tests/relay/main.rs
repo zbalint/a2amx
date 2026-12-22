@@ -206,11 +206,11 @@ async fn start_leased_agent(
     let (_session, token) = common::create_confined_with_token(
         &mut admin,
         fixture.path(),
-        agent_name,
-        Some(RemoteMode::Both),
-        Some(common::team_scope(team)),
-        a2amx::harness::Harness::Generic,
-        Some(a2amx::harness::Deliver::Hold),
+        common::ConfinedAgent {
+            remote: Some(RemoteMode::Both),
+            team: Some(common::team_scope(team)),
+            ..common::ConfinedAgent::named(agent_name)
+        },
     )
     .await;
     let mut gateway = common::gateway(home.path(), daemon.addrs()[0]).await;

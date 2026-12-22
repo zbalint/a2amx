@@ -163,11 +163,7 @@ async fn away_notice_is_fixed_and_sent_once_to_remote_sessions_only() {
     let (non_remote, non_remote_token) = create_confined_with_token(
         &mut fx.admin,
         local_fixture.path(),
-        "notice-local",
-        None,
-        None,
-        Harness::Generic,
-        Some(Deliver::Hold),
+        ConfinedAgent::named("notice-local"),
     )
     .await;
     let mut non_remote_client = Client::connect_addr(fx.daemon.addrs()[0], &non_remote_token)

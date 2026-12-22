@@ -83,9 +83,11 @@ async fn gateway_can_only_send_human_inbound_and_keeps_connection_usable() {
     let _recipient = create_confined_with_team(
         &mut admin,
         fixture.path(),
-        "confined-target",
-        Some(RemoteMode::Both),
-        Some(team_scope("gateway-team")),
+        ConfinedAgent {
+            remote: Some(RemoteMode::Both),
+            team: Some(team_scope("gateway-team")),
+            ..ConfinedAgent::named("confined-target")
+        },
     )
     .await;
     let mut gateway = gateway(dir.path(), daemon.addrs()[0]).await;

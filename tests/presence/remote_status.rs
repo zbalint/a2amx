@@ -144,11 +144,7 @@ async fn attach_status_reports_expiry_and_nonmember_and_nonremote_states() {
     let (local, _) = create_confined_with_token(
         &mut fx.admin,
         fixture_local.path(),
-        "status-local",
-        None,
-        None,
-        Harness::Generic,
-        Some(Deliver::Hold),
+        ConfinedAgent::named("status-local"),
     )
     .await;
     let mut local_attachment = attach_status(&fx, &local).await;
@@ -166,11 +162,10 @@ async fn remote_ineligible_sender_is_refused_during_owner_presence() {
     let (sender_id, token) = create_confined_with_token(
         &mut admin,
         fixture.path(),
-        "presence-remote-off",
-        None,
-        Some(team_scope("presence-remote-off")),
-        Harness::Generic,
-        Some(Deliver::Hold),
+        ConfinedAgent {
+            team: Some(team_scope("presence-remote-off")),
+            ..ConfinedAgent::named("presence-remote-off")
+        },
     )
     .await;
     let mut sender = Client::connect_addr(daemon.addrs()[0], &token)
