@@ -46,3 +46,9 @@ Branch by branch comparison with the base, then mutants in a scratch snapshot, o
 - `cargo test` passes; clippy `--all-targets -- -D warnings`, `cargo fmt --check`, `git diff --check` clean.
 - No test file changes; no new suppression.
 - Architect: scan of the staged tree against `cand-3j164b`: no row added. Group D in `docs/codescene-triage.md` is updated in the implementation commit.
+
+## Amendment 1: an oversized frame is refused from its header
+
+The tester's mutant that moves the size check in `read_frame` after the payload `fill` survived: every oversize test sends the whole payload. The bound protects against what the Codex app-server sends, so the gap is closed. Scope now also includes `tests/codex/delivery.rs` and `tests/common/fake_codex.rs`.
+
+One new named test: the fake app-server sends only the header of a frame over the bound, no payload, and keeps the connection open; the test pins that the daemon drops that connection without waiting for a payload. It must pass on the base `read` code, fail with the check moved after the `fill`, and the failing case must be told apart from a call timeout by what is observed, not by a fixed sleep. No production change.
