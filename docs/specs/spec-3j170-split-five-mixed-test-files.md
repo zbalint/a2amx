@@ -65,3 +65,20 @@ lines are ignored. No mutants: no assertion changes.
   expected to clear. A finding that only moved with its unchanged code to a new path is not a new
   finding and is listed as moved in the review record. A Low Cohesion finding on a new file, or any
   finding that did not exist before, is reported, not worked around.
+
+## Amendment 1
+
+The scan of the moved code reports four Code Duplication findings that the large files hid:
+`identity_env.rs` (the named and unnamed tests) and `git_dirs.rs` (the two tests that make a hidden git
+directory writable). Two helpers, the only body changes in this spec:
+
+- `tests/broker/identity_env.rs`: `async fn probe_identity(admin: &mut Client, session: NewSession, out: &Path) -> (String, String)`
+  sends `NewSession(session)`, takes the id with `created_id`, reads `out` with `probe_output` and
+  returns `(id, text)`. The named, unnamed, overrides-request-env and ambient-role tests use it. The
+  confined test keeps its own request.
+- `tests/confine/git_dirs.rs`: `fn assert_pointed_git_directory_is_writable(fixture: &Fixture, git_dir: &Path, request: ConfineRequest)`
+  creates the `direct` pointer repo to `git_dir`, plans it for the generic harness and asserts
+  `git_dir` is writable. The two writable tests call it.
+
+Every assertion and expected value stays. Acceptance section 5 then requires no added finding; if one
+of these remains after its helper, that helper is reverted and the finding is reported.
