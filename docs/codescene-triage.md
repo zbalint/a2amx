@@ -157,9 +157,9 @@ again. Current rows: `scripts/codescene-count.sh scan --index`. The grouping is 
 - `tests/omp_extension/delivery_receipts.test.mjs`: Overall Code Complexity
 - `tests/omp_extension/harness.mjs`: Bumpy Road Ahead
 - `tests/omp_extension/harness.mjs`: Complex Method
-- `tests/omp_smoke.rs`: Bumpy Road Ahead
-- `tests/omp_smoke.rs`: Complex Conditional
-- `tests/omp_smoke.rs`: Complex Method
+- `tests/omp_smoke.rs`: Bumpy Road Ahead (blocked: backlog I33)
+- `tests/omp_smoke.rs`: Complex Conditional (blocked: backlog I33)
+- `tests/omp_smoke.rs`: Complex Method (blocked: backlog I33)
 - `tests/privilege.rs`: Bumpy Road Ahead
 - `tests/privilege.rs`: Complex Method
 
