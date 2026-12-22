@@ -596,7 +596,7 @@ fn agy_commands_strip_session_environment_and_probe_is_exact() {
 }
 
 #[test]
-fn install_characterizes_edge_errors_precedence_and_list_limits() {
+fn install_refuses_a_missing_or_unusable_installed_binary() {
     let stub = Stub::new();
     let layout = stub.layout();
     let binary = layout.installed_binary();
@@ -634,7 +634,11 @@ fn install_characterizes_edge_errors_precedence_and_list_limits() {
             binary.display()
         )
     );
+}
 
+#[test]
+fn install_reports_errors_in_precedence_order() {
+    let stub = Stub::new();
     let layout = stub.layout();
     assert_eq!(
         agy::install(&layout, OsStr::new("/nonexistent/agy"))
@@ -657,9 +661,20 @@ fn install_characterizes_edge_errors_precedence_and_list_limits() {
             .to_string(),
         "agy plugin validate failed: Error: validation failed: 1 error\n"
     );
+    assert!(
+        stub.install_log()
+            .iter()
+            .all(|line| !line.starts_with("plugin install "))
+    );
     fs::remove_file(&stub.invalid).unwrap();
     fs::write(&stub.state, "[]").unwrap();
+    agy::install(&layout, stub.program.as_os_str()).unwrap();
+}
 
+#[test]
+fn install_keeps_a_stray_install_directory_and_reinstalls_over_a_padded_version() {
+    let stub = Stub::new();
+    let layout = stub.layout();
     let stray_dir = layout.agy_dir().join("plugin/.install-d");
     fs::create_dir_all(&stray_dir).unwrap();
     agy::install(&layout, stub.program.as_os_str()).unwrap();
@@ -691,6 +706,21 @@ fn install_characterizes_edge_errors_precedence_and_list_limits() {
             .count(),
         2
     );
+    agy::install(&layout, stub.program.as_os_str()).unwrap();
+    assert_eq!(
+        stub.install_log()
+            .iter()
+            .filter(|line| line.starts_with("plugin install "))
+            .count(),
+        2
+    );
+}
+
+#[test]
+fn install_accepts_64_kib_of_list_output_and_rejects_one_byte_more() {
+    let stub = Stub::new();
+    let layout = stub.layout();
+    agy::install(&layout, stub.program.as_os_str()).unwrap();
 
     let base_state = fs::read_to_string(&stub.state).unwrap();
     let pad_marker = ",\"pad\":\"";
@@ -706,7 +736,7 @@ fn install_characterizes_edge_errors_precedence_and_list_limits() {
             .iter()
             .filter(|line| line.starts_with("plugin install "))
             .count(),
-        2
+        1
     );
 
     let over_limit = format!("{head}{pad_marker}{}\"}}]", "a".repeat(pad_len + 1));

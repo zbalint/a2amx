@@ -2,7 +2,7 @@
 
 mod common;
 
-use a2amx::client::{AttachMode, Client};
+use a2amx::client::{AttachMode, BridgeLink, Client};
 use a2amx::emulator::Size;
 use a2amx::harness::{Deliver, Harness};
 use a2amx::wire::{BridgeDown, BridgeUp, ClientFrame, NewSession, Request, Response};
@@ -425,19 +425,8 @@ async fn session_token_cannot_explain() {
     daemon.shutdown().await.unwrap();
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn stale_omp_draft_preview_does_not_clear_the_hold() {
-    let (dir, daemon) = common::start_daemon().await;
-    let mut admin = Client::connect(dir.path()).await.unwrap();
-    let (_controller, _controller_token, _controller_address) = common::new_agent(
-        &mut admin,
-        dir.path(),
-        Some("controller"),
-        Harness::Generic,
-        Deliver::Hold,
-    )
-    .await;
-    let output = dir.path().join("target.credentials");
+async fn omp_explain_target(admin: &mut Client, home: &Path) -> (String, BridgeLink) {
+    let output = home.join("target.credentials");
     let target = match admin
         .request(Request::NewSession(NewSession { argv: vec![
             "sh".into(),
@@ -502,6 +491,22 @@ async fn stale_omp_draft_preview_does_not_clear_the_hold() {
         })
         .await
         .unwrap();
+    (target, bridge)
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn stale_omp_draft_preview_does_not_clear_the_hold() {
+    let (dir, daemon) = common::start_daemon().await;
+    let mut admin = Client::connect(dir.path()).await.unwrap();
+    let (_controller, _controller_token, _controller_address) = common::new_agent(
+        &mut admin,
+        dir.path(),
+        Some("controller"),
+        Harness::Generic,
+        Deliver::Hold,
+    )
+    .await;
+    let (target, _bridge) = omp_explain_target(&mut admin, dir.path()).await;
 
     let mut attachment = Client::connect(dir.path())
         .await

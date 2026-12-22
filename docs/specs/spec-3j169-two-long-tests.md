@@ -63,3 +63,14 @@ each of which must still be caught by the new test that owns it:
   pass with `A2AMX_REQUIRE_NODE=1`; the test count rises by exactly 3.
 - `scripts/codescene-count.sh` scan and compare against the base show no new finding. The two Large
   Method findings are expected to clear; one that remains is reported, not worked around.
+## Review record
+
+Models: architect Claude Sonnet 5.6; consultant Codex CLI (model not stated); developer Antigravity CLI, Gemini Helium (Medium); tester OMP, opencode-go/deepseek-v4.1-flash. BLOCKED cycles: 0; amendments: 0 after lock.
+
+| Found at | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| Draft review | consultant | The split would no longer check that a failed validate installs nothing, recovery after it, or that a padded reinstall is not repeated | Added to section 2 |
+| Draft review | consultant | The claims table omitted state the old test accumulated across blocks | Claim added |
+| Draft review | consultant | The mutant for the `explain` helper edited the test, not `src/` | Mutant changed to the bridge's stored `idle` |
+
+Tester: no findings, 4 mutants killed. Architect: 3 mutants killed, full suite 2359 passed. CodeScene 228 to 226, none added. Both changes are `engineering`.
