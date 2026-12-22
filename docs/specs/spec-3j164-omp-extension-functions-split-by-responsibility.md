@@ -57,3 +57,16 @@ Behavior is pinned by the 17 tests in `tests/omp_extension/`. Mutants in a scrat
 - `A2AMX_REQUIRE_NODE=1 cargo test --test omp_extension --test omp_wiring` passes (load nvm first: `. ~/.nvm/nvm.sh`); clippy `--all-targets -- -D warnings`, `cargo fmt --check`, `git diff --check` clean.
 - No test file changes; no new suppression.
 - Architect: scan of the staged tree against `cand-3j163`: no row added; `extension/omp.ts` rows drop. Group C in `docs/codescene-triage.md` is updated in the implementation commit.
+
+## Amendment 1 (the conditions that are still inline)
+
+The section 2 shape leaves 11 of the 18 rows (probed on the developer's diff): my shape moved code but left the repeated and unnamed conditions. Added, behavior unchanged:
+
+- `expireReceipts`: after the `sawPending` mark, `if (delivering || hasPending) return;` once; then `if (fifo[0]?.sawPending) drop` and `while (fifo.length > 0 && now - fifo[0].at > 120000) drop`. Equivalent because nothing reachable from a drop sets `delivering` synchronously and `hasPending` is a parameter.
+- `deferReceipt(text)`: the delivering branch of `handleReceiptText` (choose the expected envelope, push on match).
+- `canReport(state, force)`: `bridgeReady`, current bridge, and not delivering unless forced.
+- `isUnchanged(value, now)`: `lastState` set, `sameState`, younger than `KEEPALIVE_MS`. `reportState` returns when `!force && isUnchanged(value, now)`.
+- `handleBridgeFrame` guard: `typeof frame?.type !== "string"` replaces the `!frame ||` pair.
+- Module level `lastStderrTail(buffer)` (the last line of the tail text, as today) and `wantsRespawn(state, code, signal)`, used by `finishBridge`.
+
+Anything still flagged after this is reported, not split further.
