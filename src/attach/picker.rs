@@ -127,34 +127,36 @@ impl PickerScreen {
             } else {
                 ' '
             };
-            let rendered = match line {
-                crate::picker::Line::Header { text, .. } => format!("{marker}{text}"),
-                crate::picker::Line::Session { id } => {
-                    let row = rows
-                        .iter()
-                        .find(|(row_id, _)| row_id == id)
-                        .map_or("", |(_, row)| row.as_str());
-                    format!("{marker}{row}")
-                }
-            };
+            let rendered = format!("{marker}{}", row_text(line, &rows));
             picker_line(&mut text, (index + 3) as u16, &rendered, self.cols);
         }
-        let footer = self.footer.clone().unwrap_or_else(|| {
-            let position = || format!("{}/{}", selected.map_or(0, |line| line + 1), lines.len());
-            if self.view.filter_mode() {
-                if lines.len() > height {
-                    format!("/{}  {}", self.view.query(), position())
-                } else {
-                    format!("/{}", self.view.query())
-                }
-            } else if lines.len() > height {
-                position()
-            } else {
-                String::new()
-            }
-        });
+        let footer = self.footer_text(height, lines.len());
         picker_line(&mut text, self.rows.max(1), &footer, self.cols);
         text.into_bytes()
+    }
+
+    fn footer_text(&self, height: usize, total: usize) -> String {
+        if let Some(footer) = self.footer.as_ref() {
+            return footer.clone();
+        }
+        let selected = self.view.selected_line();
+        let position = || format!("{}/{}", selected.map_or(0, |line| line + 1), total);
+        match (self.view.filter_mode(), total > height) {
+            (true, true) => format!("/{}  {}", self.view.query(), position()),
+            (true, false) => format!("/{}", self.view.query()),
+            (false, true) => position(),
+            (false, false) => String::new(),
+        }
+    }
+}
+
+fn row_text<'a>(line: &'a crate::picker::Line, rows: &'a [(String, String)]) -> &'a str {
+    match line {
+        crate::picker::Line::Header { text, .. } => text,
+        crate::picker::Line::Session { id } => rows
+            .iter()
+            .find(|(row_id, _)| row_id == id)
+            .map_or("", |(_, row)| row.as_str()),
     }
 }
 

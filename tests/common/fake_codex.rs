@@ -15,6 +15,14 @@ pub enum Oversize {
     Frame,
     Fragments,
     JustUnder,
+    HeaderOnly,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum HeaderDrop {
+    Closed,
+    StillOpen,
+    Unexpected(String),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -39,6 +47,7 @@ struct State {
     reject_turns: Option<String>,
     connections: usize,
     oversize: Option<Oversize>,
+    header_drop: Option<HeaderDrop>,
     served: Vec<tokio::task::JoinHandle<()>>,
 }
 
@@ -127,6 +136,10 @@ impl FakeCodex {
 
     pub fn oversize_replies(&self, shape: Oversize) {
         self.state.lock().unwrap().oversize = Some(shape);
+    }
+
+    pub fn header_drop(&self) -> Option<HeaderDrop> {
+        self.state.lock().unwrap().header_drop.clone()
     }
 }
 
@@ -292,6 +305,31 @@ async fn write_response(
             let mut payload = serde_json::to_vec(response)?;
             payload.resize(MAX_FRAME, b' ');
             write_frame(stream, 0x81, &payload).await
+        }
+        Some(Oversize::HeaderOnly) => {
+            let mut header = vec![0x82, 127];
+            header.extend_from_slice(&((MAX_FRAME + 1) as u64).to_be_bytes());
+            stream.write_all(&header).await?;
+            let mut byte = [0u8; 1];
+            let outcome = match tokio::time::timeout(
+                std::time::Duration::from_secs(3),
+                stream.read(&mut byte),
+            )
+            .await
+            {
+                Ok(Ok(0)) => HeaderDrop::Closed,
+                Ok(Ok(n)) => HeaderDrop::Unexpected(format!("daemon sent {n} bytes")),
+                Ok(Err(error)) => HeaderDrop::Unexpected(error.to_string()),
+                Err(_) => HeaderDrop::StillOpen,
+            };
+            let mut state = state.lock().unwrap();
+            if state.header_drop.is_none() {
+                state.header_drop = Some(outcome);
+            }
+            Err(std::io::Error::new(
+                std::io::ErrorKind::UnexpectedEof,
+                "header-only oversize frame complete",
+            ))
         }
     }
 }

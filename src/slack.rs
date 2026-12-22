@@ -214,18 +214,22 @@ impl Slack {
         }
     }
 
+    fn channel_page(&self, cursor: Option<&str>) -> Result<Value, SlackError> {
+        let mut form = vec![
+            ("types", "public_channel"),
+            ("exclude_archived", "false"),
+            ("limit", "200"),
+        ];
+        if let Some(next) = cursor {
+            form.push(("cursor", next));
+        }
+        self.call(&self.config.bot_token, "conversations.list", &form)
+    }
+
     fn find_channel_blocking(&self, name: &str) -> Result<Option<String>, SlackError> {
         let mut cursor: Option<String> = None;
         for _ in 0..MAX_LIST_PAGES {
-            let mut form = vec![
-                ("types", "public_channel"),
-                ("exclude_archived", "false"),
-                ("limit", "200"),
-            ];
-            if let Some(ref next) = cursor {
-                form.push(("cursor", next.as_str()));
-            }
-            let value = self.call(&self.config.bot_token, "conversations.list", &form)?;
+            let value = self.channel_page(cursor.as_deref())?;
             let channels = value
                 .get("channels")
                 .and_then(Value::as_array)
@@ -235,15 +239,10 @@ impl Slack {
                     return Ok(Some(id));
                 }
             }
-            let next_cursor = value
-                .get("response_metadata")
-                .and_then(|meta| meta.get("next_cursor"))
-                .and_then(Value::as_str)
-                .unwrap_or("");
-            if next_cursor.is_empty() {
+            let Some(next) = next_cursor(&value) else {
                 return Ok(None);
-            }
-            cursor = Some(next_cursor.to_owned());
+            };
+            cursor = Some(next);
         }
         Err(SlackError::Invalid("response"))
     }
@@ -429,6 +428,15 @@ impl crate::chat::ChatProvider for Slack {
     fn watch(&self) -> Self::Watch {
         self.watch()
     }
+}
+
+fn next_cursor(value: &Value) -> Option<String> {
+    value
+        .get("response_metadata")
+        .and_then(|meta| meta.get("next_cursor"))
+        .and_then(Value::as_str)
+        .filter(|cursor| !cursor.is_empty())
+        .map(str::to_owned)
 }
 
 fn check_channel_entry(entry: &Value, name: &str) -> Result<Option<String>, SlackError> {

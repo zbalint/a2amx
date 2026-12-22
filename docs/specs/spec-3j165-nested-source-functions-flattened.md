@@ -52,3 +52,19 @@ Branch by branch comparison with the base, then mutants in a scratch snapshot, o
 The tester's mutant that moves the size check in `read_frame` after the payload `fill` survived: every oversize test sends the whole payload. The bound protects against what the Codex app-server sends, so the gap is closed. Scope now also includes `tests/codex/delivery.rs` and `tests/common/fake_codex.rs`.
 
 One new named test: the fake app-server sends only the header of a frame over the bound, no payload, and keeps the connection open; the test pins that the daemon drops that connection without waiting for a payload. It must pass on the base `read` code, fail with the check moved after the `fill`, and the failing case must be told apart from a call timeout by what is observed, not by a fixed sleep. No production change.
+
+## Review record
+
+Models: architect Claude Sonnet 5.6; consultant Codex CLI (model not stated); developer Antigravity CLI, Gemini Helium (Medium); tester OMP, opencode-go/deepseek-v4.1-flash. BLOCKED cycles: 0; amendments: 1.
+
+| Found at | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| Draft review | consultant | Two claims were imprecise: `recv` has at most one await per turn, and `receive` is not cancel safe today | Claims corrected before lock |
+| Draft review | consultant | The drafted `channel_page` tuple would clone the channel list and move the cursor read ahead of the scan | `channel_page` returns the value; `next_cursor` runs after the scan |
+| Tester pass | tester | No test noticed the size bound moving after the payload read (present before this spec) | Amendment 1: one test, shown failing against the mutant |
+| Tester pass | tester | `build.rs` behavior is untested | `docs/verification-debt.md` |
+| Tester pass | tester | The tester printed its own session token into its tool output | Owner asked to restart that session |
+
+Mutants: tester, ten killed and three survivors (above; the first is closed by Amendment 1, the two `build.rs` ones are in the ledger). Architect, after the amendment: the size bound, a picker footer arm, the overlay reset and the `settle` threshold, all killed. No second tester pass after Amendment 1. Timing flake seen once, not from this spec: `agy_plugin` `descendant_pipe_holder_fails_with_pipe_error` timed out in the tester's unmutated scratch run.
+
+CodeScene: 255 to 245, none added. All changes `engineering`.

@@ -95,42 +95,26 @@ pub fn overlay(cols: u16, pty_rows: u16, top_rows: u16, prefix: u8) -> Vec<u8> {
         return Vec::new();
     }
 
+    let border = "─".repeat(usize::from(inner_width));
+    let lines = [
+        format!("┌{border}┐"),
+        format!(
+            "│ {first}{} │",
+            " ".repeat(usize::from(text_width) - first.len())
+        ),
+        format!("│ {second} │"),
+        format!("└{border}┘"),
+    ];
     let col = (cols - width) / 2 + 1;
     let first_row = top_rows + (pty_rows - 4) / 2 + 1;
     let mut bytes = b"\x1b7".to_vec();
-    for offset in 0..4 {
-        let row = first_row + offset;
+    for (offset, line) in lines.iter().enumerate() {
+        let row = first_row + offset as u16;
         bytes.extend_from_slice(format!("\x1b[{row};{col}H").as_bytes());
         if offset == 0 {
             bytes.extend_from_slice(b"\x1b[0m");
         }
-        match offset {
-            0 => {
-                bytes.extend_from_slice("┌".as_bytes());
-                for _ in 0..inner_width {
-                    bytes.extend_from_slice("─".as_bytes());
-                }
-                bytes.extend_from_slice("┐".as_bytes());
-            }
-            1 => {
-                bytes.extend_from_slice("│ ".as_bytes());
-                bytes.extend_from_slice(first.as_bytes());
-                bytes.extend(std::iter::repeat_n(b' ', text_width as usize - first.len()));
-                bytes.extend_from_slice(" │".as_bytes());
-            }
-            2 => {
-                bytes.extend_from_slice("│ ".as_bytes());
-                bytes.extend_from_slice(second.as_bytes());
-                bytes.extend_from_slice(" │".as_bytes());
-            }
-            _ => {
-                bytes.extend_from_slice("└".as_bytes());
-                for _ in 0..inner_width {
-                    bytes.extend_from_slice("─".as_bytes());
-                }
-                bytes.extend_from_slice("┘".as_bytes());
-            }
-        }
+        bytes.extend_from_slice(line.as_bytes());
     }
     bytes.extend_from_slice(b"\x1b8");
     bytes

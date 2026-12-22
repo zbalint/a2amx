@@ -237,35 +237,40 @@ impl Rpc {
         Ok(())
     }
 
+    async fn read_frame(&mut self) -> anyhow::Result<(bool, u8, Vec<u8>)> {
+        self.fill(2).await?;
+        let (first, second) = (self.buffer[0], self.buffer[1]);
+        let (fin, opcode) = (first & 0x80 != 0, first & 0x0f);
+        let mut offset = 2;
+        let length = match second & 0x7f {
+            126 => {
+                self.fill(4).await?;
+                offset = 4;
+                usize::from(u16::from_be_bytes([self.buffer[2], self.buffer[3]]))
+            }
+            127 => {
+                self.fill(10).await?;
+                offset = 10;
+                let mut bytes = [0u8; 8];
+                bytes.copy_from_slice(&self.buffer[2..10]);
+                usize::try_from(u64::from_be_bytes(bytes)).unwrap_or(usize::MAX)
+            }
+            short => usize::from(short),
+        };
+        if length > MAX_FRAME {
+            bail!("oversized WebSocket frame");
+        }
+        self.fill(offset + length).await?;
+        let payload = self.buffer[offset..offset + length].to_vec();
+        self.buffer.drain(..offset + length);
+        Ok((fin, opcode, payload))
+    }
+
     /// Next complete JSON text message; answers pings and ignores other frames.
     async fn receive(&mut self) -> anyhow::Result<Value> {
         let mut message = Vec::new();
         loop {
-            self.fill(2).await?;
-            let (first, second) = (self.buffer[0], self.buffer[1]);
-            let (fin, opcode) = (first & 0x80 != 0, first & 0x0f);
-            let mut offset = 2;
-            let length = match second & 0x7f {
-                126 => {
-                    self.fill(4).await?;
-                    offset = 4;
-                    usize::from(u16::from_be_bytes([self.buffer[2], self.buffer[3]]))
-                }
-                127 => {
-                    self.fill(10).await?;
-                    offset = 10;
-                    let mut bytes = [0u8; 8];
-                    bytes.copy_from_slice(&self.buffer[2..10]);
-                    usize::try_from(u64::from_be_bytes(bytes)).unwrap_or(usize::MAX)
-                }
-                short => usize::from(short),
-            };
-            if length > MAX_FRAME {
-                bail!("oversized WebSocket frame");
-            }
-            self.fill(offset + length).await?;
-            let payload: Vec<u8> = self.buffer[offset..offset + length].to_vec();
-            self.buffer.drain(..offset + length);
+            let (fin, opcode, payload) = self.read_frame().await?;
             match opcode {
                 0x0 | 0x1 => {
                     message.extend_from_slice(&payload);

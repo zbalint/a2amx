@@ -421,7 +421,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn grant_socket_and_environment_names_are_unique() {
+    fn grant_sockets_and_environment_names_are_unique_and_allowed() {
         let mut sockets = BTreeSet::new();
         let mut environment = BTreeSet::new();
         for grant in grant::all() {
@@ -440,6 +440,10 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn credential_environment_names_avoid_the_excluded_prefixes() {
         for name in CREDENTIAL_ENV {
             for prefix in [
                 "ANTHROPIC_",
@@ -456,6 +460,10 @@ mod tests {
             }
             assert!(!ALWAYS_UNSET.contains(&name), "always-unset name {name}");
         }
+    }
+
+    #[test]
+    fn harness_credentials_remain_set() {
         for name in [
             "AWS_ACCESS_KEY_ID",
             "AWS_SECRET_ACCESS_KEY",

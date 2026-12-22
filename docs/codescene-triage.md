@@ -1,6 +1,6 @@
 # CodeScene triage
 
-Triage of the 270 findings left after spec 3j163 (255 after spec 3j164), grouped by shared cause. One spec takes a whole group or a
+Triage of the 270 findings left after spec 3j163 (255 after spec 3j164, 245 after spec 3j165), grouped by shared cause. One spec takes a whole group or a
 large part of one, never a single finding. Update the group here when a spec clears or reclassifies its rows; do not triage
 again. Current rows: `scripts/codescene-count.sh scan --index`. The grouping is by path and rule; each spec still reads the code.
 
@@ -9,7 +9,7 @@ again. Current rows: `scripts/codescene-count.sh scan --index`. The grouping is 
 | A | 41 | Already in docs/cs-false-positive-candidates.md (no spec; owner decides at the end) |
 | B | 12 | slack watch tests: candidate row 11 predates the file split; re-verify first |
 | C | 3 | extension/omp.ts (done, 3j164) |
-| D | 16 | Function-level findings in src/ and build.rs (1-2 specs) |
+| D | 6 | Function-level findings in src/ and build.rs (1 spec) |
 | E | 64 | Assertion blocks in tests (2-3 specs, by test area) |
 | F | 41 | Duplicated test scenarios (2-3 specs) |
 | G | 19 | Test helper argument shape (one spec) |
@@ -57,24 +57,14 @@ again. Current rows: `scripts/codescene-count.sh scan --index`. The grouping is 
 - `extension/omp.ts`: Complex Method x2 (`expireReceipts` and the `session_start` handler, both cc 9)
 - `extension/omp.ts`: Overall Code Complexity
 
-## D. Function-level findings in src/ and build.rs (1-2 specs)
+## D. Function-level findings in src/ and build.rs (Bumpy Road part done in spec 3j165; 1 spec left)
 
-- `build.rs`: Bumpy Road Ahead
-- `build.rs`: Complex Method
-- `src/activity.rs`: Bumpy Road Ahead
-- `src/attach/picker.rs`: Bumpy Road Ahead
-- `src/client.rs`: Bumpy Road Ahead
-- `src/codex/rpc.rs`: Bumpy Road Ahead
 - `src/config/daemon_file.rs`: Large Method
-- `src/confine.rs`: Bumpy Road Ahead
 - `src/messaging/envelope.rs`: Excess Number of Function Arguments
 - `src/prefix.rs`: Primitive Obsession
 - `src/relay_files.rs`: Overall Code Complexity
 - `src/session/spawn.rs`: Large Method
-- `src/slack.rs`: Bumpy Road Ahead
 - `src/slack/watch.rs`: Overall Code Complexity
-- `src/table.rs`: Bumpy Road Ahead
-- `src/viewer.rs`: Bumpy Road Ahead
 
 ## E. Assertion blocks in tests (2-3 specs, by test area)
 

@@ -181,6 +181,26 @@ async fn an_oversized_frame_makes_the_message_wait() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_oversized_frame_header_drops_the_connection_without_waiting_for_payload() {
+    let case = Case::start_with(|fake| {
+        fake.set_threads(&[("thread-1", idle())]);
+        fake.auto_enter(true);
+        fake.oversize_replies(common::fake_codex::Oversize::HeaderOnly);
+    })
+    .await;
+    let id = case.send().await;
+    let outcome = common::eventually(|| async { case.fake.header_drop() }).await;
+    assert_eq!(
+        outcome,
+        common::fake_codex::HeaderDrop::Closed,
+        "daemon must drop an oversized frame from its header without waiting for a payload"
+    );
+    let info = case.wait_reason(&id, "app_server_down").await;
+    assert_eq!(info.state, "pending");
+    assert!(case.fake.turn_starts().is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_fragmented_reply_over_the_bound_makes_the_message_wait() {
     assert_oversized_reply_waits(common::fake_codex::Oversize::Fragments).await;
 }

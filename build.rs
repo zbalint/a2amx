@@ -38,41 +38,45 @@ fn print_existing_rerun_path(path: &Path) {
     }
 }
 
+fn version(manifest_dir: &Path) -> String {
+    if let Some(version) = git_output(manifest_dir, &["describe", "--tags", "--always", "--dirty"])
+    {
+        return version;
+    }
+    match env::var("CARGO_PKG_VERSION") {
+        Ok(version) if !version.is_empty() => version,
+        _ => "0.0.0".to_owned(),
+    }
+}
+
+fn watch_git_state(manifest_dir: &Path) {
+    // shortcut: -dirty tracks src, Cargo.toml and git state, not edits to tests or docs (ceiling),
+    // and the index changing on a plain git status can trigger a harmless rebuild; upgrade trigger:
+    // report if a stale or flapping version is seen.
+    if git_output(manifest_dir, &["--version"]).is_none() {
+        return;
+    }
+    for name in ["HEAD", "index", "logs/HEAD", "packed-refs"] {
+        if let Some(path) = git_path(manifest_dir, name) {
+            print_existing_rerun_path(&path);
+        }
+    }
+    if let Some(reference) = git_output(manifest_dir, &["symbolic-ref", "-q", "HEAD"])
+        && let Some(path) = git_path(manifest_dir, &reference)
+    {
+        print_existing_rerun_path(&path);
+    }
+}
+
 fn main() {
     let manifest_dir = match env::var_os("CARGO_MANIFEST_DIR") {
         Some(value) => PathBuf::from(value),
         None => PathBuf::from("."),
     };
-    let version = match git_output(
-        &manifest_dir,
-        &["describe", "--tags", "--always", "--dirty"],
-    ) {
-        Some(version) => version,
-        None => match env::var("CARGO_PKG_VERSION") {
-            Ok(version) if !version.is_empty() => version,
-            _ => "0.0.0".to_owned(),
-        },
-    };
-    println!("cargo:rustc-env=A2AMX_VERSION={version}");
+    println!("cargo:rustc-env=A2AMX_VERSION={}", version(&manifest_dir));
 
     print_existing_rerun_path(&manifest_dir.join("build.rs"));
     print_existing_rerun_path(&manifest_dir.join("Cargo.toml"));
     print_existing_rerun_path(&manifest_dir.join("src"));
-
-    // shortcut: -dirty tracks src, Cargo.toml and git state, not edits to tests or docs (ceiling),
-    // and the index changing on a plain git status can trigger a harmless rebuild; upgrade trigger:
-    // report if a stale or flapping version is seen.
-    if git_output(&manifest_dir, &["--version"]).is_none() {
-        return;
-    }
-    for name in ["HEAD", "index", "logs/HEAD", "packed-refs"] {
-        if let Some(path) = git_path(&manifest_dir, name) {
-            print_existing_rerun_path(&path);
-        }
-    }
-    if let Some(reference) = git_output(&manifest_dir, &["symbolic-ref", "-q", "HEAD"])
-        && let Some(path) = git_path(&manifest_dir, &reference)
-    {
-        print_existing_rerun_path(&path);
-    }
+    watch_git_state(&manifest_dir);
 }

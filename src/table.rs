@@ -265,9 +265,10 @@ pub(crate) fn format_row<T: AsRef<str>>(values: &[T], widths: &[usize]) -> Strin
         let value = value.as_ref();
         output.push_str(value);
         if index + 1 < values.len() {
-            for _ in value.len()..widths[index] {
-                output.push(' ');
-            }
+            output.extend(std::iter::repeat_n(
+                ' ',
+                widths[index].saturating_sub(value.len()),
+            ));
         }
     }
     output

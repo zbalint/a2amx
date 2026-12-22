@@ -274,20 +274,27 @@ impl Framed {
             if let Some(payload) = self.pending.pop_front() {
                 return Ok(Some(payload));
             }
-            let mut bytes = [0; 8192];
-            let count = self.stream.read(&mut bytes).await?;
-            if count == 0 {
-                if self.incomplete != 0 {
-                    bail!("connection closed within a frame");
-                }
+            if !self.read_frames().await? {
                 return Ok(None);
             }
-            self.incomplete += count;
-            for payload in self.decoder.push(&bytes[..count])? {
-                self.incomplete -= 4 + payload.len();
-                self.pending.push_back(payload);
-            }
         }
+    }
+
+    async fn read_frames(&mut self) -> anyhow::Result<bool> {
+        let mut bytes = [0; 8192];
+        let count = self.stream.read(&mut bytes).await?;
+        if count == 0 {
+            if self.incomplete != 0 {
+                bail!("connection closed within a frame");
+            }
+            return Ok(false);
+        }
+        self.incomplete += count;
+        for payload in self.decoder.push(&bytes[..count])? {
+            self.incomplete -= 4 + payload.len();
+            self.pending.push_back(payload);
+        }
+        Ok(true)
     }
 
     pub async fn send(&mut self, payload: &[u8]) -> anyhow::Result<()> {

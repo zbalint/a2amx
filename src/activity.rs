@@ -27,12 +27,9 @@ impl Tracker {
     }
 
     pub fn observe(&mut self, now: Instant, working: bool) -> Option<bool> {
-        match self.current {
-            Some(current) if current == working => {}
-            _ => {
-                self.current = Some(working);
-                self.current_since = Some(now);
-            }
+        if self.current != Some(working) {
+            self.current = Some(working);
+            self.current_since = Some(now);
         }
 
         let since = self.current_since?;
@@ -44,13 +41,18 @@ impl Tracker {
         if now.saturating_duration_since(since) < threshold.unwrap_or_default() {
             return self.pending_announcement();
         }
-        if self.settled != Some(working) {
-            self.settled = Some(working);
-            if self.reference.is_none() || threshold.is_none() {
-                self.reference = Some(working);
-            }
-        }
+        self.settle(working, threshold.is_some());
         self.pending_announcement()
+    }
+
+    fn settle(&mut self, working: bool, threshold_set: bool) {
+        if self.settled == Some(working) {
+            return;
+        }
+        self.settled = Some(working);
+        if self.reference.is_none() || !threshold_set {
+            self.reference = Some(working);
+        }
     }
 
     pub fn announced(&mut self, state: bool) {
