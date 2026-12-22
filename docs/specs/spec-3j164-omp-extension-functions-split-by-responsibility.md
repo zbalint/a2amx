@@ -99,6 +99,7 @@ Models: architect Claude Sonnet 5.6; consultant Codex CLI (model not stated; its
 | Tester pass | tester | Surviving mutants on paths no test reached (refusal keys, receipt during delivery, pending host, malformed frame, stderr line, clean-exit retry) | Amendment 2 tests; the architect killed each |
 | Tester pass | tester | The spec sentence about reset order was wrong for `shutdown` | Amendment 2 |
 | Architect review | architect | Two new tests asserted absence after a sleep and added two duplication rows | Replaced by one helper with an ack barrier |
+| Pre-push Sonar gate | Sonar | The moved stderr-tail regex counted as new code (`typescript:S8786`, super-linear backtracking); the developer, tester and architect did not see it | Architect replaced it with a loop, compared against the regex on random inputs; no separate review |
 
 Mutants (scratch copies): tester, the section 4 list and the Amendment 1 helpers; architect, after the new tests, killed F1, both refusal-key mutants, S6, A1, A5, A6 and A7a. Equivalent or unobservable: `pruneLate` moved below the guards, a renamed but still unique refusal key, `canSpawn` without the timer check. The one harness gap is in `docs/verification-debt.md`. No second tester pass after Amendment 2.
 

@@ -92,7 +92,11 @@ function sameState(a, b) {
 }
 
 function lastStderrTail(buffer) {
-  return buffer.toString("utf8").replace(/[\r\n]+$/, "").split("\n").pop();
+  const text = buffer.toString("utf8");
+  // A loop: an end-anchored newline regex backtracks quadratically.
+  let end = text.length;
+  while (end > 0 && "\r\n".includes(text[end - 1])) end -= 1;
+  return text.slice(0, end).split("\n").pop();
 }
 
 function wantsRespawn(state, code, signal) {
