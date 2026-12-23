@@ -1,6 +1,6 @@
 # CodeScene and Sonar false-positive candidates (awaiting owner decision)
 
-Status: DRAFT reconstruction, 2026-11-30; rows 1 to 5b re-checked 2026-12-01. Nothing here is dismissed. Per the owner rule, a finding is
+Status: DRAFT reconstruction, 2026-11-30; rows 1 to 5b re-checked 2026-12-01. Owner decisions so far are under "Approved exceptions"; nothing else here is dismissed. Per the owner rule, a finding is
 dismissed only by an owner-approved entry in `.codescene/code-health-rules.json` (CodeScene) or an owner-approved
 Sonar status change. Until then every finding below still counts in the whole-tree total (815 at 6581000).
 
@@ -26,7 +26,7 @@ claimed. Each row says how well it is verified.
 | 9 | Large Method on `tests/relay/provider_seam.rs::SeamFixture::start` (73 lines after spec 3iy added one field line, threshold 70) | one linear fixture constructor (confined daemon, agent and token, gateway lease, config and pairing files, stub relay start, wait for the first sync); the only split a reader could name would return more than three things or create a single-caller helper to cut the count | spec 3iw Review record | architect read code and `cs check`, 2026-12-04: holds; tester agrees; owner not yet asked |
 | 10 | Low Cohesion, Large Assertion Blocks and Code Duplication on `tests/slack/rest.rs` (14 findings; 12 after spec 3j72, which names the repeated retry-wait shape and the id tables but leaves the scripted-reply duplication) | scripted-reply tests of one REST client: the duplication is the fake's reply list and the assertion block is the request form under test; a split or a table would hide the behavior each test names | spec 3iz Review record | architect `cs check`, 2026-12-05; owner not yet asked |
 | 11 | Low Cohesion, Code Duplication and two Large Methods on `tests/slack/watch.rs` (13 findings) | scripted WebSocket and REST fakes for one watch: each test spells its envelope and reply script, which is the behavior under test; a helper per script would hide the frames a test pins | spec 3j0 Review record | architect `cs check`, 2026-12-05; owner not yet asked |
-| 12 | Code Duplication on `src/store.rs` at lines 279, 300, 318, 338 (the `Store` async facade) | each facade method clones its arguments and calls the matching synchronous SQL function through `self.run(..)` on a blocking thread (the AGENTS.md blocking-thread rule); a macro or generic wrapper would hide the argument ownership each call needs and read worse. Lines 804 and 839 (`open_system_message`, `has_earlier_open`) are covered by row 2 | architect read, 2026-12-09, `cs check src/store.rs` 9.09 | proposed, owner pending |
+| 12 | Code Duplication on `src/store.rs` at lines 279, 300, 318, 338 (the `Store` async facade) | each facade method clones its arguments and calls the matching synchronous SQL function through `self.run(..)` on a blocking thread (the AGENTS.md blocking-thread rule); a macro or generic wrapper would hide the argument ownership each call needs and read worse. Lines 804 and 839 (`open_system_message`, `has_earlier_open`) are covered by row 2. **Duplicate of row 1** | architect read, 2026-12-09, `cs check src/store.rs` 9.09 | proposed, owner pending |
 | 13 | Overall Code Complexity on `src/daemon/reports.rs` (score 9.38, 213 lines, no function-level finding) | the module holds five small handlers of what a session reports about itself; every function is short and linear, the mean cyclomatic count comes from many `?` and early returns on `Result` and `Option` (each counts as a branch), not from nested logic. The one honest readability gap is the `(i64, String)` tuples (`known[0].1`), a naming change that would not move the score; not worth a spec on its own | architect read, 2026-12-09, `cs check src/daemon/reports.rs` | proposed, owner pending |
 | 14 | Excess Number of Function Arguments on `src/client.rs:155` (`Client::attach(self, session, force, size, mode)`, 5 counting the receiver) | a public client method of the library API, called at about 100 sites in the integration tests; the four arguments are the four independent inputs of the `Attach` request, and `attach::AttachRequest` already groups them for the interactive caller; a parameter object here would change every test call for the finding's sake | spec 3j44 section 4 | proposed, owner pending |
 | 15 | Excess Number of Function Arguments on `src/commands/team/dry_run.rs:67` (`dry_run_report(home, origin, actions, existing, accepted)`, 5) | five distinct inputs of one report over a team plan: `home` and `origin` pass through to the cwd, the confine plan and the wiring, `existing` supplies the already-running confine mode, `accepted` the project's accepted grants; any one-function bundle would exist only for the count. The real clump is `(home, TeamOrigin)` at seven sites in `commands/team` (five functions and two structs), a separate design decision | spec 3j47 section 1 | proposed, owner pending |
@@ -48,6 +48,25 @@ claimed. Each row says how well it is verified.
 Not false positives (real design choices, listed so they are not mistaken for FPs): `render_envelope` Excess
 Arguments and `messaging.rs` Low Cohesion (spec 3go, a separate spec if the owner agrees); `Client::attach`
 Excess Arguments = 5 counts `self` (spec 3ij, accepted as honest: distinct domain inputs).
+
+## Approved exceptions
+
+Approved by the owner's delegate and checked against the source by the architect, both on 2026-12-23. A finding is
+identified by path, function, rule and its line at `dfb6599`; the approval covers that finding only, not its file or
+rule. No rules-file entry or inline directive implements these, so `cs` still reports and counts them.
+
+| Id | Finding at `dfb6599` | Why it stays | Candidate row |
+| --- | --- | --- | --- |
+| E1 | `src/store.rs:279` `Store::fail_open`, Code Duplication | a thin async wrapper that owns its borrowed arguments for one database operation; a generic wrapper would obscure ownership and the call | 1 |
+| E2 | `src/store.rs:300` `Store::list`, Code Duplication | same as E1 | 1 |
+| E3 | `src/store.rs:318` `Store::open_system_message`, Code Duplication | same as E1 | 1 |
+| E4 | `src/store.rs:338` `Store::has_earlier_open`, Code Duplication | same as E1 | 1 |
+| E5 | `src/store.rs:804` `open_system_message`, Code Duplication | an independent SQL `EXISTS` contract (daemon sender and subject); combining predicates would only remove syntactic repetition | 2 |
+| E6 | `src/store.rs:839` `has_earlier_open`, Code Duplication | an independent SQL `EXISTS` contract (an earlier sequence number) | 2 |
+| E7 | `src/client.rs:155` `Client::attach`, Excess Number of Function Arguments (5) | the receiver and four inputs with distinct meanings | 14 |
+| E8 | `src/commands/team/dry_run.rs:67` `dry_run_report`, Excess Number of Function Arguments (5) | five distinct inputs to one report; a parameter bag would be ceremony | 15 |
+| E9 | `tests/emulator_render/full_render.rs:18` `default_origin_full_render_preserves_original_bytes`, Code Duplication | an independent literal terminal-output contract, deliberately not generated by the code under test | 19 |
+| E10 | `tests/emulator_render/full_render.rs:29` `shifted_origin_full_render_positions_every_row`, Code Duplication | same as E9, for a shifted row origin | 19 |
 
 ## Sonar
 
