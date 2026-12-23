@@ -50,6 +50,28 @@ async fn status_line_session_sized(
     session
 }
 
+/// Sends one message and returns what the daemon's acceptance says about the recipient:
+/// its hold reason and its quota notice.
+async fn send_to(sender: &mut Client, to: &str) -> (Option<String>, Option<String>) {
+    let response = sender
+        .request(Request::SendMessage {
+            to: to.into(),
+            subject: "s".into(),
+            message: "m".into(),
+        })
+        .await
+        .unwrap();
+    let Response::Accepted {
+        recipient_hold,
+        recipient_quota,
+        ..
+    } = response
+    else {
+        panic!("expected accepted, got {response:?}");
+    };
+    (recipient_hold, recipient_quota)
+}
+
 #[tokio::test]
 async fn list_and_list_agents_report_a_claude_session_quota() {
     let (dir, daemon) = common::start_daemon().await;
@@ -173,30 +195,12 @@ async fn send_message_reports_an_exhausted_recipient_and_delivery_is_unchanged()
     .await;
     let mut sender = Client::connect_addr(address, &token).await.unwrap();
 
-    let mut accepted = Vec::new();
-    for to in ["agent-out@host-a", "agent-ok@host-a"] {
-        let response = sender
-            .request(Request::SendMessage {
-                to: to.into(),
-                subject: "s".into(),
-                message: "m".into(),
-            })
-            .await
-            .unwrap();
-        let Response::Accepted {
-            recipient_hold,
-            recipient_quota,
-            ..
-        } = response
-        else {
-            panic!("expected accepted, got {response:?}");
-        };
-        accepted.push((recipient_hold, recipient_quota));
-    }
+    let (exhausted_hold, exhausted_quota) = send_to(&mut sender, "agent-out@host-a").await;
+    let (healthy_hold, healthy_quota) = send_to(&mut sender, "agent-ok@host-a").await;
 
-    assert_eq!(accepted[0].1.as_deref(), Some("5h quota exhausted"));
-    assert_eq!(accepted[1].1, None);
-    assert_eq!(accepted[0].0, accepted[1].0);
+    assert_eq!(exhausted_quota.as_deref(), Some("5h quota exhausted"));
+    assert_eq!(healthy_quota, None);
+    assert_eq!(exhausted_hold, healthy_hold);
     assert_eq!(
         summary(&mut admin, &exhausted).await.hold_reason,
         summary(&mut admin, &healthy).await.hold_reason
@@ -238,30 +242,12 @@ async fn send_message_reports_omp_limit_without_changing_delivery() {
     .await;
     let mut sender = Client::connect_addr(address, &token).await.unwrap();
 
-    let mut accepted = Vec::new();
-    for to in ["agent-omp-out@host-a", "agent-omp-ok@host-a"] {
-        let response = sender
-            .request(Request::SendMessage {
-                to: to.into(),
-                subject: "s".into(),
-                message: "m".into(),
-            })
-            .await
-            .unwrap();
-        let Response::Accepted {
-            recipient_hold,
-            recipient_quota,
-            ..
-        } = response
-        else {
-            panic!("expected accepted, got {response:?}");
-        };
-        accepted.push((recipient_hold, recipient_quota));
-    }
+    let (exhausted_hold, exhausted_quota) = send_to(&mut sender, "agent-omp-out@host-a").await;
+    let (healthy_hold, healthy_quota) = send_to(&mut sender, "agent-omp-ok@host-a").await;
 
-    assert_eq!(accepted[0].1.as_deref(), Some("usage quota exhausted"));
-    assert_eq!(accepted[1].1, None);
-    assert_eq!(accepted[0].0, accepted[1].0);
+    assert_eq!(exhausted_quota.as_deref(), Some("usage quota exhausted"));
+    assert_eq!(healthy_quota, None);
+    assert_eq!(exhausted_hold, healthy_hold);
     assert_eq!(
         summary(&mut admin, &exhausted).await.hold_reason,
         summary(&mut admin, &healthy).await.hold_reason

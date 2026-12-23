@@ -1,58 +1,70 @@
 use super::*;
 
+fn agent_listing() -> HttpReply {
+    HttpReply::json(
+        200,
+        json!([
+            {"id":"4","type":4,"name":"category","parent_id":null},
+            {"id":"5","type":0,"name":"agent","parent_id":"4"}
+        ]),
+    )
+}
+
 #[tokio::test]
-async fn rest_finds_and_creates_channels_and_parses_lists() {
-    let fake = http_fake(vec![
-        HttpReply::json(
-            200,
-            json!([
-                {"id":"4","type":4,"name":"category","parent_id":null},
-                {"id":"5","type":0,"name":"agent","parent_id":"4"}
-            ]),
-        ),
-        HttpReply::json(
-            200,
-            json!([
-                {"id":"4","type":4,"name":"category","parent_id":null},
-                {"id":"5","type":0,"name":"agent","parent_id":"4"}
-            ]),
-        ),
-        HttpReply::json(
-            200,
-            json!([
-                {"id":"6","type":4,"name":"other","parent_id":null},
-                {"id":"7","type":0,"name":"other","parent_id":"6"}
-            ]),
-        ),
-        HttpReply::json(200, json!({"id":"8"})),
-        HttpReply::json(
-            200,
-            json!([
-                {"id":"6","type":4,"name":"other","parent_id":null},
-                {"id":"7","type":0,"name":"other","parent_id":"6"}
-            ]),
-        ),
-        HttpReply::json(200, json!({"id":"9"})),
-        HttpReply::json(
-            200,
-            json!([
-                {"id":"4","type":4,"name":"category","parent_id":null},
-                {"id":"5","type":0,"name":"agent","parent_id":"4"}
-            ]),
-        ),
-        HttpReply::json(200, json!({"approximate_member_count":42})),
-    ]);
+async fn rest_reuses_an_existing_category_and_channel() {
+    let fake = http_fake(vec![agent_listing(), agent_listing()]);
     let discord = discord_for_http(&fake);
     assert_eq!(discord.ensure_category("category").await.unwrap(), "4");
     assert_eq!(
         discord.ensure_text_channel("4", "agent").await.unwrap(),
         "5"
     );
+    let requests = fake.requests.lock().unwrap().clone();
+    assert_eq!(requests.len(), 2);
+    for request in &requests {
+        assert_eq!(request.method, "GET");
+        assert_eq!(request.path, "/guilds/123/channels");
+    }
+}
+
+#[tokio::test]
+async fn rest_creates_a_missing_category_and_channel() {
+    let other_listing = HttpReply::json(
+        200,
+        json!([
+            {"id":"6","type":4,"name":"other","parent_id":null},
+            {"id":"7","type":0,"name":"other","parent_id":"6"}
+        ]),
+    );
+    let fake = http_fake(vec![
+        other_listing.clone(),
+        HttpReply::json(200, json!({"id":"8"})),
+        other_listing,
+        HttpReply::json(200, json!({"id":"9"})),
+    ]);
+    let discord = discord_for_http(&fake);
     assert_eq!(discord.ensure_category("missing").await.unwrap(), "8");
     assert_eq!(
         discord.ensure_text_channel("6", "new-agent").await.unwrap(),
         "9"
     );
+    let requests = fake.requests.lock().unwrap().clone();
+    assert_eq!(requests[1].method, "POST");
+    assert_eq!(
+        serde_json::from_str::<Value>(&requests[1].body).unwrap(),
+        json!({"name":"missing","type":4})
+    );
+    assert_eq!(requests[3].method, "POST");
+    assert_eq!(
+        serde_json::from_str::<Value>(&requests[3].body).unwrap(),
+        json!({"name":"new-agent","type":0,"parent_id":"6"})
+    );
+}
+
+#[tokio::test]
+async fn rest_lists_channels() {
+    let fake = http_fake(vec![agent_listing()]);
+    let discord = discord_for_http(&fake);
     let channels = discord.list_channels().await.unwrap();
     assert_eq!(channels.len(), 2);
     assert_eq!(
@@ -64,19 +76,16 @@ async fn rest_finds_and_creates_channels_and_parses_lists() {
             parent_id: None
         }
     );
+}
+
+#[tokio::test]
+async fn rest_counts_members() {
+    let fake = http_fake(vec![HttpReply::json(
+        200,
+        json!({"approximate_member_count":42}),
+    )]);
+    let discord = discord_for_http(&fake);
     assert_eq!(discord.member_count().await.unwrap(), 42);
-    let requests = fake.requests.lock().unwrap().clone();
-    assert_eq!(requests[0].method, "GET");
-    assert_eq!(requests[0].path, "/guilds/123/channels");
-    assert_eq!(requests[3].method, "POST");
-    assert_eq!(
-        serde_json::from_str::<Value>(&requests[3].body).unwrap(),
-        json!({"name":"missing","type":4})
-    );
-    assert_eq!(
-        serde_json::from_str::<Value>(&requests[5].body).unwrap(),
-        json!({"name":"new-agent","type":0,"parent_id":"6"})
-    );
 }
 
 #[tokio::test]

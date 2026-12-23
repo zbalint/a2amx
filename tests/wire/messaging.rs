@@ -1,8 +1,7 @@
 use super::*;
 
 #[test]
-fn messaging_control_variants_round_trip() {
-    use a2amx::wire::{AgentSummary, MessageInfo};
+fn messaging_requests_have_exact_json_and_round_trip() {
     let requests = [
         Request::SendMessage {
             to: "agent-review@host-a".into(),
@@ -48,6 +47,11 @@ fn messaging_control_variants_round_trip() {
         let bytes = serde_json::to_vec(&request).unwrap();
         assert_eq!(serde_json::from_slice::<Request>(&bytes).unwrap(), request);
     }
+}
+
+#[test]
+fn messaging_responses_have_exact_json_and_round_trip() {
+    use a2amx::wire::{AgentSummary, MessageInfo};
     let message = MessageInfo {
         id: "m_1".into(),
         from: "agent-plan@host-a".into(),
@@ -110,7 +114,12 @@ fn messaging_control_variants_round_trip() {
             response
         );
     }
+}
+
+#[test]
+fn agents_reply_carries_the_agent_cwd() {
     use a2amx::harness::Harness;
+    use a2amx::wire::AgentSummary;
     let with_cwd = Response::Agents {
         agents: vec![AgentSummary {
             address: "agent-omp@host-a".into(),
@@ -133,6 +142,11 @@ fn messaging_control_variants_round_trip() {
         serde_json::from_value::<Response>(with_cwd_json).unwrap(),
         with_cwd
     );
+}
+
+#[test]
+fn agents_reply_from_an_older_daemon_still_decodes() {
+    use a2amx::harness::Harness;
     let old_agents = serde_json::json!({
         "type": "agents",
         "agents": [{

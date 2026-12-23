@@ -99,3 +99,25 @@ locked specs name them; they are history and stay.
 | `recipient_hold` and `recipient_quota` are `Option<String>` | `src/wire.rs:358-360` | read |
 | `http_fake` serves replies by position, whatever the verb | `tests/common/fake_discord/http.rs:116-133` | read |
 | the two removed test names appear in no other test, in `docs/verification-debt.md` or in `docs/*.md` outside older specs | `rg` over the tree excluding `target` | probed |
+
+## Review record
+
+Models: architect Claude Sonnet 5.6; consultant codex/GPT-6 (draft review); developer Gemini Helium (Medium) for planning
+and working, no advisor; tester opencode-go/deepseek-v4.1-flash for planning and working, advisor not exposed to it.
+
+BLOCKED/amend cycles: 0.
+
+| Stage | Found by | Problem | Resolution |
+| --- | --- | --- | --- |
+| Draft review | consultant | `http_fake` serves replies by position whatever the verb, so the returned ids alone did not prove "reuse" | method, path and request-count assertions added before lock |
+| Draft review | consultant | the draft miscounted the tests | fixed before lock |
+| Tester pass | tester, deepseek | section 3 says three tests use `agent_listing()`; two do (three replies) | the spec claim was wrong; no code change |
+| Architect review | architect, Sonnet 5.6 | the spec added `send_to` without mentioning that candidate ledger row 34 records an earlier attempt that cleared nothing and added a String Heavy finding; it did so again (`daemon_limits.rs` 9.09 to 8.81) | kept: it names the two results instead of `accepted[0].1`; the file-level finding is listed as undecided |
+| Architect review | architect | the two `send_message_reports_*` tests are still reported as Code Duplication | left; their fixtures and literals are the contracts |
+| Architect review | architect (own mutant) | ignoring `parent_id` when looking up an existing Discord text channel survives (old test too): a same-named channel under another category would be reused | gap on a message-routing path; ledger entry, hardening spec next |
+| Architect review | architect (own mutant) | an exhausted recipient that is not held could gain an acceptance `recipient_hold` unnoticed: both recipients in the quota tests are held | gap, pre-existing; ledger entry, same hardening spec |
+
+The tester's ten mutants were all killed; the architect reran two of them (quota notice, channel creation body) and
+three of its own, of which "category always created" was killed and the two above survived. Change tags, by the
+architect (the consultant reviewed the draft, not these tags): the test splits, `agent_listing` and `send_to` are
+`engineering`.

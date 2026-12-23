@@ -53,7 +53,8 @@ Excess Arguments = 5 counts `self` (spec 3ij, accepted as honest: distinct domai
 
 Approved by the owner's delegate and checked against the source by the architect, both on 2026-12-23. A finding is
 identified by path, function, rule and its line at `dfb6599`; the approval covers that finding only, not its file or
-rule. No rules-file entry or inline directive implements these, so `cs` still reports and counts them.
+rule. No rules-file entry or inline directive implements these, so `cs` still reports and counts them. File-level rows were checked from signatures,
+function or test names and file size, not every body. Rows marked as parts of rows 4 to 40 replace their pending status.
 
 | Id | Finding at `dfb6599` | Why it stays | Candidate row |
 | --- | --- | --- | --- |
@@ -75,6 +76,164 @@ rule. No rules-file entry or inline directive implements these, so `cs` still re
 | E16 | `tests/messaging/harness_wiring/status_line.rs:93` `global_settings_status_line_is_used_when_only_it_remains`, Code Duplication | same as E15, with the local and project sources removed | 34 |
 | E17 | `tests/status/styling_and_edges.rs:1` file level, Duplicated Assertion Blocks | literal terminal output (exact bytes and style spans) is an independent oracle, not a copy of the renderer's logic | 31 |
 | E18 | `tests/status/team_line.rs:1` file level, Duplicated Assertion Blocks | literal terminal bytes and click regions are an independent oracle, not a copy of the renderer's logic | 31 |
+| E19 | `tests/emulator_roundtrip.rs:21` `feed_places_text_and_moves_the_cursor`, Large Assertion Blocks (1) | literal cells and cursor after one feed | 31 |
+| E20 | `tests/emulator_roundtrip.rs:33` `feed_answers_terminal_queries_from_one_place`, Large Assertion Blocks (1) | exact reply bytes to each terminal query | 31 |
+| E21 | `tests/emulator_roundtrip.rs:49` `snapshot_roundtrips_colors_and_attributes`, Large Assertion Blocks (1) | colors and attributes checked cell by cell after a snapshot round trip | 31 |
+| E22 | `tests/emulator_roundtrip.rs:63` `snapshot_roundtrips_wide_characters_and_cursor_position`, Large Assertion Blocks (1) | wide characters and cursor position after a round trip | 31 |
+| E23 | `tests/emulator_roundtrip.rs:75` `snapshot_roundtrips_alt_screen_and_input_modes`, Large Assertion Blocks (1) | alternate screen and input modes after a round trip | 31 |
+| E24 | `tests/emulator_roundtrip.rs:87` `snapshot_does_not_replay_side_effects`, Large Assertion Blocks (1) | the absence of replayed side effects is the contract | 31 |
+| E25 | `tests/prefix.rs:38` `formats_prefixes_and_round_trips`, Large Assertion Blocks (1) | one round-trip table and literal formatted names | 31 |
+| E26 | `tests/prefix.rs:80` `recognizes_each_command`, Large Assertion Blocks (1) | each prefix command named with its literal bytes | 31 |
+| E27 | `tests/prefix.rs:238` `status_line_command_survives_split_reads_and_flushes_input`, Large Assertion Blocks (1) | one split-read scenario with its exact actions | 31 |
+| E28 | `tests/prefix.rs:259` `feed_until_command_stops_right_after_first_command`, Large Assertion Blocks (1) | exact consumed counts and actions per feed | 31 |
+| E29 | `tests/codescene_count/scan.rs:43` `scan_accepts_a_not_applicable_score_and_keeps_it_in_scores`, Large Assertion Blocks (1) | one scan run and the literal report lines | 31 |
+| E30 | `tests/codescene_count/scan.rs:82` `scan_passes_only_supported_regular_files_to_cs`, Large Assertion Blocks (1) | which files reach `cs`, read from the fake's log | 31 |
+| E31 | `tests/codescene_count/scan.rs:98` `scan_ignores_working_tree_edits_and_untracked_files`, Large Assertion Blocks (1) | the same report before and after working-tree edits | 31 |
+| E32 | `tests/codescene_count/scan.rs:130` `scan_index_uses_the_staged_tree_and_records_no_commit`, Large Assertion Blocks (1) | the staged tree, stated by literal content markers | 31 |
+| E33 | `tests/codescene_count/scan.rs:184` `scan_resolves_a_commit_and_a_bare_tree`, Large Assertion Blocks (1) | commit and tree forms of one scan | 31 |
+| E34 | `tests/codescene_count/scan.rs:383` `scan_with_a_rules_file_reports_raw_findings_and_what_the_rules_change`, Large Assertion Blocks (1) | the whole rules-file report set as literal files | 31 |
+| E35 | `tests/confine/plan_basics.rs:3` `assert_one_unresolved`, Large Assertion Blocks (1) | the four fields of one unresolved entry | 31 |
+| E36 | `tests/confine/plan_basics.rs:234` `plan_keeps_missing_harness_data_persistent_by_default`, Large Assertion Blocks (1) | one plan for absent harness data | 31 |
+| E37 | `tests/confine/plan_basics.rs:284` `run_dbus_default_hide_is_not_skipped_when_missing`, Large Assertion Blocks (1) | both outcomes of one default hide, by host | 31 |
+| E38 | `tests/daemon/status_reporting.rs:129` `assert_status`, Large Assertion Blocks (1) | six fields of one status reply, asserted together | 31 |
+| E39 | `tests/activity.rs:41` `working_transition_repeats_until_announced`, Code Duplication | a distinct observation script of one state machine, with its own expected values and `announced` calls | 21 |
+| E40 | `tests/activity.rs:54` `idle_transition_repeats_until_announced`, Code Duplication | same as E39 | 21 |
+| E41 | `tests/activity.rs:67` `short_working_flap_coalesces_back_to_announced_idle`, Code Duplication | same as E39 | 21 |
+| E42 | `tests/activity.rs:79` `disabled_working_direction_advances_reference_silently`, Code Duplication | same as E39 | 21 |
+| E43 | `tests/activity.rs:91` `disabled_idle_direction_advances_reference_silently`, Code Duplication | same as E39 | 21 |
+| E44 | `tests/activity.rs:103` `pending_idle_notice_survives_unsettled_working_observation`, Code Duplication | same as E39 | 21 |
+| E45 | `tests/activity.rs:114` `returning_to_reference_before_announcement_cancels_notice`, Code Duplication | same as E39 | 21 |
+| E46 | `tests/attach_model/input.rs:62` `an_empty_read_or_an_offset_at_the_end_consumes_nothing_and_keeps_the_viewer_idle_timer`, Code Duplication | a distinct input case of the viewer idle timer, with literal intents | 34 |
+| E47 | `tests/attach_model/input.rs:93` `a_focus_report_or_a_later_segment_does_not_reset_the_viewer_idle_timer`, Code Duplication | same as E46 | 34 |
+| E48 | `tests/auto_confine/git_config_limits.rs:83` `global_auto_rejects_worktree_git_config_directory`, Code Duplication | two named layouts of the worktree `config` entry | 22 |
+| E49 | `tests/auto_confine/git_config_limits.rs:94` `global_auto_rejects_worktree_git_config_symlink_to_directory`, Code Duplication | same as E48 | 22 |
+| E50 | `tests/status_layout.rs:188` `region_at_terminal_width_is_one_column`, Code Duplication | its own literal line bytes and click regions | 34 |
+| E51 | `tests/status_layout.rs:204` `team_and_member_control_characters_are_sanitized`, Code Duplication | same as E50 | 34 |
+| E52 | `tests/agy_wiring.rs:237` `trusted_workspaces_include_symlink_and_canonical_paths`, Code Duplication | a distinct path form (symlink, dot path) with its expected workspaces | 34 |
+| E53 | `tests/agy_wiring.rs:258` `trusted_workspaces_include_canonical_dot_paths`, Code Duplication | same as E52 | 34 |
+| E54 | `tests/daemon_cli/peer_exit_watch.rs:104` `daemon_ended_peer_does_not_trigger_an_exit_message`, Code Duplication | a distinct way the daemon ends a peer, each named | 34 |
+| E55 | `tests/daemon_cli/peer_exit_watch.rs:199` `team_down_peer_does_not_trigger_an_exit_message`, Code Duplication | same as E54 | 34 |
+| E56 | `src/config/daemon_file.rs:288` `resolve_limits`, Large Method (90) | a flat mapping of ten keys to fields and sources with no branch | 30 |
+| E57 | `src/daemon/session_request.rs:40` `validate_session_inputs`, Complex Conditional | three validity checks that share one error message | 17 |
+| E58 | `tests/common/pty.rs:359` in `drop`, Complex Conditional | the ownership steps that must all succeed before the PTY is dropped | 33 |
+| E59 | `tests/daemon_cli/main.rs:66` in `screen_contains_until`, Complex Conditional | the three stop rules of one poll loop | 33 |
+| E60 | `tests/daemon_cli/screen.rs:8` in `assert_screen`, Complex Conditional | the three stop rules of one poll loop | 33 |
+| E61 | `tests/common/fake_discord/http.rs:67` `serve_until_stopped`, Bumpy Road Ahead (2) | one short accept loop with a stop signal | 33 |
+| E62 | `tests/docs_examples.rs:1` `toml_blocks`, Bumpy Road Ahead (2) | one linear reader of fenced TOML blocks | 33 |
+| E63 | `tests/messaging/limits_and_envelopes.rs:40` `message_validation_uses_spec_precedence_and_codes`, Large Assertion Blocks (1) | literal validation codes and messages | 31 |
+| E64 | `tests/messaging/limits_and_envelopes.rs:153` `envelope_rendering_and_paste_are_byte_exact`, Large Assertion Blocks (1) | byte-exact envelope and paste output | 31 |
+| E65 | `tests/messaging/limits_and_envelopes.rs:192` `input_reports_are_not_typing_but_incomplete_or_user_bytes_are`, Large Assertion Blocks (1) | a literal input table of typing detection | 31 |
+| E66 | `tests/messaging/limits_and_envelopes.rs:215` `malformed_sgr_mouse_reports_count_as_typing`, Large Assertion Blocks (1) | each malformed SGR report spelled out | 31 |
+| E67 | `tests/messaging/limits_and_envelopes.rs:259` `bot_origin_and_envelope_are_exact`, Large Assertion Blocks (1) | the exact bot envelope and remote-sender cases | 31 |
+| E68 | `tests/messaging/limits_and_envelopes.rs:280` `valid_bot_name_enforces_pattern`, Large Assertion Blocks (1) | accepted and rejected bot names | 31 |
+| E69 | `tests/picker/view.rs:83` `picker_view_toggles_headers_and_folds_from_a_session`, Large Assertion Blocks (2) | literal view lines across toggle and fold | 31 |
+| E70 | `tests/picker/view.rs:158` `picker_view_filters_by_session_name_and_team_then_cancels`, Large Assertion Blocks (1) | filter, backspace and cancel as one scenario | 31 |
+| E71 | `tests/picker/view.rs:281` `picker_view_ignores_filter_keys_outside_filter_mode_and_backspace_on_an_empty_query`, Large Assertion Blocks (1) | filter keys that must be ignored | 31 |
+| E72 | `tests/picker/view.rs:297` `picker_view_filter_text_lands_on_a_header_select_ignores_and_start_filter_clears_it`, Large Assertion Blocks (2) | filter text landing on a header | 31 |
+| E73 | `tests/picker/view.rs:315` `picker_view_backspace_to_empty_uses_reconcile_empty_with_folded_team`, Large Assertion Blocks (1) | backspace to an empty query restores folded teams | 31 |
+| E74 | `tests/picker/view.rs:477` `refilter_empty_selection_with_lines`, Large Assertion Blocks (1) | a helper that pins the empty selection and restored lines | 31 |
+| E75 | `tests/refs_and_list.rs:286` `messages_by_name_match_id_and_retained_messages_survive_kill`, Large Assertion Blocks (1) | one daemon scenario: by name, by id and after kill | 31 |
+| E76 | `tests/refs_and_list.rs:342` `default_list_is_lean_and_details_show_cwd_and_command`, Large Assertion Blocks (1) | plain and detailed list output | 31 |
+| E77 | `tests/refs_and_list.rs:395` `list_reports_explicit_omp_and_generated_generic_harnesses`, Large Assertion Blocks (1) | explicit and generated harness in one listing | 31 |
+| E78 | `tests/refs_and_list.rs:530` `list_as_applies_mutual_agent_allow`, Large Assertion Blocks (1) | the peer visibility an allow list gives | 31 |
+| E79 | `tests/refs_and_list.rs:543` `list_as_accepts_session_id_like_its_name`, Large Assertion Blocks (1) | name and id give the same listing | 31 |
+| E80 | `tests/team/lifecycle.rs:166` `prefixed_team_down_uses_full_names_and_hints_only_for_explicit_missing_names`, Large Assertion Blocks (1) | full names, hint and repeat of `team down` in order | 31 |
+| E81 | `tests/team/lifecycle.rs:218` `exited_conflicts_prevent_every_spawn_and_down_removes_exited_sessions`, Large Assertion Blocks (1) | a conflict starts nothing, then cleanup | 31 |
+| E82 | `tests/team/lifecycle.rs:513` `team_down_with_a_missing_explicit_name_prints_the_hint_and_exits_zero`, Large Assertion Blocks (1) | the exact output for a missing explicit name | 31 |
+| E83 | `tests/team/lifecycle.rs:585` `team_up_notes_lost_messages_before_conflict_lines`, Large Assertion Blocks (1) | the lost-message note before the conflict after a restart | 31 |
+| E84 | `tests/confine/plan_basics.rs:11` `plan_skips_missing_and_unhides_existing_home_secrets_read_only`, Large Assertion Blocks (1) | one plan's coupled security invariants, down to the bwrap read-only binds | 31 |
+| E85 | `tests/daemon/status_reporting.rs:9` `activity_age_preserves_same_state_and_resets_on_transition`, Large Assertion Blocks (2) | one timed state progression | 31 |
+| E86 | `tests/daemon/status_reporting.rs:552` `team_attachment_status_lists_sorted_members_and_exited_state`, Large Assertion Blocks (1) | one team snapshot: order, scope and exited members | 31 |
+| E87 | `tests/daemon_cli/daemon_lifecycle.rs:15` `background_start_detaches_and_logs`, Large Assertion Blocks (1) | one background start and its log | 31 |
+| E88 | `tests/daemon_cli/daemon_lifecycle.rs:73` `stop_refuses_to_end_sessions_without_a_terminal`, Large Assertion Blocks (1) | the exact refusal and the forced stop | 31 |
+| E89 | `tests/daemon_cli/daemon_lifecycle.rs:298` `background_rejects_invalid_daemon_config_before_child_or_log`, Large Assertion Blocks (1) | an invalid config leaves no effects | 31 |
+| E90 | `tests/daemon_cli/daemon_lifecycle.rs:388` `config_show_is_read_only_on_fresh_root`, Large Assertion Blocks (1) | the whole `config show` text and no files written | 31 |
+| E91 | `tests/delivery.rs:366` `human_draft_survives_detach_and_release_resumes_delivery`, Large Assertion Blocks (1) | a draft hold through detach and release, in order | 31 |
+| E92 | `tests/delivery.rs:419` `hold_delivery_never_injects_and_kill_fails_open_messages`, Large Assertion Blocks (1) | a held message never injects and fails on kill | 31 |
+| E93 | `tests/delivery.rs:604` `wrapped_receipt_upgrades_evidence_and_duplicate_is_allowed`, Large Assertion Blocks (1) | receipt evidence and a duplicate receipt | 31 |
+| E94 | `tests/delivery.rs:797` `two_rejections_retire_one_message_and_allow_the_next`, Large Assertion Blocks (1) | two rejections, then the next message, in order | 31 |
+| E95 | `tests/delivery.rs:873` `three_corruptions_hold_until_release_even_after_human_submit`, Large Assertion Blocks (1) | three blocked submissions, hold and release, in order | 31 |
+| E96 | `tests/discord/rest.rs:125` `rest_rejects_path_injection_and_oversized_text_without_requests`, Large Assertion Blocks (1) | invalid path and text rejected before any request | 31 |
+| E97 | `tests/discord/rest.rs:156` `rest_rejects_invalid_guild_without_requests`, Large Assertion Blocks (1) | an invalid guild rejected before any request | 31 |
+| E98 | `tests/discord/rest.rs:212` `rest_retries_rate_limits_with_body_value_and_cap_and_stops_at_three`, Large Assertion Blocks (1) | retry count and time bounds under rate limits | 31 |
+| E99 | `tests/human_inbound/gateway_capability.rs:300` `human_inbound_wire_shape_is_stable`, Code Duplication | the literal wire shape of its own request variant | 27 |
+| E100 | `tests/human_inbound/gateway_capability.rs:314` `bot_inbound_wire_shape_is_stable`, Code Duplication | same as E99 | 27 |
+| E101 | `tests/quota/omp_usage_parsing.rs:4` `parses_omp_usage_windows`, Code Duplication | its own literal JSON and expected map (two windows, one window) | 34 |
+| E102 | `tests/quota/omp_usage_parsing.rs:121` `omp_usage_may_report_one_window`, Code Duplication | same as E101 | 34 |
+| E103 | `tests/slack/watch/events.rs:41` `watch_converts_ts_to_microseconds`, Code Duplication | one literal timestamp conversion | 39 |
+| E104 | `tests/slack/watch/events.rs:147` `watch_unescapes_the_three_entities_once`, Code Duplication | one literal single-pass unescape | 39 |
+| E105 | `tests/slack/watch/events.rs:225` `watch_accepts_message_without_channel_type`, Code Duplication | an event without `channel_type`, spelled out | 39 |
+| E106 | `tests/slack/watch/events.rs:245` `watch_accepts_message_when_thread_ts_equals_ts`, Code Duplication | an event with `thread_ts` equal to `ts`, spelled out | 39 |
+| E107 | `tests/slack/watch/credentials.rs:55` `watch_treats_ratelimited_and_server_errors_as_transient`, Code Duplication | a distinct reply script: HTTP 500 and rate limit | 39 |
+| E108 | `tests/slack/watch/credentials.rs:249` `watch_retries_a_non_fatal_error_code`, Code Duplication | a distinct reply script: a non-fatal error code | 39 |
+| E109 | `tests/gateway_away_tags.rs:127` `gateway_outbound_has_no_tags_when_the_feature_is_off`, Code Duplication | its own named contract (feature off: no tags) over shared helpers | 34 |
+| E110 | `tests/gateway_away_tags.rs:157` `gateway_outbound_send_only_sender_gets_owner_tag_and_no_bot_tag`, Code Duplication | its own named contract (send-only sender: the owner tag only) over shared helpers | 34 |
+| E111 | `tests/gateway_away_tags.rs:190` `gateway_outbound_bot_reply_gets_no_away_tags`, Code Duplication | its own named contract (bot reply: the bot tag only) over shared helpers | 34 |
+| E112 | `tests/quota/omp_usage_daemon.rs:332` `failed_omp_usage_poll_is_not_retried_every_check`, Code Duplication | its own fake script and attempt count (one failed attempt, no attempt) | 34 |
+| E113 | `tests/quota/omp_usage_daemon.rs:492` `omp_wrapper_named_bun_is_not_polled`, Code Duplication | same as E112 | 34 |
+| E114 | `tests/confine/harnesses/wrap.rs:77` `codex_wrap_without_a_socket_dir_emits_the_exact_argv`, Large Method (115) | the exact bwrap argv spelled in order is the test | 20 |
+| E115 | `tests/daemon_cli/activity_notices.rs:249` `daemon_new_session_activity_validation_rejects_invalid_requests`, Large Method (72) | a table of invalid requests and the no-session check after each | 35 |
+| E116 | `tests/refs_and_list.rs:110` `kill_exited_removes_only_exited_sessions_and_frees_names`, Large Method (76) | one lifecycle: exit, `kill --exited`, name reuse | 35 |
+| E117 | `tests/agy_plugin.rs:75` `Stub::new`, Large Method (98) | a fake script literal and its marker paths (closest call of the batch) | 35 |
+| E118 | `tests/privilege.rs:85` `check_root_refusal`, Bumpy Road Ahead (2) | one command's checks collected without an early return | 40 |
+| E119 | `tests/confine/plan_limits.rs:1` file level, Low Cohesion | independent tests of one subject: limits and error precedence | 23 |
+| E120 | `tests/team/parse_sessions.rs:1` file level, Low Cohesion | independent tests of one subject: the team-file parser | 36 |
+| E121 | `tests/config/gateway_file.rs:1` file level, Low Cohesion | independent tests of one subject: `gateway.toml` | 36 |
+| E122 | `tests/confine/harness_config.rs:1` file level, Low Cohesion | independent tests of one subject: the harness-config grant and overlay | 36 |
+| E123 | `tests/daemon/session_creation.rs:1` file level, Low Cohesion | independent tests of one subject: the `NewSession` request | 25 |
+| E124 | `tests/attach_cli/viewer.rs:1` file level, Low Cohesion | independent tests of one subject: viewer mode | 24 |
+| E125 | `tests/relay/pairing.rs:1` file level, Low Cohesion | independent tests of one subject: pairing | 36 |
+| E126 | `src/team/confine_table.rs:1` file level, String Heavy Function Arguments | string inputs by nature: TOML labels, paths and error attribution | 16 |
+| E127 | `src/team/resolve.rs:1` file level, String Heavy Function Arguments | string inputs by nature: raw names and references before validation | 16 |
+| E128 | `src/messaging/validation.rs:1` file level, String Heavy Function Arguments | string inputs by nature: validating text is the module's job | 16 |
+| E129 | `src/messaging/envelope.rs:1` file level, String Heavy Function Arguments | string inputs by nature: wire text (the argument count at line 17 is not covered) | 16 |
+| E130 | `src/discord.rs:1` file level, String Heavy Function Arguments | string inputs by nature: provider IDs, token and URL strings | 16 |
+| E131 | `src/slack.rs:1` file level, String Heavy Function Arguments | string inputs by nature: provider IDs, tokens and URLs; `Slack::new` could swap its three strings, narrowed by the token prefix checks in `relay_files` | 16 |
+| E132 | `src/grant.rs:1` file level, String Heavy Function Arguments | string inputs by nature: the literal grant table's paths and environment keys | 5b |
+| E133 | `src/daemon.rs:1` file level, String Heavy Function Arguments | string inputs by nature: runtime credentials, addresses and ids | 16 |
+| E134 | `tests/confine/grants_links_and_env.rs:1` file level, String Heavy Function Arguments | string inputs by nature: grant names, paths, environment and argv | 32 |
+| E135 | `tests/delivery.rs:1` file level, String Heavy Function Arguments | string inputs by nature: prompt, subject, body and evidence literals | 32 |
+| E136 | `tests/hook.rs:1` file level, String Heavy Function Arguments | string inputs by nature: serialized protocol, event and prompt text | 32 |
+| E137 | `tests/statusline/daemon_reports.rs:1` file level, String Heavy Function Arguments | string inputs by nature: token, id and arguments of the command line | 32 |
+| E138 | `src/daemon/reports.rs:1` file level, Overall Code Complexity | short linear handlers; the mean comes from `?` and early returns | 13 |
+| E139 | `src/relay_files.rs:1` file level, Overall Code Complexity | small fail-closed readers and writers of token and pairing files | 38 |
+| E140 | `src/slack/watch.rs:1` file level, Overall Code Complexity | one socket lifecycle: backoff, auth and events | 38 |
+| E141 | `tests/omp_extension/delivery_receipts.test.mjs:1` file level, Overall Code Complexity | linear tests of the receipt, ack and nack lifecycle | 33 |
+| E142 | `src/prefix.rs:1` file level, Primitive Obsession | the primitives are raw terminal bytes; `parse_prefix` validates them | 38 |
+| E143 | `tests/common/mod.rs:451` `new_agent`, Excess Number of Function Arguments (5) | five distinct inputs, delegated to a named `TeamAgent` | 32 |
+| E144 | `tests/common/pty.rs:83` `spawn_inner`, Excess Number of Function Arguments (5) | the inputs of a spawn: program, argv, home, cwd, environment | 32 |
+| E145 | `tests/attach_model/main.rs:22` `test_model`, Excess Number of Function Arguments (5) | five distinct model inputs; revisit if a caller confuses the two flags | 32 |
+| E146 | `extension/omp.ts:285` `expireReceipts`, Complex Method (9) | one explicit receipt-expiry state machine | 37 |
+| E147 | `extension/omp.ts:625` `session_start`, Complex Method (9) | the session-start guards in their required order | 37 |
+| E148 | `tests/omp_extension/harness.mjs:172` `teardown`, Complex Method (10) | teardown that attempts every step and keeps the first failure | 33 |
+
+## Next-fix queue (not exceptions)
+
+Agreed on 2026-12-23: these findings get ordinary specs, for readability, with no promise that a row clears. Lines are
+at `dfb6599`. A spec that finds a change would not read better says so instead of making it.
+
+| Kind | Findings (under `tests/`) |
+| --- | --- |
+| Left by spec 3j171 (3), lines after it | `discord/rest.rs:31` assertions (literal request bodies); `quota/daemon_limits.rs:179,212` duplication (fixtures and literals are the contracts). The spec cleared `wire/messaging.rs:4` and the long method at `discord/rest.rs:4` |
+| Duplication (26) | `quota/agy_status.rs:18,36,54,72,87`; `slack/watch/reconnect.rs:14,436`; `agy_wiring.rs:92,205`; `human_inbound/bot_reply.rs:156,231`; `human_inbound/rate_limits.rs:125,170`; `prop_messaging.rs:8,43`; `slack/bots.rs:72,146,176,205,257`; `slack/watch/credentials.rs:221,233`; `suggest.rs:186,201,251,327` |
+| Assertions (3) | `messaging/limits_and_envelopes.rs:10,225`; `hook.rs:1` (duplicated blocks) |
+| Large Method (9) | `quota/omp_usage_daemon.rs:238`; `wire/requests.rs:76`; `table.rs:320`; `bridge/main.rs:749,871`; `messaging/paste_and_teams.rs:120`; `omp_extension.rs:5`; `codex/main.rs:103`; `daemon_cli/notice_pins.rs:227` |
+| Module boundaries (9) | Low Cohesion on `claude_channel.rs`, `confine/grants_runtime.rs`, `confine/hides_and_finish_order.rs`, `confine/wrap_and_sockets.rs`, `daemon/attach_streams.rs` (and its second finding), `daemon/status_reporting.rs`, `relay/config_loading.rs`, `team/lifecycle.rs` |
+| Arguments (8) | `picker/view.rs:3`; `table.rs:10`; `quota/daemon_limits.rs:18`; `explain.rs:25,58,82`; `slack/watch.rs:84`; `gateway_bots.rs:24` |
+
+## Ambiguous (undecided)
+
+| Finding at `dfb6599` | Open question |
+| --- | --- |
+| `tests/discord/rest.rs:83` assertions | header and mention checks against a second boundary request; a split shares the fake setup |
+| `tests/picker/view.rs:1` duplicated blocks | which blocks the file-level finding means; needs a drop-one-test probe |
+| `tests/explain.rs:1` Low Cohesion | whether CLI and harness scenarios are a boundary worth a module |
+| `tests/gateway.rs:1`, `tests/gateway_bots.rs:1` String Heavy | reassess after the fixture shape review |
+| `tests/quota/daemon_limits.rs` String Heavy (file level, new with 3j171) | the `send_to` helper raised the file over the threshold; inline sends would return the duplication |
+| `extension/omp.ts:1` Overall Code Complexity | needs a coherent boundary and a real smoke run; no arbitrary extraction |
+
+Kept apart: 5 findings in `tests/omp_smoke.rs` blocked on backlog I33, and 2 noted ones (`src/messaging/envelope.rs:17`
+arguments, `tests/slack/watch.rs:1` String Heavy).
 
 ## Sonar
 
