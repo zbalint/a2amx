@@ -216,7 +216,7 @@ Spec 3j173 cleared 10 rows (`quota/agy_status.rs` 5, `suggest.rs` 4, `hook.rs` d
 | Kind | Findings (under `tests/`) |
 | --- | --- |
 | Left by spec 3j171 (3), lines after it | `discord/rest.rs:31` assertions (literal request bodies); `quota/daemon_limits.rs:179,212` duplication (fixtures and literals are the contracts). The spec cleared `wire/messaging.rs:4` and the long method at `discord/rest.rs:4` |
-| Duplication (17) | `slack/watch/reconnect.rs:14,436`; `agy_wiring.rs:92,205`; `human_inbound/bot_reply.rs:156,231`; `human_inbound/rate_limits.rs:125,170`; `prop_messaging.rs:8,43`; `slack/bots.rs:72,146,176,205,257`; `slack/watch/credentials.rs:221,233` |
+| Duplication (17) | `slack/watch/reconnect.rs:14,436`; `agy_wiring.rs:92,205`; `human_inbound/bot_reply.rs:156,231`; `human_inbound/rate_limits.rs:125,170`; `prop_messaging.rs:8,43`; `slack/bots.rs:89,163,193,222,274` (after spec 3j175's shared fixture: same five rows, so what repeats is the test bodies, not the wiring); `slack/watch/credentials.rs:221,233` |
 | Assertions (2) | `messaging/limits_and_envelopes.rs:10,225` |
 | Left of spec 3j172's additions (1) | `discord/rest.rs` large assertion blocks, the helper `assert_creates_agent_text_channel_under_category_6`: it holds the literal request contract. Spec 3j174 cleared the other 3 |
 | Large Method (9) | `quota/omp_usage_daemon.rs:238`; `wire/requests.rs:76`; `table.rs:320`; `bridge/main.rs:749,871`; `messaging/paste_and_teams.rs:120`; `omp_extension.rs:5`; `codex/main.rs:103`; `daemon_cli/notice_pins.rs:227` |

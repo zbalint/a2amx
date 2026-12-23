@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 use super::watch::{
     AckingServer, acking_server, auth_ok, message_envelope, next_event, open_ok, watch_config,
 };
-use crate::common::fake_discord::{HttpReply, http_fake};
+use crate::common::fake_discord::{HttpFake, HttpReply, http_fake};
 use crate::{field, single_request_fields, slack_for_http};
 
 fn slack_with_bots(api_base: &str, allowed: &[(&str, &str)]) -> Slack {
@@ -24,6 +24,26 @@ fn slack_with_bots(api_base: &str, allowed: &[(&str, &str)]) -> Slack {
 fn from_bot(mut envelope: Value, bot_id: &str) -> Value {
     envelope["payload"]["event"]["bot_id"] = json!(bot_id);
     envelope
+}
+
+/// Keeps the fake HTTP and Socket Mode servers alive for as long as the watch runs.
+///
+/// Fields are declared in drop order: the watch stops first, then the HTTP fake, then the server.
+struct BotWatch {
+    watch: a2amx::slack::Watch,
+    _http: HttpFake,
+    server: AckingServer,
+}
+
+async fn bot_watch(envelopes: Vec<Value>, allowed: &[(&str, &str)]) -> BotWatch {
+    let server = acking_server(envelopes).await;
+    let http = http_fake(vec![auth_ok(), open_ok(server.ws_url())]);
+    let watch = slack_with_bots(&http.base, allowed).watch();
+    BotWatch {
+        watch,
+        _http: http,
+        server,
+    }
 }
 
 async fn assert_acked(server: &AckingServer, ids: &[&str]) {
@@ -47,10 +67,7 @@ async fn mention_rule_drops_messages_tagging_only_others() {
         .iter()
         .map(|&(id, text, ts)| message_envelope(id, "UHUMAN123", "C12345678", text, ts))
         .collect();
-    let server = acking_server(envelopes).await;
-    let fake_http = http_fake(vec![auth_ok(), open_ok(server.ws_url())]);
-    let slack = slack_with_bots(&fake_http.base, &[]);
-    let mut watch = slack.watch();
+    let mut fx = bot_watch(envelopes, &[]).await;
 
     let expected = [
         "<@UBOT12345> <@UASSIST99> hey",
@@ -61,71 +78,71 @@ async fn mention_rule_drops_messages_tagging_only_others() {
         "<@UBOT12345|a2amx> x",
     ];
     for text in expected {
-        let event = next_event(&mut watch).await;
+        let event = next_event(&mut fx.watch).await;
         assert_eq!(event.text, text);
         assert_eq!(event.bot, None);
     }
-    assert_acked(&server, &["e1", "e2", "e3", "e4", "e5", "e6", "e7"]).await;
+    assert_acked(&fx.server, &["e1", "e2", "e3", "e4", "e5", "e6", "e7"]).await;
 }
 
 #[tokio::test]
 async fn unlisted_bot_is_dropped_and_empty_allowlist_drops_all_bots() {
-    let server = acking_server(vec![
-        from_bot(
-            message_envelope(
-                "e1",
-                "UOTHER999",
-                "C12345678",
-                "from unlisted bot",
-                "1700000001.000001",
+    let mut fx = bot_watch(
+        vec![
+            from_bot(
+                message_envelope(
+                    "e1",
+                    "UOTHER999",
+                    "C12345678",
+                    "from unlisted bot",
+                    "1700000001.000001",
+                ),
+                "B999",
             ),
-            "B999",
-        ),
-        message_envelope(
-            "e2",
-            "UHUMAN123",
-            "C12345678",
-            "sentinel",
-            "1700000001.000002",
-        ),
-    ])
+            message_envelope(
+                "e2",
+                "UHUMAN123",
+                "C12345678",
+                "sentinel",
+                "1700000001.000002",
+            ),
+        ],
+        &[("assistant", "UASSIST99")],
+    )
     .await;
-    let fake_http = http_fake(vec![auth_ok(), open_ok(server.ws_url())]);
-    let slack = slack_with_bots(&fake_http.base, &[("assistant", "UASSIST99")]);
-    let mut watch = slack.watch();
-    let event = next_event(&mut watch).await;
+    let event = next_event(&mut fx.watch).await;
     assert_eq!(event.text, "sentinel");
     assert_eq!(event.bot, None);
-    assert_acked(&server, &["e1", "e2"]).await;
+    assert_acked(&fx.server, &["e1", "e2"]).await;
 }
 
 #[tokio::test]
 async fn allowlisted_bot_sets_bot_name_and_human_event_stays_human() {
-    let server = acking_server(vec![
-        from_bot(
+    let mut fx = bot_watch(
+        vec![
+            from_bot(
+                message_envelope(
+                    "e1",
+                    "UASSIST99",
+                    "C12345678",
+                    "hello session",
+                    "1700000002.000001",
+                ),
+                "BASSIST99",
+            ),
             message_envelope(
-                "e1",
+                "e2",
                 "UASSIST99",
                 "C12345678",
-                "hello session",
-                "1700000002.000001",
+                "without bot_id",
+                "1700000002.000002",
             ),
-            "BASSIST99",
-        ),
-        message_envelope(
-            "e2",
-            "UASSIST99",
-            "C12345678",
-            "without bot_id",
-            "1700000002.000002",
-        ),
-    ])
+        ],
+        &[("assistant", "UASSIST99")],
+    )
     .await;
-    let fake_http = http_fake(vec![auth_ok(), open_ok(server.ws_url())]);
-    let slack = slack_with_bots(&fake_http.base, &[("assistant", "UASSIST99")]);
-    let mut watch = slack.watch();
 
-    let bot_event = next_event(&mut watch).await;
+    let bot_event = next_event(&mut fx.watch).await;
     assert_eq!(
         bot_event,
         Event {
@@ -137,39 +154,39 @@ async fn allowlisted_bot_sets_bot_name_and_human_event_stays_human() {
         }
     );
 
-    let human_event = next_event(&mut watch).await;
+    let human_event = next_event(&mut fx.watch).await;
     assert_eq!(human_event.bot, None);
-    assert_acked(&server, &["e1", "e2"]).await;
+    assert_acked(&fx.server, &["e1", "e2"]).await;
 }
 
 #[tokio::test]
 async fn own_user_id_is_dropped_even_when_listed_in_allowed_bots() {
-    let server = acking_server(vec![
-        from_bot(
-            message_envelope(
-                "e1",
-                "UBOT12345",
-                "C12345678",
-                "self echo",
-                "1700000003.000001",
+    let mut fx = bot_watch(
+        vec![
+            from_bot(
+                message_envelope(
+                    "e1",
+                    "UBOT12345",
+                    "C12345678",
+                    "self echo",
+                    "1700000003.000001",
+                ),
+                "BSELF123",
             ),
-            "BSELF123",
-        ),
-        message_envelope(
-            "e2",
-            "UHUMAN123",
-            "C12345678",
-            "sentinel",
-            "1700000003.000002",
-        ),
-    ])
+            message_envelope(
+                "e2",
+                "UHUMAN123",
+                "C12345678",
+                "sentinel",
+                "1700000003.000002",
+            ),
+        ],
+        &[("self-bot", "UBOT12345")],
+    )
     .await;
-    let fake_http = http_fake(vec![auth_ok(), open_ok(server.ws_url())]);
-    let slack = slack_with_bots(&fake_http.base, &[("self-bot", "UBOT12345")]);
-    let mut watch = slack.watch();
-    let event = next_event(&mut watch).await;
+    let event = next_event(&mut fx.watch).await;
     assert_eq!(event.text, "sentinel");
-    assert_acked(&server, &["e1", "e2"]).await;
+    assert_acked(&fx.server, &["e1", "e2"]).await;
 }
 
 #[tokio::test]
@@ -236,53 +253,53 @@ async fn send_tagged_formats_multiple_tags_in_order_and_rejects_empty_or_invalid
 
 #[tokio::test]
 async fn human_escaped_mention_is_delivered_with_unescaped_text() {
-    let server = acking_server(vec![message_envelope(
-        "e1",
-        "UHUMAN123",
-        "C12345678",
-        "&lt;@UASSIST99&gt; hello",
-        "1700000004.000001",
-    )])
+    let mut fx = bot_watch(
+        vec![message_envelope(
+            "e1",
+            "UHUMAN123",
+            "C12345678",
+            "&lt;@UASSIST99&gt; hello",
+            "1700000004.000001",
+        )],
+        &[],
+    )
     .await;
-    let fake_http = http_fake(vec![auth_ok(), open_ok(server.ws_url())]);
-    let slack = slack_with_bots(&fake_http.base, &[]);
-    let mut watch = slack.watch();
-    let event = next_event(&mut watch).await;
+    let event = next_event(&mut fx.watch).await;
     assert_eq!(event.text, "<@UASSIST99> hello");
     assert_eq!(event.bot, None);
-    assert_acked(&server, &["e1"]).await;
+    assert_acked(&fx.server, &["e1"]).await;
 }
 
 #[tokio::test]
 async fn bot_raw_mention_of_other_user_is_dropped() {
-    let server = acking_server(vec![
-        from_bot(
-            message_envelope(
-                "e1",
-                "UASSIST99",
-                "C12345678",
-                "<@UOTHER111> hello",
-                "1700000005.000001",
+    let mut fx = bot_watch(
+        vec![
+            from_bot(
+                message_envelope(
+                    "e1",
+                    "UASSIST99",
+                    "C12345678",
+                    "<@UOTHER111> hello",
+                    "1700000005.000001",
+                ),
+                "BASSIST99",
             ),
-            "BASSIST99",
-        ),
-        from_bot(
-            message_envelope(
-                "e2",
-                "UASSIST99",
-                "C12345678",
-                "for everyone",
-                "1700000005.000002",
+            from_bot(
+                message_envelope(
+                    "e2",
+                    "UASSIST99",
+                    "C12345678",
+                    "for everyone",
+                    "1700000005.000002",
+                ),
+                "BASSIST99",
             ),
-            "BASSIST99",
-        ),
-    ])
+        ],
+        &[("assistant", "UASSIST99")],
+    )
     .await;
-    let fake_http = http_fake(vec![auth_ok(), open_ok(server.ws_url())]);
-    let slack = slack_with_bots(&fake_http.base, &[("assistant", "UASSIST99")]);
-    let mut watch = slack.watch();
-    let event = next_event(&mut watch).await;
+    let event = next_event(&mut fx.watch).await;
     assert_eq!(event.text, "for everyone");
     assert_eq!(event.bot.as_deref(), Some("assistant"));
-    assert_acked(&server, &["e1", "e2"]).await;
+    assert_acked(&fx.server, &["e1", "e2"]).await;
 }

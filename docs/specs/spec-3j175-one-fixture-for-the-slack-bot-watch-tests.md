@@ -58,3 +58,15 @@ Production code, other test files, merging or renaming tests, the `send_tagged_*
 | `acking_server`, `auth_ok`, `open_ok`, `next_event` come from the watch tests' module; `Watch` is `a2amx::slack::Watch` | `tests/slack/bots.rs:6-8`, `tests/slack/watch.rs:9,49,73,80,134` | read |
 | `HttpFake` is the type `http_fake` returns | `tests/common/fake_discord/http.rs:48,108` | read |
 | baseline: 97 tests pass | `cargo test --test slack` at `5c7dc03` | probed |
+
+## Review record
+
+Models: architect Claude Sonnet 5.6; consultant Codex (model not stated in its report); developer planning and working Gemini Helium (Medium), no advisor; tester planning and working openai-codex/gpt-6.1-terra, no advisor finding. BLOCKED/amend cycles: 0.
+
+| Found at | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| draft review | consultant (Codex) | the draft listed the fixture fields with `server` first, which reverses the teardown order and contradicts its own lifetime comment | fixed before lock: `watch`, `_http`, `server`, order stated as a requirement |
+| tester pass | tester (gpt-6.1-terra) | pre-existing: `unlisted_bot_is_dropped_and_empty_allowlist_drops_all_bots` only uses a non-empty allowlist; the empty case is pinned by `watch::events` | renamed in a follow-up commit |
+| architect review | architect (Sonnet 5.6) | CodeScene unchanged at 211: the five duplication rows of the file remain | recorded in the next-fix queue; clearing them was not a goal |
+
+Checks: developer 2 mutants and full suite; tester 7 mutants, 0 survivors; architect 3 mutants, all caught (dropped envelopes not acked; a listed user without `bot_id` named as bot; message id off by one). Fresh `cargo fmt --check` and clippy clean, `cargo test` 75 suites, 2368 passed, 0 failed, 3 ignored. CodeScene 211 to 211, none added. Change tag: `engineering`.
