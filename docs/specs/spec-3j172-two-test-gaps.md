@@ -77,3 +77,22 @@ existing setup. CodeScene findings.
 | an exhausted-hold mutant passes `quota` | 3j171 architect mutant | probed |
 | `common::new_session` returns a `NewSession` with `Deliver::Hold`, 40x10, `Harness::Generic` | `tests/common/mod.rs:32-51` | read |
 | `quota_of` lives in `tests/quota/main.rs` and `send_to` in `daemon_limits.rs` | `tests/quota/main.rs:27`, `tests/quota/daemon_limits.rs:53` | read |
+
+## Amendment 1
+
+The architect's review mutant found a third, older gap on the same lookup: dropping the kind comparison for a lookup with
+a parent passes `discord`, `gateway` and `relay`, so a voice channel named like the agent, in the agent's category, would
+be reused as its text channel.
+
+Add to `tests/discord/rest.rs`, after the test of section 2,
+`rest_creates_a_text_channel_when_only_a_voice_channel_has_the_name`, with the same scope limits:
+
+- Fake replies: the listing
+  `[{"id":"6","type":4,"name":"other","parent_id":null}, {"id":"7","type":2,"name":"agent","parent_id":"6"}]`, then
+  `{"id":"8"}`.
+- `ensure_text_channel("6", "agent")` returns `"8"`; exactly two requests; the second is a `POST` to
+  `/guilds/123/channels` with the JSON body `{"name":"agent","type":0,"parent_id":"6"}`.
+- It passes on unchanged production code, and fails in a scratch copy when `find_channel_id` in `src/discord.rs` accepts
+  any kind for a lookup with a parent (`(channel.kind == kind || parent_id.is_some())`).
+
+Acceptance changes: discord 48, quota 60; `cargo test` total one higher than without this test.
