@@ -234,6 +234,24 @@ async fn list_and_list_agents_report_omp_usage_percentages() {
     daemon.shutdown().await.unwrap();
 }
 
+/// Sends one held message and returns the recipient quota note of its acceptance.
+async fn recipient_quota_of_send(sender: &mut Client, to: &str) -> Option<String> {
+    let Response::Accepted {
+        recipient_quota, ..
+    } = sender
+        .request(Request::SendMessage {
+            to: to.into(),
+            subject: "s".into(),
+            message: "m".into(),
+        })
+        .await
+        .unwrap()
+    else {
+        panic!("expected {to} to accept the message");
+    };
+    recipient_quota
+}
+
 #[tokio::test]
 async fn send_message_uses_recipient_omp_provider_quota() {
     let fake_dir = tempdir().unwrap();
@@ -295,34 +313,8 @@ async fn send_message_uses_recipient_omp_provider_quota() {
         .await
         .unwrap();
 
-    let Response::Accepted {
-        recipient_quota: open_quota,
-        ..
-    } = sender
-        .request(Request::SendMessage {
-            to: "agent-omp-open@host-a".into(),
-            subject: "s".into(),
-            message: "m".into(),
-        })
-        .await
-        .unwrap()
-    else {
-        panic!("expected healthy recipient acceptance");
-    };
-    let Response::Accepted {
-        recipient_quota: glm_quota,
-        ..
-    } = sender
-        .request(Request::SendMessage {
-            to: "agent-omp-glm@host-a".into(),
-            subject: "s".into(),
-            message: "m".into(),
-        })
-        .await
-        .unwrap()
-    else {
-        panic!("expected exhausted recipient acceptance");
-    };
+    let open_quota = recipient_quota_of_send(&mut sender, "agent-omp-open@host-a").await;
+    let glm_quota = recipient_quota_of_send(&mut sender, "agent-omp-glm@host-a").await;
     assert_eq!(open_quota, None);
     assert_eq!(glm_quota.as_deref(), Some("5h and weekly quota exhausted"));
     daemon.shutdown().await.unwrap();

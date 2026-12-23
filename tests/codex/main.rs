@@ -143,29 +143,8 @@ impl Case {
                 .iter()
                 .rev()
                 .find_map(|(k, v)| (*k == "A2AMX_ROLE").then(|| (*v).to_owned()));
-            async move {
-                admin
-                    .request(Request::NewSession(NewSession {
-                        argv: vec![program],
-                        cols: 40,
-                        rows: 10,
-                        cwd,
-                        env,
-                        reset: vec![],
-                        control_from: vec![],
-                        watch: vec![],
-                        name: Some("agent-impl".into()),
-                        harness: Harness::Codex,
-                        deliver: None,
-                        heartbeat: None,
-                        activity: None,
-                        team: None,
-                        role,
-                        remote: None,
-                    }))
-                    .await
-                    .unwrap()
-            }
+            let request = codex_session_request(program, cwd, env, role);
+            async move { admin.request(request).await.unwrap() }
         };
         let mut created = tokio::spawn(create);
         // The daemon removes a stale socket before it starts the server, so bind after
@@ -266,6 +245,33 @@ impl Case {
         })
         .await
     }
+}
+
+/// The request that starts the fake Codex as the session `agent-impl`.
+fn codex_session_request(
+    program: String,
+    cwd: Option<String>,
+    env: Vec<(String, String)>,
+    role: Option<String>,
+) -> Request {
+    Request::NewSession(NewSession {
+        argv: vec![program],
+        cols: 40,
+        rows: 10,
+        cwd,
+        env,
+        reset: vec![],
+        control_from: vec![],
+        watch: vec![],
+        name: Some("agent-impl".into()),
+        harness: Harness::Codex,
+        deliver: None,
+        heartbeat: None,
+        activity: None,
+        team: None,
+        role,
+        remote: None,
+    })
 }
 
 // The script writes its records with redirection, so a file can be read half-written.

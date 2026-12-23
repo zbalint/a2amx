@@ -367,7 +367,10 @@ fn explain_ready_states() {
             "reset: gate open\n",
         )
     );
+}
 
+#[test]
+fn explain_waiting_agy_session_names_the_background_job() {
     let waiting = ExplainInfo {
         id: "s2".to_owned(),
         address: "agy-dev@host-a".to_owned(),

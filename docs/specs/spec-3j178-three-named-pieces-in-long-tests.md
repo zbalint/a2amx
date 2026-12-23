@@ -81,3 +81,14 @@ Other tests and helpers, expected strings and values, `open_explain()`, CodeScen
 | the accepted send's quota note is set in one place | `src/daemon/admission.rs:158` | probed with `rg` |
 | role tests launch with `A2AMX_ROLE` | `tests/codex/app_server_launch.rs:57-82` | probed with `rg`; that they fail on `role: None` is unverified |
 | baselines: table 12, quota 60, codex 38 pass | `cargo test` per target at `8902446` | probed |
+
+## Review record
+
+Models: architect Claude Sonnet 5.6; consultant GPT-6 (Codex); developer planning and working Gemini Helium (Medium), no advisor; tester opencode-go/deepseek-v4.1-flash (OMP, advisor model not stated). BLOCKED/amend cycles: 0.
+
+| Found at | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| draft review | consultant (GPT-6) | the inline `SendMessage` literal would not compile as written; the role mutant named no test | fixed before lock |
+| lock commit | architect (Sonnet 5.6) | the first lock commit `311b603` held the draft unchanged: the edit script failed and the commit ran anyway | corrected in `231e384` before assignment |
+
+Checks: developer 3 mutants and full suite; tester compared counts and names with an `8902446` copy and ran 3 other mutants; architect 2 mutants, both caught. Fresh `cargo fmt --check` and clippy clean, `cargo test` 75 suites, 2373 passed, 0 failed, 3 ignored. CodeScene 210 to 208, none added; the `codex/main.rs` row remains. Change tag: `engineering`.
