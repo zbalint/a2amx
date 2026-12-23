@@ -96,3 +96,20 @@ Add to `tests/discord/rest.rs`, after the test of section 2,
   any kind for a lookup with a parent (`(channel.kind == kind || parent_id.is_some())`).
 
 Acceptance changes: discord 48, quota 60; `cargo test` total one higher than without this test.
+
+## Review record
+
+Models: architect Claude Sonnet 5.6; consultant GPT-6 (draft review); developer Gemini Helium (Medium), no advisor;
+tester openai-codex/gpt-6.1-terra (first pass) and opencode-go/deepseek-v4.1-flash (amendment), advisors not exposed.
+
+BLOCKED/amend cycles: 0. One amendment from review.
+
+| Stage | Found by | Problem | Resolution |
+| --- | --- | --- | --- |
+| Draft review | consultant | section 6 claimed a session hold is set only for corrupted submissions or a human draft; a submit recheck also sets one, after admission has already notified delivery | claim replaced by the argument why the fixture never starts a submission |
+| Draft review | consultant | the listing's numeric `type` values and the scope of "passes every test" were not stated | stated before lock |
+| Architect review | architect (own mutant) | a third gap on the same lookup: dropping the kind comparison survives, so a voice channel would be reused | amendment 1, one more test |
+| Amendment | developer report | the developer built its second mutant into the checkout's `target/`, so a mutated binary could be reused | architect ran `cargo clean -p a2amx` before verifying |
+
+The architect missed the kind gap when drafting: the 3j171 mutant varied the parent only. Change tags: tests only,
+`engineering`.

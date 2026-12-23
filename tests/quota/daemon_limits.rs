@@ -255,6 +255,41 @@ async fn send_message_reports_omp_limit_without_changing_delivery() {
     daemon.shutdown().await.unwrap();
 }
 
+#[tokio::test]
+async fn send_message_reports_an_exhausted_recipient_with_automatic_delivery_without_a_hold() {
+    let (dir, daemon) = common::start_daemon().await;
+    let mut admin = Client::connect(dir.path()).await.unwrap();
+    let response = admin
+        .request(Request::NewSession(NewSession {
+            cols: 80,
+            rows: 24,
+            harness: Harness::Claude,
+            deliver: Some(Deliver::Auto),
+            ..common::new_session(Some("agent-auto"), &["sh", "-c", EXHAUSTED_SCRIPT])
+        }))
+        .await
+        .unwrap();
+    let Response::Created { session: exhausted } = response else {
+        panic!("session creation failed: {response:?}");
+    };
+    quota_of(&mut admin, &exhausted).await;
+    let (_, token, address) = common::new_agent(
+        &mut admin,
+        dir.path(),
+        Some("agent-sender"),
+        Harness::Generic,
+        Deliver::Hold,
+    )
+    .await;
+    let mut sender = Client::connect_addr(address, &token).await.unwrap();
+
+    let (hold, quota) = send_to(&mut sender, "agent-auto@host-a").await;
+
+    assert_eq!(hold, None);
+    assert_eq!(quota.as_deref(), Some("5h quota exhausted"));
+    daemon.shutdown().await.unwrap();
+}
+
 // The quota text stays on the screen after the exit, so only the exit guard in
 // `session_quota` keeps an exited session at no quota.
 #[tokio::test]
