@@ -2,7 +2,7 @@
 
 ## 0. Status
 
-DRAFT.
+LOCKED.
 
 Scope: `tests/quota/agy_status.rs`, `tests/suggest.rs`, `tests/hook.rs`. Nothing else: no production code, no
 `tests/common`, no docs.
@@ -33,10 +33,12 @@ The five tests that call `status_with_every_group` become one `assert_eq!` each 
 ## 3. `tests/suggest.rs`
 
 Add `fn confine_command() -> Command`: the `a2amx` binary (`env!("CARGO_BIN_EXE_a2amx")`) with a cleared environment,
-passed through `keep_coverage_env`, with the argument `confine`. Every test that builds this command today uses the
-helper and then adds its own environment, directory and arguments, in the order it does today relative to each other
-(`env("HOME", ..)`, `current_dir(..)`, `arg("suggest")` or `args(["suggest"])`, `arg(path)`, `--help`). The two
-`explain_*` tests that compare literal pairs are not changed: a helper would only hide the expected values.
+passed through `keep_coverage_env`, with the argument `confine`, returned as an owned `Command`. All six places
+that build this command today use the helper and then add their own environment, directory and arguments, keeping
+today's order: `env("HOME", ..)` only at the two places that set it, `current_dir(..)` only at the one that sets it,
+then `arg("suggest")` or `--help` directly after `confine`, then the path. The place inside the loop builds a fresh
+command in each iteration (six places, seven runs). The four `explain_*` tests (lines 143, 156, 186, 201), which
+compare literal pairs, are not changed: a helper would only hide the expected values.
 
 ## 4. `tests/hook.rs`
 
@@ -46,7 +48,7 @@ anything else about an `Output` are not changed.
 
 ## 5. Out of scope
 
-Production code, other test files, renaming or merging tests, the `explain_*` tests, CodeScene results.
+Production code, other test files, renaming or merging tests, the four `explain_*` tests, CodeScene results.
 
 ## 6. Acceptance
 
@@ -55,9 +57,12 @@ Production code, other test files, renaming or merging tests, the `explain_*` te
 2. The list of test names of the three targets is unchanged.
 3. The tester reads old against new: same inputs, expected values and assertions, and for the command the same
    environment, working directory and argument order.
-4. In a scratch copy with its own `CARGO_TARGET_DIR` (never the checkout's `target/`), at least one production mutant per
-   changed file is caught by a changed test: the Agy model-group choice (`src/quota.rs`), the text `confine suggest`
-   prints (`src/suggest.rs`), and a silent hook path printing to stdout or stderr (`src/hook.rs`).
+4. In a scratch copy under `target/scratch/3j173/`, with a private `CARGO_TARGET_DIR` inside that directory (never the
+   checkout's normal build output), one production mutant per changed file is caught by a changed test: the Agy
+   model-group choice for Argon (`src/quota.rs:76-77`, choose Gemini), `suggest::render` leaving `docker` out of the
+   names it prints (`src/suggest.rs:138-145`, caught by `binary_suggests_docker_for_a_devcontainer_directory`; a
+   change to the header would be caught by unchanged literal tests and does not count), and a silent hook path
+   printing to stdout or stderr (`src/hook.rs`).
 5. `cargo test`, `cargo clippy --all-targets -- -D warnings` and `cargo fmt --check` pass.
 
 ## 7. Claims about existing code
@@ -66,7 +71,7 @@ Production code, other test files, renaming or merging tests, the `explain_*` te
 | --- | --- | --- |
 | `ClaudeWindow { left: u8, resets_at: u64 }`, `ClaudeRateLimits { five_hour, weekly }` of `Option<ClaudeWindow>` | `src/quota.rs:14-24` | read |
 | five tests call `status_with_every_group` with `now` 1000 | `tests/quota/agy_status.rs:18-102` | read |
-| the command is built six times | `tests/suggest.rs:255,273,291,312,330,348` | read (`rg CARGO_BIN_EXE`) |
+| the command is built at six places, one in a loop of two | `tests/suggest.rs:255,273,291,312,330,348` | read (`rg CARGO_BIN_EXE`) |
 | `keep_coverage_env` takes and returns `&mut Command` | `tests/common/mod.rs:254` | read |
 | the three-line silent assertion appears at five places | `tests/hook.rs:247,331,383,412,427` | read |
 | baseline: hook 19, quota 60, suggest 30 | the three targets at `9e3e43d` | probed |
