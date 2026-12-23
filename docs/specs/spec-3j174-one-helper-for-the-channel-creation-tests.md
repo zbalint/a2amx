@@ -51,3 +51,19 @@ Production code, other tests, the other CodeScene rows of this file, CodeScene r
 | the two tests differ only in the listing | `tests/discord/rest.rs:64-113` | read |
 | the lookup asks for kind 0, the name and the parent, and creates on no match | `src/discord.rs:198-217`, `:309-317` | read |
 | baseline: 48 tests pass | `cargo test --test discord` at `f0a8618` | probed |
+
+## Review record
+
+Models: architect Claude Sonnet 5.6; consultant codex (model not stated in its report); developer Gemini Helium
+(Medium) for planning and working, no advisor; tester opencode-go/deepseek-v4.1-flash, advisor not exposed.
+
+BLOCKED/amend cycles: 0.
+
+| Stage | Found by | Problem | Resolution |
+| --- | --- | --- | --- |
+| Draft review | consultant | the helper name read as creating an agent; the mutants were not marked isolated; one line anchor ran into the next function | renamed, marked, anchor fixed before lock |
+| Implementation | developer | one mutant run hit its timeout during a cold build beside a full test run | rerun cleanly, caught |
+
+Verification: developer 2 mutants, tester 7, architect 3 (wrong channel type or name in the create body; a second
+create request), all caught. Architect run: fmt and clippy clean, 2368 passed, 0 failed, 3 ignored. CodeScene 214 to
+211, none added. Change tags: tests only, `engineering`.

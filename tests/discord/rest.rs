@@ -10,6 +10,27 @@ fn agent_listing() -> HttpReply {
     )
 }
 
+/// Asserts that a listing holding no text channel `agent` under category `6` causes one to be created.
+async fn assert_creates_agent_text_channel_under_category_6(listing: Value) {
+    let fake = http_fake(vec![
+        HttpReply::json(200, listing),
+        HttpReply::json(200, json!({"id":"8"})),
+    ]);
+    let discord = discord_for_http(&fake);
+    assert_eq!(
+        discord.ensure_text_channel("6", "agent").await.unwrap(),
+        "8"
+    );
+    let requests = fake.requests.lock().unwrap().clone();
+    assert_eq!(requests.len(), 2);
+    assert_eq!(requests[1].method, "POST");
+    assert_eq!(requests[1].path, "/guilds/123/channels");
+    assert_eq!(
+        serde_json::from_str::<Value>(&requests[1].body).unwrap(),
+        json!({"name":"agent","type":0,"parent_id":"6"})
+    );
+}
+
 #[tokio::test]
 async fn rest_reuses_an_existing_category_and_channel() {
     let fake = http_fake(vec![agent_listing(), agent_listing()]);
@@ -63,53 +84,21 @@ async fn rest_creates_a_missing_category_and_channel() {
 
 #[tokio::test]
 async fn rest_creates_a_channel_whose_name_exists_only_under_another_category() {
-    let listing = HttpReply::json(
-        200,
-        json!([
-            {"id":"4","type":4,"name":"category","parent_id":null},
-            {"id":"5","type":0,"name":"agent","parent_id":"4"},
-            {"id":"6","type":4,"name":"other","parent_id":null}
-        ]),
-    );
-    let fake = http_fake(vec![listing, HttpReply::json(200, json!({"id":"8"}))]);
-    let discord = discord_for_http(&fake);
-    assert_eq!(
-        discord.ensure_text_channel("6", "agent").await.unwrap(),
-        "8"
-    );
-    let requests = fake.requests.lock().unwrap().clone();
-    assert_eq!(requests.len(), 2);
-    assert_eq!(requests[1].method, "POST");
-    assert_eq!(requests[1].path, "/guilds/123/channels");
-    assert_eq!(
-        serde_json::from_str::<Value>(&requests[1].body).unwrap(),
-        json!({"name":"agent","type":0,"parent_id":"6"})
-    );
+    assert_creates_agent_text_channel_under_category_6(json!([
+        {"id":"4","type":4,"name":"category","parent_id":null},
+        {"id":"5","type":0,"name":"agent","parent_id":"4"},
+        {"id":"6","type":4,"name":"other","parent_id":null}
+    ]))
+    .await;
 }
 
 #[tokio::test]
 async fn rest_creates_a_text_channel_when_only_a_voice_channel_has_the_name() {
-    let listing = HttpReply::json(
-        200,
-        json!([
-            {"id":"6","type":4,"name":"other","parent_id":null},
-            {"id":"7","type":2,"name":"agent","parent_id":"6"}
-        ]),
-    );
-    let fake = http_fake(vec![listing, HttpReply::json(200, json!({"id":"8"}))]);
-    let discord = discord_for_http(&fake);
-    assert_eq!(
-        discord.ensure_text_channel("6", "agent").await.unwrap(),
-        "8"
-    );
-    let requests = fake.requests.lock().unwrap().clone();
-    assert_eq!(requests.len(), 2);
-    assert_eq!(requests[1].method, "POST");
-    assert_eq!(requests[1].path, "/guilds/123/channels");
-    assert_eq!(
-        serde_json::from_str::<Value>(&requests[1].body).unwrap(),
-        json!({"name":"agent","type":0,"parent_id":"6"})
-    );
+    assert_creates_agent_text_channel_under_category_6(json!([
+        {"id":"6","type":4,"name":"other","parent_id":null},
+        {"id":"7","type":2,"name":"agent","parent_id":"6"}
+    ]))
+    .await;
 }
 
 #[tokio::test]
