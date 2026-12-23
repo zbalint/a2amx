@@ -206,6 +206,15 @@ function or test names and file size, not every body. Rows marked as parts of ro
 | E146 | `extension/omp.ts:285` `expireReceipts`, Complex Method (9) | one explicit receipt-expiry state machine | 37 |
 | E147 | `extension/omp.ts:625` `session_start`, Complex Method (9) | the session-start guards in their required order | 37 |
 | E148 | `tests/omp_extension/harness.mjs:172` `teardown`, Complex Method (10) | teardown that attempts every step and keeps the first failure | 33 |
+| E149 | `tests/table.rs:10` `base_message`, Excess Number of Function Arguments (5) | a literal builder of the five required strings; its nine calls read as table rows | queue, 2026-12-23 |
+| E150 | `tests/explain.rs:58` `start_command`, Excess Number of Function Arguments (5) | the values of the `new` command line, optional ones kept visible; very few calls | queue, 2026-12-23 |
+| E151 | `tests/explain.rs:82` `start_session`, Excess Number of Function Arguments (5) | the shell-string form that forwards to `start_command`; very few calls | queue, 2026-12-23 |
+| E152 | `tests/slack/watch.rs:84` `message_envelope`, Excess Number of Function Arguments (5) | the values that differ between wire envelopes, spelled at each call | queue, 2026-12-23 |
+| E153 | `tests/gateway_bots.rs:24` `bot_event`, Excess Number of Function Arguments (5) | the fields of a bot event as literals, a contract distinct from `human_event` | queue, 2026-12-23 |
+| E154 | `tests/claude_channel.rs:1` file level, Low Cohesion | one subject: the Claude channel launch and receipt route | queue, 2026-12-23 |
+| E155 | `tests/confine/grants_runtime.rs:1` file level, Low Cohesion | one subject: what each grant exposes at runtime | queue, 2026-12-23 |
+| E156 | `tests/daemon/status_reporting.rs:1` file level, Low Cohesion | one subject: the semantics of reported status | queue, 2026-12-23 |
+| E157 | `tests/team/lifecycle.rs:1` file level, Low Cohesion | one subject: the team lifecycle commands | queue, 2026-12-23 |
 
 ## Next-fix queue (not exceptions)
 
@@ -220,8 +229,8 @@ Spec 3j173 cleared 10 rows (`quota/agy_status.rs` 5, `suggest.rs` 4, `hook.rs` d
 | Assertions (2) | `messaging/limits_and_envelopes.rs:10,225` |
 | Left of spec 3j172's additions (1) | `discord/rest.rs` large assertion blocks, the helper `assert_creates_agent_text_channel_under_category_6`: it holds the literal request contract. Spec 3j174 cleared the other 3 |
 | Large Method (9) | `quota/omp_usage_daemon.rs:238`; `wire/requests.rs:76`; `table.rs:320`; `bridge/main.rs:749,871`; `messaging/paste_and_teams.rs:120`; `omp_extension.rs:5`; `codex/main.rs:103`; `daemon_cli/notice_pins.rs:227` |
-| Module boundaries (9) | Low Cohesion on `claude_channel.rs`, `confine/grants_runtime.rs`, `confine/hides_and_finish_order.rs`, `confine/wrap_and_sockets.rs`, `daemon/attach_streams.rs` (and its second finding), `daemon/status_reporting.rs`, `relay/config_loading.rs`, `team/lifecycle.rs` |
-| Arguments (8) | `picker/view.rs:3`; `table.rs:10`; `quota/daemon_limits.rs:18`; `explain.rs:25,58,82`; `slack/watch.rs:84`; `gateway_bots.rs:24` |
+| Module boundaries (5), pending a body read | Low Cohesion on `confine/hides_and_finish_order.rs` (hides against finish-order errors and sorting), `confine/wrap_and_sockets.rs` (environment and credential checks against namespace, mount and socket protection), `daemon/attach_streams.rs` and its second finding (takeover and backpressure against snapshot and exit), `relay/config_loading.rs` (config and pairing checks against token read and write). Split only if it helps a reader, never only for this rule; compare fixture sharing first |
+| Arguments (3) | `picker/view.rs:3` (two unlabelled booleans at its calls: name them through existing fields or defaults, no params type); `quota/daemon_limits.rs:18` (`emulator::Size` exists for `cols` and `rows`); `explain.rs:25` (its two calls pass the same four paths) |
 
 ## Ambiguous (undecided)
 
