@@ -86,7 +86,7 @@ async fn mention_rule_drops_messages_tagging_only_others() {
 }
 
 #[tokio::test]
-async fn unlisted_bot_is_dropped_and_empty_allowlist_drops_all_bots() {
+async fn unlisted_bot_is_dropped_when_only_another_bot_is_allowed() {
     let mut fx = bot_watch(
         vec![
             from_bot(
