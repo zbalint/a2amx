@@ -2,7 +2,7 @@
 
 ## 0. Status
 
-LOCKED.
+DRAFT.
 
 Scope: `tests/quota/agy_status.rs`, `tests/suggest.rs`, `tests/hook.rs`. Nothing else: no production code, no
 `tests/common`, no docs.
