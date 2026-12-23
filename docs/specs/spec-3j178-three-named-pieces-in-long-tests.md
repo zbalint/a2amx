@@ -2,7 +2,7 @@
 
 ## 0. Status
 
-DRAFT.
+LOCKED.
 
 Scope: `tests/table.rs`, `tests/quota/omp_usage_daemon.rs` and `tests/codex/main.rs` only. No production code, no
 other file.
@@ -31,9 +31,9 @@ Add one free function above `send_message_uses_recipient_omp_provider_quota`:
 async fn recipient_quota_of_send(sender: &mut Client, to: &str) -> Option<String>
 ```
 
-It sends `Request::SendMessage { to, subject: "s", message: "m" }` and returns `recipient_quota` from
+It sends `Request::SendMessage { to: to.into(), subject: "s".into(), message: "m".into() }`, awaits and unwraps it, and returns `recipient_quota` from
 `Response::Accepted`, else `panic!("expected {to} to accept the message")`. Both send-and-match blocks of the test
-become one call each; the two assertions keep their expected values (`None` and
+become one call each, both made before the assertions, in today's order; the two assertions keep their expected values (`None` and
 `Some("5h and weekly quota exhausted")`). No other test changes.
 
 ## 4. `tests/codex/main.rs`: the request of a Codex session
@@ -68,8 +68,7 @@ Other tests and helpers, expected strings and values, `open_explain()`, CodeScen
 3. In a scratch copy under `target/scratch/3j178/` with its own `CARGO_TARGET_DIR`, isolated mutants: changing the
    text of `Activity::Waiting` in production is caught by the new table test; making the accepted send report no
    recipient quota (`src/daemon/admission.rs`) is caught by `send_message_uses_recipient_omp_provider_quota`;
-   passing `role: None` inside `codex_session_request` (a test-code mutant) is caught by a role test of
-   `tests/codex/app_server_launch.rs`.
+   passing `role: None` inside `codex_session_request` (a test-code mutant) is caught by `app_server_launch::codex_role_reaches_only_the_operator_instructions` (rename the unused parameter in the mutant).
 4. `cargo test`, `cargo clippy --all-targets -- -D warnings`, `cargo fmt --check` pass.
 
 ## 7. Claims about existing code
@@ -78,7 +77,7 @@ Other tests and helpers, expected strings and values, `open_explain()`, CodeScen
 | --- | --- | --- |
 | the waiting case shares only `open_explain()` with the three others | `tests/table.rs`, `explain_ready_states` | read |
 | the two send blocks differ only in `to`, the binding name and the panic text | `tests/quota/omp_usage_daemon.rs:238-329` | read |
-| the `NewSession` literal is built once, in `Case::launch` | `tests/codex/main.rs:103` onwards | read |
+| the `NewSession` literal of the Codex `Case` is built once, in `Case::launch` | `tests/codex/main.rs:103` onwards | read |
 | the accepted send's quota note is set in one place | `src/daemon/admission.rs:158` | probed with `rg` |
 | role tests launch with `A2AMX_ROLE` | `tests/codex/app_server_launch.rs:57-82` | probed with `rg`; that they fail on `role: None` is unverified |
 | baselines: table 12, quota 60, codex 38 pass | `cargo test` per target at `8902446` | probed |
