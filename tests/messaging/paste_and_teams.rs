@@ -1,3 +1,5 @@
+use a2amx::messaging::{Party, TeamScope};
+
 #[test]
 fn paste_wrappers_are_unwrapped_without_changing_malformed_text() {
     use a2amx::messaging::unwrap_pastes;
@@ -116,201 +118,102 @@ fn restored_drafts_drop_controls_but_keep_newlines_tabs_and_unicode() {
     assert_eq!(sanitize_draft("x\ny\tz é"), "x\ny\tz é");
 }
 
+fn private_scope(name: &str) -> TeamScope {
+    TeamScope {
+        name: name.into(),
+        private: true,
+        allow: Vec::new(),
+        agents: Vec::new(),
+    }
+}
+
+fn party<'a>(name: Option<&'a str>, team: Option<&'a TeamScope>) -> Party<'a> {
+    Party { name, team }
+}
+
 #[test]
 fn team_visibility_is_symmetric_and_defaults_to_public_for_ungrouped() {
-    use a2amx::messaging::{Party, TeamScope, visible};
+    use a2amx::messaging::visible;
 
-    let private_a = TeamScope {
-        name: "a".into(),
-        private: true,
-        allow: Vec::new(),
-        agents: Vec::new(),
-    };
-    let private_b = TeamScope {
-        name: "b".into(),
-        private: true,
-        allow: Vec::new(),
-        agents: Vec::new(),
-    };
+    let private_a = private_scope("a");
+    let private_b = private_scope("b");
     let public_a = TeamScope {
-        name: "a".into(),
         private: false,
-        allow: Vec::new(),
-        agents: Vec::new(),
+        ..private_scope("a")
     };
     let allow_a = TeamScope {
-        name: "a".into(),
-        private: true,
         allow: vec!["b".into()],
-        agents: Vec::new(),
+        ..private_scope("a")
     };
     let allow_b = TeamScope {
-        name: "b".into(),
-        private: true,
         allow: vec!["a".into()],
-        agents: Vec::new(),
+        ..private_scope("b")
     };
     let agent_a = TeamScope {
-        name: "a2amx".into(),
-        private: true,
-        allow: Vec::new(),
         agents: vec!["saltmdb-architect".into()],
+        ..private_scope("a2amx")
     };
     let agent_b = TeamScope {
-        name: "saltmdb".into(),
-        private: true,
-        allow: Vec::new(),
         agents: vec!["a2amx-architect".into()],
+        ..private_scope("saltmdb")
     };
-    let agent_a_developer = TeamScope {
-        name: "a2amx".into(),
-        private: true,
-        allow: Vec::new(),
-        agents: Vec::new(),
-    };
+    let agent_a_developer = private_scope("a2amx");
     let one_sided_a = TeamScope {
-        name: "a2amx".into(),
-        private: true,
-        allow: Vec::new(),
         agents: vec!["saltmdb-architect".into()],
+        ..private_scope("a2amx")
     };
-    let one_sided_b = TeamScope {
-        name: "saltmdb".into(),
-        private: true,
-        allow: Vec::new(),
-        agents: Vec::new(),
-    };
+    let one_sided_b = private_scope("saltmdb");
     for (a, b, expected) in [
+        (party(None, None), party(None, None), true),
         (
-            Party {
-                name: None,
-                team: None,
-            },
-            Party {
-                name: None,
-                team: None,
-            },
+            party(Some("plain"), None),
+            party(Some("a"), Some(&private_a)),
+            true,
+        ),
+        (party(None, None), party(Some("b"), Some(&private_b)), true),
+        (
+            party(Some("a"), Some(&public_a)),
+            party(Some("b"), Some(&private_b)),
             true,
         ),
         (
-            Party {
-                name: Some("plain"),
-                team: None,
-            },
-            Party {
-                name: Some("a"),
-                team: Some(&private_a),
-            },
+            party(Some("a"), Some(&private_a)),
+            party(Some("a2"), Some(&private_a)),
             true,
         ),
         (
-            Party {
-                name: None,
-                team: None,
-            },
-            Party {
-                name: Some("b"),
-                team: Some(&private_b),
-            },
-            true,
-        ),
-        (
-            Party {
-                name: Some("a"),
-                team: Some(&public_a),
-            },
-            Party {
-                name: Some("b"),
-                team: Some(&private_b),
-            },
-            true,
-        ),
-        (
-            Party {
-                name: Some("a"),
-                team: Some(&private_a),
-            },
-            Party {
-                name: Some("a2"),
-                team: Some(&private_a),
-            },
-            true,
-        ),
-        (
-            Party {
-                name: Some("a"),
-                team: Some(&private_a),
-            },
-            Party {
-                name: Some("b"),
-                team: Some(&private_b),
-            },
+            party(Some("a"), Some(&private_a)),
+            party(Some("b"), Some(&private_b)),
             false,
         ),
         (
-            Party {
-                name: Some("a"),
-                team: Some(&allow_a),
-            },
-            Party {
-                name: Some("b"),
-                team: Some(&private_b),
-            },
+            party(Some("a"), Some(&allow_a)),
+            party(Some("b"), Some(&private_b)),
             false,
         ),
         (
-            Party {
-                name: Some("a"),
-                team: Some(&allow_a),
-            },
-            Party {
-                name: Some("b"),
-                team: Some(&allow_b),
-            },
+            party(Some("a"), Some(&allow_a)),
+            party(Some("b"), Some(&allow_b)),
             true,
         ),
         (
-            Party {
-                name: Some("a2amx-architect"),
-                team: Some(&agent_a),
-            },
-            Party {
-                name: Some("saltmdb-architect"),
-                team: Some(&agent_b),
-            },
+            party(Some("a2amx-architect"), Some(&agent_a)),
+            party(Some("saltmdb-architect"), Some(&agent_b)),
             true,
         ),
         (
-            Party {
-                name: Some("a2amx-developer"),
-                team: Some(&agent_a_developer),
-            },
-            Party {
-                name: Some("saltmdb-architect"),
-                team: Some(&agent_b),
-            },
+            party(Some("a2amx-developer"), Some(&agent_a_developer)),
+            party(Some("saltmdb-architect"), Some(&agent_b)),
             false,
         ),
         (
-            Party {
-                name: Some("a2amx-architect"),
-                team: Some(&one_sided_a),
-            },
-            Party {
-                name: Some("saltmdb-architect"),
-                team: Some(&one_sided_b),
-            },
+            party(Some("a2amx-architect"), Some(&one_sided_a)),
+            party(Some("saltmdb-architect"), Some(&one_sided_b)),
             false,
         ),
         (
-            Party {
-                name: None,
-                team: Some(&agent_a),
-            },
-            Party {
-                name: Some("saltmdb-architect"),
-                team: Some(&agent_b),
-            },
+            party(None, Some(&agent_a)),
+            party(Some("saltmdb-architect"), Some(&agent_b)),
             false,
         ),
     ] {

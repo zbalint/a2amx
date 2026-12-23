@@ -197,35 +197,9 @@ fn confinement_mode_label() {
     assert_eq!(session_confinement_mode(&session), "manual");
 }
 
-#[test]
-fn explain_exited_session_is_one_line() {
-    let info = ExplainInfo {
-        id: "s1".to_owned(),
-        address: "agent-plan@host-a".to_owned(),
-        harness: Harness::Generic,
-        exit_code: Some(3),
-        ready: None,
-        starting: false,
-        activity: None,
-        activity_cause: None,
-        needs_input: None,
-        hold: None,
-        pending: 0,
-        reset: ResetVerdict {
-            allowed: false,
-            code: None,
-            reason: None,
-        },
-    };
-    assert_eq!(
-        format_explain(&info),
-        "s1 (agent-plan@host-a): generic, exited (code 3)\n"
-    );
-}
-
-#[test]
-fn explain_running_session_with_unknowns_and_open_gate() {
-    let info = ExplainInfo {
+/// A running session with nothing reported and an open reset gate.
+fn open_explain() -> ExplainInfo {
+    ExplainInfo {
         id: "s1".to_owned(),
         address: "agent-plan@host-a".to_owned(),
         harness: Harness::Generic,
@@ -242,7 +216,29 @@ fn explain_running_session_with_unknowns_and_open_gate() {
             code: None,
             reason: None,
         },
+    }
+}
+
+#[test]
+fn explain_exited_session_is_one_line() {
+    let info = ExplainInfo {
+        exit_code: Some(3),
+        reset: ResetVerdict {
+            allowed: false,
+            code: None,
+            reason: None,
+        },
+        ..open_explain()
     };
+    assert_eq!(
+        format_explain(&info),
+        "s1 (agent-plan@host-a): generic, exited (code 3)\n"
+    );
+}
+
+#[test]
+fn explain_running_session_with_unknowns_and_open_gate() {
+    let info = open_explain();
     assert_eq!(
         format_explain(&info),
         concat!(
@@ -260,12 +256,7 @@ fn explain_running_session_with_unknowns_and_open_gate() {
 #[test]
 fn explain_running_session_with_hold_and_refused_reset() {
     let mut info = ExplainInfo {
-        id: "s1".to_owned(),
-        address: "agent-plan@host-a".to_owned(),
-        harness: Harness::Generic,
-        exit_code: None,
         ready: Some(true),
-        starting: false,
         activity: Some(Activity::Working),
         activity_cause: Some("output".to_owned()),
         needs_input: Some("trust prompt".to_owned()),
@@ -279,6 +270,7 @@ fn explain_running_session_with_hold_and_refused_reset() {
             code: Some("not_ready".to_owned()),
             reason: Some("screen not ready".to_owned()),
         },
+        ..open_explain()
     };
     assert_eq!(
         format_explain(&info),
@@ -319,22 +311,10 @@ fn explain_running_session_with_hold_and_refused_reset() {
 #[test]
 fn explain_ready_states() {
     let ready_yes = ExplainInfo {
-        id: "s1".to_owned(),
-        address: "agent-plan@host-a".to_owned(),
-        harness: Harness::Generic,
-        exit_code: None,
         ready: Some(true),
-        starting: false,
         activity: Some(Activity::Idle),
         activity_cause: Some("prompt".to_owned()),
-        needs_input: None,
-        hold: None,
-        pending: 0,
-        reset: ResetVerdict {
-            allowed: true,
-            code: None,
-            reason: None,
-        },
+        ..open_explain()
     };
     assert_eq!(
         format_explain(&ready_yes),
@@ -350,22 +330,11 @@ fn explain_ready_states() {
     );
 
     let ready_starting = ExplainInfo {
-        id: "s1".to_owned(),
-        address: "agent-plan@host-a".to_owned(),
-        harness: Harness::Generic,
-        exit_code: None,
         ready: Some(false),
         starting: true,
         activity: Some(Activity::Busy),
         activity_cause: Some("boot".to_owned()),
-        needs_input: None,
-        hold: None,
-        pending: 0,
-        reset: ResetVerdict {
-            allowed: true,
-            code: None,
-            reason: None,
-        },
+        ..open_explain()
     };
     assert_eq!(
         format_explain(&ready_starting),
@@ -381,22 +350,10 @@ fn explain_ready_states() {
     );
 
     let ready_no = ExplainInfo {
-        id: "s1".to_owned(),
-        address: "agent-plan@host-a".to_owned(),
-        harness: Harness::Generic,
-        exit_code: None,
         ready: Some(false),
-        starting: false,
         activity: Some(Activity::Working),
         activity_cause: Some("output".to_owned()),
-        needs_input: None,
-        hold: None,
-        pending: 0,
-        reset: ResetVerdict {
-            allowed: true,
-            code: None,
-            reason: None,
-        },
+        ..open_explain()
     };
     assert_eq!(
         format_explain(&ready_no),
@@ -415,19 +372,10 @@ fn explain_ready_states() {
         id: "s2".to_owned(),
         address: "agy-dev@host-a".to_owned(),
         harness: Harness::Agy,
-        exit_code: None,
         ready: Some(true),
-        starting: false,
         activity: Some(Activity::Waiting),
         activity_cause: Some("background job running".to_owned()),
-        needs_input: None,
-        hold: None,
-        pending: 0,
-        reset: ResetVerdict {
-            allowed: true,
-            code: None,
-            reason: None,
-        },
+        ..open_explain()
     };
     assert_eq!(
         format_explain(&waiting),

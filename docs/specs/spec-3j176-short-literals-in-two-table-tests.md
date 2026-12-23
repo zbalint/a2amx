@@ -65,3 +65,16 @@ code; any other long test; CodeScene results.
 | four explain tests build `ExplainInfo` literals: one, one, one and four | `tests/table.rs:200-444` | read |
 | `TeamScope` has `name`, `private`, `allow`, `agents`; `Party` has `name`, `team` and is `Copy`; no `Default` is used | `src/messaging.rs:83-96` | read |
 | baselines: 12 and 80 tests pass | `cargo test --test table`, `--test messaging` at `1f76751` | probed |
+
+## Review record
+
+Models: architect Claude Sonnet 5.6; consultant GPT-6 (Codex); developer planning and working Gemini Helium (Medium), no advisor; tester opencode-go/deepseek-v4.1-flash (OMP, advisor model not stated). BLOCKED/amend cycles: 0.
+
+| Found at | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| draft review | consultant (GPT-6) | the claimed line range ran past the end of the file; "every literal" also covered the baseline itself; the imports had to move; a positional `true` in `scope(name, true)` said nothing | fixed before lock; `private_scope(name)` replaced `scope(name, private)` |
+| developer run | developer (Gemini Helium) | the scratch copy for mutants lacked `extension/`, which `src/omp.rs` includes, so the first mutant did not compile | copied; rerun |
+| tester pass | tester (deepseek-v4.1-flash) | its report first said criteria 1 to 4 were observed, though the full suite was excluded from its assignment | corrected by the tester; the architect ran the suite |
+| architect review | architect (Sonnet 5.6) | both Large Method rows remain (78 and 88 lines) | recorded in the queue; clearing was not a goal |
+
+Checks: developer 2 mutants and full suite; tester compared all 7 `ExplainInfo`, 10 `TeamScope` and 24 `Party` values old against new and ran 3 mutants; architect 3 mutants, all caught (one-sided team allow accepted; a shared private team not visible; unknown activity cause reworded). Fresh `cargo fmt --check` and clippy clean, `cargo test` 75 suites, 2368 passed, 0 failed, 3 ignored. CodeScene 211 to 211, none added. Change tag: `engineering`.
