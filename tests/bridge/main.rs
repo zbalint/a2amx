@@ -868,13 +868,17 @@ async fn the_bridge_exits_nonzero_when_the_daemon_link_is_lost() {
 }
 
 #[test]
-fn bridge_frames_serialize_to_the_documented_json() {
+fn bridge_attach_request_round_trips_as_documented() {
     let request = serde_json::from_str::<a2amx::wire::Request>(r#"{"type":"bridge_attach"}"#)
         .expect("bridge attach is a documented request");
     assert_eq!(
         serde_json::to_string(&request).unwrap(),
         r#"{"type":"bridge_attach"}"#
     );
+}
+
+#[test]
+fn bridge_up_frames_serialize_to_the_documented_json() {
     let up = [
         (
             hello(),
@@ -922,6 +926,10 @@ fn bridge_frames_serialize_to_the_documented_json() {
         .unwrap(),
         state(false, false),
     );
+}
+
+#[test]
+fn bridge_down_frames_serialize_to_the_documented_json() {
     let down = [
         (BridgeDown::Ready, r#"{"type":"ready"}"#),
         (

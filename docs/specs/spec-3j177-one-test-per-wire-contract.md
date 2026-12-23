@@ -57,3 +57,15 @@ Other tests, assertion or literal changes, older specs that name the two tests (
 | the three parts of each old test share no variable | `tests/wire/requests.rs:76-155`, `tests/bridge/main.rs:871-945` | read |
 | no script or CI file names either test; only older specs do | `rg` for both names outside `target/` | probed |
 | baselines: 55 and 32 tests pass | `cargo test --test wire`, `--test bridge` at `bb42cc4` | probed |
+
+## Review record
+
+Models: architect Claude Sonnet 5.6; consultant GPT-6 (Codex); developer planning and working Gemini Helium (Medium), no advisor; tester opencode-go/deepseek-v4.1-flash (OMP, advisor model not stated). BLOCKED/amend cycles: 0.
+
+| Found at | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| draft review | consultant (GPT-6) | one line anchor ended two lines early | fixed before lock |
+| tester pass | tester (deepseek-v4.1-flash) | its own probe faults: a wrong restore path after one mutant, and a bare test name that ran 0 tests | restored by hand and compared; rerun with the module prefix; not in the diff |
+| architect review | architect (Sonnet 5.6) | the spec did not foresee that the split adds a file-level Low Cohesion finding on `tests/bridge/main.rs` | kept; recorded in the queue for a body read, not contorted away |
+
+Checks: developer 2 mutants and full suite; tester compared counts and names with a `bb42cc4` copy and ran 4 other mutants; architect 2 mutants, both caught (a field skipped on read by the every-field test, an up-frame tag renamed by the up-frames test). Fresh `cargo fmt --check` and clippy clean, `cargo test` 75 suites, 2372 passed, 0 failed, 3 ignored. CodeScene 211 to 210: two Large Method rows cleared, one Low Cohesion added. Change tag: `engineering`.

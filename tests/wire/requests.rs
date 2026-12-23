@@ -73,7 +73,7 @@ fn request_json_uses_exact_tagged_shapes() {
 }
 
 #[test]
-fn explain_wire_round_trips_and_omits_absent_options() {
+fn explain_request_uses_the_exact_json_and_round_trips() {
     let request = Request::Explain {
         session: "s1".into(),
     };
@@ -83,7 +83,10 @@ fn explain_wire_round_trips_and_omits_absent_options() {
         serde_json::from_str::<Request>(&request_json).ok(),
         Some(request)
     );
+}
 
+#[test]
+fn explain_response_with_every_field_round_trips() {
     let populated = Response::Explain {
         info: ExplainInfo {
             id: "s1".into(),
@@ -112,7 +115,10 @@ fn explain_wire_round_trips_and_omits_absent_options() {
         serde_json::from_str::<Response>(&populated_json).ok(),
         Some(populated)
     );
+}
 
+#[test]
+fn explain_response_omits_absent_options_and_round_trips() {
     let absent = Response::Explain {
         info: ExplainInfo {
             id: "s2".into(),
