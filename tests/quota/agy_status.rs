@@ -14,90 +14,58 @@ fn status_with_every_group(model_id: &str) -> serde_json::Value {
     })
 }
 
+fn selected_at_1000(model_id: &str) -> Option<quota::ClaudeRateLimits> {
+    quota::from_agy_status(&status_with_every_group(model_id), 1000)
+}
+
+/// Build rate limits from `(left, resets_at)` pairs for each `quota::ClaudeWindow`.
+fn limits(five_hour: Option<(u8, u64)>, weekly: Option<(u8, u64)>) -> quota::ClaudeRateLimits {
+    let window = |pair: Option<(u8, u64)>| {
+        pair.map(|(left, resets_at)| quota::ClaudeWindow { left, resets_at })
+    };
+    quota::ClaudeRateLimits {
+        five_hour: window(five_hour),
+        weekly: window(weekly),
+    }
+}
+
 #[test]
 fn agy_status_selects_model_group_windows() {
-    let input = status_with_every_group("gemini-3.8-flash-low");
     assert_eq!(
-        quota::from_agy_status(&input, 1000),
-        Some(quota::ClaudeRateLimits {
-            five_hour: Some(quota::ClaudeWindow {
-                left: 77,
-                resets_at: 1300
-            }),
-            weekly: Some(quota::ClaudeWindow {
-                left: 90,
-                resets_at: 1400
-            }),
-        })
+        selected_at_1000("gemini-3.8-flash-low"),
+        Some(limits(Some((77, 1300)), Some((90, 1400))))
     );
 }
 
 #[test]
 fn agy_status_display_claude_selects_model_group_windows() {
-    let input = status_with_every_group("Claude Opus 5.5 (Low)");
     assert_eq!(
-        quota::from_agy_status(&input, 1000),
-        Some(quota::ClaudeRateLimits {
-            five_hour: Some(quota::ClaudeWindow {
-                left: 40,
-                resets_at: 1100
-            }),
-            weekly: Some(quota::ClaudeWindow {
-                left: 90,
-                resets_at: 1200
-            }),
-        })
+        selected_at_1000("Claude Opus 5.5 (Low)"),
+        Some(limits(Some((40, 1100)), Some((90, 1200))))
     );
 }
 
 #[test]
 fn agy_status_display_gpt_selects_model_group_windows() {
-    let input = status_with_every_group("GPT-OSS 120B (Medium)");
     assert_eq!(
-        quota::from_agy_status(&input, 1000),
-        Some(quota::ClaudeRateLimits {
-            five_hour: Some(quota::ClaudeWindow {
-                left: 40,
-                resets_at: 1100
-            }),
-            weekly: Some(quota::ClaudeWindow {
-                left: 90,
-                resets_at: 1200
-            }),
-        })
+        selected_at_1000("GPT-OSS 120B (Medium)"),
+        Some(limits(Some((40, 1100)), Some((90, 1200))))
     );
 }
 
 #[test]
 fn agy_status_display_argon_selects_model_group_windows() {
-    let input = status_with_every_group("Gemini 4 Argon (Medium)");
     assert_eq!(
-        quota::from_agy_status(&input, 1000),
-        Some(quota::ClaudeRateLimits {
-            five_hour: None,
-            weekly: Some(quota::ClaudeWindow {
-                left: 80,
-                resets_at: 1500
-            }),
-        })
+        selected_at_1000("Gemini 4 Argon (Medium)"),
+        Some(limits(None, Some((80, 1500))))
     );
 }
 
 #[test]
 fn agy_status_display_gemini_selects_model_group_windows() {
-    let input = status_with_every_group("Gemini 3.8 Flash (Medium)");
     assert_eq!(
-        quota::from_agy_status(&input, 1000),
-        Some(quota::ClaudeRateLimits {
-            five_hour: Some(quota::ClaudeWindow {
-                left: 77,
-                resets_at: 1300
-            }),
-            weekly: Some(quota::ClaudeWindow {
-                left: 90,
-                resets_at: 1400
-            }),
-        })
+        selected_at_1000("Gemini 3.8 Flash (Medium)"),
+        Some(limits(Some((77, 1300)), Some((90, 1400))))
     );
 }
 

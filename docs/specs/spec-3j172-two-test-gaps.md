@@ -110,6 +110,7 @@ BLOCKED/amend cycles: 0. One amendment from review.
 | Draft review | consultant | the listing's numeric `type` values and the scope of "passes every test" were not stated | stated before lock |
 | Architect review | architect (own mutant) | a third gap on the same lookup: dropping the kind comparison survives, so a voice channel would be reused | amendment 1, one more test |
 | Amendment | developer report | the developer built its second mutant into the checkout's `target/`, so a mutated binary could be reused | architect ran `cargo clean -p a2amx` before verifying |
+| After the push | architect (count taken for 3j173) | the new tests added 4 CodeScene findings in `tests/discord/rest.rs` (220 to 224); the findings were not compared before the push | recorded in the ledger as not reviewed, in the commit accepting 3j173 |
 
 The architect missed the kind gap when drafting: the 3j171 mutant varied the parent only. Change tags: tests only,
 `engineering`.

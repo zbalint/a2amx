@@ -247,13 +247,21 @@ command = [\"cat\"]\n\
         .expect("rendered grants parse");
 }
 
+fn confine_command() -> Command {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_a2amx"));
+    command.env_clear();
+    keep_coverage_env(&mut command);
+    command.arg("confine");
+    command
+}
+
 #[test]
 fn binary_suggests_the_fragment_for_files_in_an_explicit_directory() {
     let directory = tempdir().expect("temporary project directory");
     std::fs::write(directory.path().join("Cargo.toml"), "").expect("cargo marker");
     std::fs::write(directory.path().join("pom.xml"), "").expect("maven marker");
-    let output = keep_coverage_env(Command::new(env!("CARGO_BIN_EXE_a2amx")).env_clear())
-        .args(["confine", "suggest"])
+    let output = confine_command()
+        .arg("suggest")
         .arg(directory.path())
         .output()
         .expect("run confine suggest");
@@ -270,9 +278,9 @@ fn binary_suggests_docker_for_a_devcontainer_directory() {
     let home = tempdir().expect("temporary home");
     let directory = tempdir().expect("temporary project directory");
     std::fs::create_dir(directory.path().join(".devcontainer")).expect("devcontainer marker");
-    let output = keep_coverage_env(Command::new(env!("CARGO_BIN_EXE_a2amx")).env_clear())
+    let output = confine_command()
         .env("HOME", home.path())
-        .args(["confine", "suggest"])
+        .arg("suggest")
         .arg(directory.path())
         .output()
         .expect("run confine suggest");
@@ -288,9 +296,9 @@ fn binary_suggests_docker_for_a_devcontainer_directory() {
 #[test]
 fn binary_help_describes_grants_line_suggest() {
     let home = tempdir().expect("temporary home");
-    let output = keep_coverage_env(Command::new(env!("CARGO_BIN_EXE_a2amx")).env_clear())
+    let output = confine_command()
         .env("HOME", home.path())
-        .args(["confine", "--help"])
+        .arg("--help")
         .output()
         .expect("run confine help");
     assert!(output.status.success(), "{output:?}");
@@ -309,8 +317,8 @@ fn binary_rejects_missing_and_non_directory_project_paths() {
     let file = root.path().join("not-a-directory");
     std::fs::write(&file, "").expect("file marker");
     for path in [&missing, &file] {
-        let output = keep_coverage_env(Command::new(env!("CARGO_BIN_EXE_a2amx")).env_clear())
-            .args(["confine", "suggest"])
+        let output = confine_command()
+            .arg("suggest")
             .arg(path)
             .output()
             .expect("run confine suggest");
@@ -327,9 +335,9 @@ fn binary_rejects_missing_and_non_directory_project_paths() {
 fn binary_suggests_from_the_current_directory_when_dir_is_omitted() {
     let directory = tempdir().expect("temporary project directory");
     std::fs::write(directory.path().join("package.json"), "").expect("node marker");
-    let output = keep_coverage_env(Command::new(env!("CARGO_BIN_EXE_a2amx")).env_clear())
+    let output = confine_command()
         .current_dir(directory.path())
-        .args(["confine", "suggest"])
+        .arg("suggest")
         .output()
         .expect("run confine suggest");
     assert!(output.status.success(), "{output:?}");
@@ -345,8 +353,8 @@ fn binary_suggests_static_text_for_a_directory_with_newline_and_hash() {
     let directory = root.path().join("line\n# injected");
     std::fs::create_dir(&directory).expect("project directory");
     std::fs::write(directory.join("Cargo.toml"), "").expect("cargo marker");
-    let output = keep_coverage_env(Command::new(env!("CARGO_BIN_EXE_a2amx")).env_clear())
-        .args(["confine", "suggest"])
+    let output = confine_command()
+        .arg("suggest")
         .arg(&directory)
         .output()
         .expect("run confine suggest");

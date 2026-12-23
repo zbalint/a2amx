@@ -235,6 +235,13 @@ fn assert_fail_open(output: &Output, expected_note: &str) {
     assert_eq!(stderr, format!("a2amx hook: {expected_note}\n"));
 }
 
+#[track_caller]
+fn assert_silent_success(output: &Output) {
+    assert!(output.status.success());
+    assert!(output.stdout.is_empty());
+    assert!(output.stderr.is_empty());
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn hook_exact_wrapped_envelope_records_receipt_and_cli_detail() {
     let mut case = HookCase::start().await;
@@ -244,9 +251,7 @@ async fn hook_exact_wrapped_envelope_records_receipt_and_cli_detail() {
     assert_eq!(before.evidence.as_deref(), Some("write_complete"));
 
     let output = case.run_hook(&hook_payload(&wrapped(ENVELOPE_TEXT))).await;
-    assert!(output.status.success());
-    assert!(output.stdout.is_empty());
-    assert!(output.stderr.is_empty());
+    assert_silent_success(&output);
     let after = case.wait_state(&id, "submitted").await;
     assert_eq!(after.evidence.as_deref(), Some("submission_observed"));
 
@@ -328,9 +333,7 @@ async fn hook_other_event_is_silent_and_does_not_report_receipt() {
     let before = case.wait_state(&id, "submitted").await;
     let payload = hook_payload_with_event("SessionStart", &wrapped(ENVELOPE_TEXT));
     let output = case.run_hook(&payload).await;
-    assert!(output.status.success());
-    assert!(output.stdout.is_empty());
-    assert!(output.stderr.is_empty());
+    assert_silent_success(&output);
     let after = case.status(&id).await;
     assert_eq!(after.state, before.state);
     assert_eq!(after.evidence, before.evidence);
@@ -380,9 +383,7 @@ async fn hook_max_prompt_reaches_daemon() {
     let case = HookCase::start().await;
     let prompt = "x".repeat(512 * 1024);
     let output = case.run_hook(&hook_payload(&prompt)).await;
-    assert!(output.status.success());
-    assert!(output.stdout.is_empty());
-    assert!(output.stderr.is_empty());
+    assert_silent_success(&output);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -409,9 +410,7 @@ async fn hook_array_payload_fails_open() {
 async fn hook_other_event_without_prompt_is_silent() {
     let payload = json!({"hook_event_name": "SessionStart"}).to_string();
     let output = run_hook(&payload, None, None).await;
-    assert!(output.status.success());
-    assert!(output.stdout.is_empty());
-    assert!(output.stderr.is_empty());
+    assert_silent_success(&output);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -424,9 +423,7 @@ async fn hook_missing_event_name_reports_receipt() {
 
     let payload = json!({"prompt": wrapped(ENVELOPE_TEXT)}).to_string();
     let output = case.run_hook(&payload).await;
-    assert!(output.status.success());
-    assert!(output.stdout.is_empty());
-    assert!(output.stderr.is_empty());
+    assert_silent_success(&output);
     let after = case.wait_state(&id, "submitted").await;
     assert_eq!(after.evidence.as_deref(), Some("submission_observed"));
 }

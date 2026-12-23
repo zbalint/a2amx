@@ -211,12 +211,14 @@ function or test names and file size, not every body. Rows marked as parts of ro
 
 Agreed on 2026-12-23: these findings get ordinary specs, for readability, with no promise that a row clears. Lines are
 at `dfb6599`. A spec that finds a change would not read better says so instead of making it.
+Spec 3j173 cleared 10 rows (`quota/agy_status.rs` 5, `suggest.rs` 4, `hook.rs` duplicated assertion blocks 1).
 
 | Kind | Findings (under `tests/`) |
 | --- | --- |
 | Left by spec 3j171 (3), lines after it | `discord/rest.rs:31` assertions (literal request bodies); `quota/daemon_limits.rs:179,212` duplication (fixtures and literals are the contracts). The spec cleared `wire/messaging.rs:4` and the long method at `discord/rest.rs:4` |
-| Duplication (26) | `quota/agy_status.rs:18,36,54,72,87`; `slack/watch/reconnect.rs:14,436`; `agy_wiring.rs:92,205`; `human_inbound/bot_reply.rs:156,231`; `human_inbound/rate_limits.rs:125,170`; `prop_messaging.rs:8,43`; `slack/bots.rs:72,146,176,205,257`; `slack/watch/credentials.rs:221,233`; `suggest.rs:186,201,251,327` |
-| Assertions (3) | `messaging/limits_and_envelopes.rs:10,225`; `hook.rs:1` (duplicated blocks) |
+| Duplication (17) | `slack/watch/reconnect.rs:14,436`; `agy_wiring.rs:92,205`; `human_inbound/bot_reply.rs:156,231`; `human_inbound/rate_limits.rs:125,170`; `prop_messaging.rs:8,43`; `slack/bots.rs:72,146,176,205,257`; `slack/watch/credentials.rs:221,233` |
+| Assertions (2) | `messaging/limits_and_envelopes.rs:10,225` |
+| Added by spec 3j172 (4), not reviewed | `discord/rest.rs`: duplication 2, large assertion blocks 2 more than before (lines at `9e3e43d`) |
 | Large Method (9) | `quota/omp_usage_daemon.rs:238`; `wire/requests.rs:76`; `table.rs:320`; `bridge/main.rs:749,871`; `messaging/paste_and_teams.rs:120`; `omp_extension.rs:5`; `codex/main.rs:103`; `daemon_cli/notice_pins.rs:227` |
 | Module boundaries (9) | Low Cohesion on `claude_channel.rs`, `confine/grants_runtime.rs`, `confine/hides_and_finish_order.rs`, `confine/wrap_and_sockets.rs`, `daemon/attach_streams.rs` (and its second finding), `daemon/status_reporting.rs`, `relay/config_loading.rs`, `team/lifecycle.rs` |
 | Arguments (8) | `picker/view.rs:3`; `table.rs:10`; `quota/daemon_limits.rs:18`; `explain.rs:25,58,82`; `slack/watch.rs:84`; `gateway_bots.rs:24` |

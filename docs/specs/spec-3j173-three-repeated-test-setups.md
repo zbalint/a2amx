@@ -75,3 +75,20 @@ Production code, other test files, renaming or merging tests, the four `explain_
 | `keep_coverage_env` takes and returns `&mut Command` | `tests/common/mod.rs:254` | read |
 | the three-line silent assertion appears at five places | `tests/hook.rs:247,331,383,412,427` | read |
 | baseline: hook 19, quota 60, suggest 30 | the three targets at `9e3e43d` | probed |
+
+## Review record
+
+Models: architect Claude Sonnet 5.6; consultant codex (model not stated in its report); developer Gemini Helium
+(Medium) for planning and working, no advisor; tester opencode-go/deepseek-v4.1-flash, advisor not exposed.
+
+BLOCKED/amend cycles: 0.
+
+| Stage | Found by | Problem | Resolution |
+| --- | --- | --- | --- |
+| Draft review | architect | the first review request never reached the consultant (its app-server was unreachable) but was noted as delivered; the spec was then locked without a review and assigned | the operator's delegate asked for a hold; developer stopped before any tracked edit, spec returned to draft, consultant restarted by the owner, review run |
+| Draft review | consultant | section 3 named two `explain_*` tests; four compare literal pairs | corrected before lock |
+| Draft review | consultant | the `suggest` mutant as written could be satisfied by a header change that only unchanged tests catch | section 6 names a mutant a changed test must catch |
+
+Verification: developer 3 mutants, tester 6, architect 3 (GPT no longer in the third-party group; omitted directory
+defaulting to `/`; hook exiting non-zero while silent), all caught. Architect run: fmt and clippy clean, 2368 passed,
+0 failed, 3 ignored. CodeScene 224 to 214, none added. Change tags: tests only, `engineering`.
