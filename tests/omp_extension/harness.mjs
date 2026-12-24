@@ -83,6 +83,10 @@ export async function startServer() {
     const connection = { socket, frames: [], waiters: [], buffer: "" };
     connections.push(connection);
     socket.setEncoding("utf8");
+    // A fake bridge child that exits with unread input resets its TCP socket.
+    socket.on("error", (error) => {
+      if (error.code !== "ECONNRESET") throw error;
+    });
     socket.on("data", (chunk) => {
       connection.buffer += chunk;
       let end;

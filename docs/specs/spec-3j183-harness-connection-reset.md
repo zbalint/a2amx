@@ -71,3 +71,16 @@ leaves a frame expectation failing. `tests/omp_extension/harness.test.mjs` chang
 
 Acceptance additionally: a listener that ignores every error fails the second test, and a listener that resolves the
 pending waiters on `ECONNRESET` fails the first.
+
+## Review record
+
+Models: architect Claude Sonnet 5.6; consultant GPT-6 (Codex); developer planning and working Gemini Helium (Medium), no advisor; tester opencode-go/deepseek-v4.1-flash (OMP). BLOCKED/amend cycles: 0.
+
+| Found at | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| after the push of `269aad9` | CI, architect | an intermittent uncaught `read ECONNRESET` failed the OMP Node tests, twice | this spec |
+| draft review | architect | the draft's test added its own `error` listener and so could not fail without the fix | fixed before the consultant review |
+| draft review | consultant (GPT-6) | cleanup registered too late, `events.once` would mask the fix, the close wait was unbounded, and the cause was stated as proven | fixed before lock |
+| tester pass | tester (deepseek) | a listener swallowing every error survived, and nothing pinned that a reset leaves a frame wait failing | Amendment 1 |
+
+Checks: developer red first, 20 repeated runs, 2 amendment mutants; tester red mutant, swallow-all mutant and repeated load runs; architect 2 mutants (both caught). Fresh `cargo fmt --check` and clippy clean, `cargo test` with `A2AMX_REQUIRE_NODE=1` 2374 passed, 0 failed, 3 ignored. CodeScene 203 to 203. The CI cause is inferred from the message and a probe, not proven. Change tag: `engineering`.
