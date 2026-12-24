@@ -222,6 +222,21 @@ function or test names and file size, not every body. Rows marked as parts of ro
 | E162 | `tests/quota/daemon_limits.rs:24` `status_line_session_sized`, Excess Number of Function Arguments (5) | five independent fixture inputs; `size` already groups the geometry as `emulator::Size`, and a further wrapper would hide what each test varies | queue, 2026-12-24 |
 | E163 | `tests/daemon/attach_streams.rs:1` file level, Low Cohesion (approved 2026-12-24 at `f5c25c8`) | one subject, the streamed attach protocol: geometry, takeover, backpressure, snapshot and exit, scroll; the trials are independent end-to-end cases that share little fixture state | queue, 2026-12-24 |
 | E164 | `tests/daemon/attach_streams.rs:1` file level, Overall Function Size (approved 2026-12-24 at `f5c25c8`) | each test is one end-to-end attach scenario; the short daemon and session setup is already clear, and extracting steps to shorten the median would hide the ordering the takeover, backpressure and exit tests pin | queue, 2026-12-24 |
+| E165 | `tests/slack/watch/reconnect.rs:23` Code Duplication (approved 2026-12-24, line at `17df600`) | its own server script for one way the first connection fails; the client tail is already shared | 39 |
+| E166 | `tests/slack/watch/reconnect.rs:440` Code Duplication (approved 2026-12-24, line at `17df600`) | same as E165, for an oversized frame | 39 |
+| E167 | `tests/human_inbound/bot_reply.rs:156` Code Duplication (approved 2026-12-24, line at `17df600`) | pins one rate window through its limits and refusal; merging would hide which window refused | 28 |
+| E168 | `tests/human_inbound/bot_reply.rs:231` Code Duplication (approved 2026-12-24, line at `17df600`) | same as E167, for the sender window | 28 |
+| E169 | `tests/human_inbound/rate_limits.rs:125` Code Duplication (approved 2026-12-24, line at `17df600`) | the sender window alone; a parameterized helper would hide the named behaviour | 26 |
+| E170 | `tests/human_inbound/rate_limits.rs:170` Code Duplication (approved 2026-12-24, line at `17df600`) | the sender window winning over the total window; same reason as E169 | 26 |
+| E171 | `tests/slack/bots.rs:89` Code Duplication (approved 2026-12-24, line at `17df600`) | one drop rule (unlisted bot) with literal envelopes and a visible ack check | 34 |
+| E172 | `tests/slack/bots.rs:163` Code Duplication (approved 2026-12-24, line at `17df600`) | one drop rule (own user id), as E171 | 34 |
+| E173 | `tests/slack/bots.rs:274` Code Duplication (approved 2026-12-24, line at `17df600`) | one drop rule (mention of another user), as E171 | 34 |
+| E174 | `tests/slack/bots.rs:193` Code Duplication (approved 2026-12-24, line at `17df600`) | `send_tagged` with one tag and escaping: its own inputs and literal output | 34 |
+| E175 | `tests/slack/bots.rs:222` Code Duplication (approved 2026-12-24, line at `17df600`) | `send_tagged` with several tags in order and its rejection cases | 34 |
+| E176 | `tests/slack/watch/credentials.rs:221` Code Duplication (approved 2026-12-24, line at `17df600`) | fatal token codes at `auth.test`: its own reply script and 0 connections opened | 39 |
+| E177 | `tests/slack/watch/credentials.rs:233` Code Duplication (approved 2026-12-24, line at `17df600`) | fatal token codes at `open_connection`: another HTTP stage and 1 connection opened | 39 |
+| E178 | `tests/messaging/limits_and_envelopes.rs:10` Large Assertion Blocks (approved 2026-12-24, line at `17df600`) | literal limits and the state table. A two-test split reads fine but left the finding in place; no maintenance saving justifies it | 31 |
+| E179 | `tests/messaging/limits_and_envelopes.rs:225` Large Assertion Blocks (approved 2026-12-24, line at `17df600`) | literal name, host and address rules. A two-test split added a third block and finding | 31 |
 
 ## Next-fix queue (not exceptions)
 
@@ -229,14 +244,14 @@ Agreed on 2026-12-23: these findings get ordinary specs, for readability, with n
 at `dfb6599`. A spec that finds a change would not read better says so instead of making it.
 Spec 3j173 cleared 10 rows (`quota/agy_status.rs` 5, `suggest.rs` 4, `hook.rs` duplicated assertion blocks 1).
 Spec 3j188 cleared 4 (`agy_wiring.rs` 2, `prop_messaging.rs` 2).
+The other 13 duplication and 2 assertion findings of this queue are exceptions E165 to E179.
 
 | Kind | Findings (under `tests/`) |
 | --- | --- |
 | Left by spec 3j171 (3), lines after it | `discord/rest.rs:31` assertions (literal request bodies); `quota/daemon_limits.rs:179,212` duplication (fixtures and literals are the contracts). The spec cleared `wire/messaging.rs:4` and the long method at `discord/rest.rs:4` |
-| Duplication (13) | `slack/watch/reconnect.rs:14,436`; `human_inbound/bot_reply.rs:156,231`; `human_inbound/rate_limits.rs:125,170`; `slack/bots.rs:89,163,193,222,274` (after spec 3j175's shared fixture: same five rows, so what repeats is the test bodies, not the wiring); `slack/watch/credentials.rs:221,233` |
-| Assertions (2) | `messaging/limits_and_envelopes.rs:10,225` |
 | Left of spec 3j172's additions (1) | `discord/rest.rs` large assertion blocks, the helper `assert_creates_agent_text_channel_under_category_6`: it holds the literal request contract. Spec 3j174 cleared the other 3 |
 | Design (1) | `src/messaging/envelope.rs:17` `render_envelope` excess arguments. The owner allowed design changes that preserve behaviour on 2026-12-24 |
+| Test name, no finding | `tests/slack/watch/reconnect.rs` `watch_reconnects_after_a_disconnect_envelope_with_a_new_url` serves the same URL twice; it pins a second connection, not a changed URL. Rename when the file is next touched |
 
 ## Ambiguous (undecided)
 
