@@ -5,32 +5,25 @@ use a2amx::messaging::{
 use proptest::prelude::*;
 use std::time::Duration;
 
+// Skip `<` so generated text cannot form an envelope tag by accident.
+fn printable_except_less_than(index: u8) -> char {
+    let printable = 0x20 + index;
+    char::from(if printable >= b'<' {
+        printable + 1
+    } else {
+        printable
+    })
+}
+
 fn safe_subjects(range: std::ops::RangeInclusive<usize>) -> impl Strategy<Value = String> {
     prop::collection::vec(any::<u8>(), range).prop_map(|bytes| {
         bytes
             .into_iter()
-            .map(|byte| {
-                let index = byte % 94;
-                let printable = 0x20 + index;
-                if printable >= b'<' {
-                    printable + 1
-                } else {
-                    printable
-                }
-            })
-            .map(char::from)
+            .map(|byte| printable_except_less_than(byte % 94))
             .collect()
     })
 }
 
-fn full_subjects() -> impl Strategy<Value = String> {
-    prop::collection::vec(any::<u8>(), 1..=200).prop_map(|bytes| {
-        bytes
-            .into_iter()
-            .map(|byte| char::from(0x20 + (byte % 95)))
-            .collect()
-    })
-}
 fn printable_text(range: std::ops::RangeInclusive<usize>) -> impl Strategy<Value = String> {
     prop::collection::vec(any::<u8>(), range).prop_map(|bytes| {
         bytes
@@ -47,14 +40,7 @@ fn safe_bodies(range: std::ops::RangeInclusive<usize>) -> impl Strategy<Value = 
             .map(|byte| match byte % 96 {
                 0 => '\n',
                 1 => '\t',
-                index => {
-                    let printable = 0x20 + index - 2;
-                    char::from(if printable >= b'<' {
-                        printable + 1
-                    } else {
-                        printable
-                    })
-                }
+                residue => printable_except_less_than(residue - 2),
             })
             .collect()
     })
@@ -160,7 +146,7 @@ proptest! {
 
     #[test]
     fn rendered_envelope_has_exactly_one_closing_tag(
-        subject in full_subjects(),
+        subject in printable_text(1..=200),
         body in safe_bodies(1..=32700),
         from in generated_from(),
     ) {
@@ -274,7 +260,7 @@ proptest! {
     #[test]
     fn system_envelopes_have_no_reply_instruction_and_preserve_attributes(
         n in 1..=999_999_999i64,
-        subject in full_subjects(),
+        subject in printable_text(1..=200),
         body in safe_bodies(1..=32700),
         from in generated_from(),
     ) {

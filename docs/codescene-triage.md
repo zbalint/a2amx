@@ -2,7 +2,7 @@
 
 Triage of the 270 findings left after spec 3j163 (255 after spec 3j164, 245 after spec 3j165, 244 after spec 3j166, 233 after spec 3j167, 228 after spec 3j168, 226 after spec 3j169, 221 after spec 3j170)
 
-Accounting at 200 (after spec 3j187): 193 are candidates in `cs-false-positive-candidates.md` (162 approved as exceptions on 2026-12-23; the other 31 are 21 in the next-fix queue there, 1 left of spec 3j172's additions, 3 left by spec 3j171 and 6 ambiguous), 2 are noted elsewhere (`render_envelope` excess arguments, a real design choice that needs the owner's go; String Heavy on `tests/slack/watch.rs`, backlog I32), 5 are blocked on backlog I33. No other finding is known to be worth a change.
+Accounting at 196 (after spec 3j188): 189 are candidates in `cs-false-positive-candidates.md` (164 approved as exceptions, 162 on 2026-12-23 and 2 on 2026-12-24; the other 25 are 15 in the next-fix queue there, 1 left of spec 3j172's additions, 3 left by spec 3j171 and 6 ambiguous), 1 is queued as a design change (`render_envelope` excess arguments), 1 is noted elsewhere (String Heavy on `tests/slack/watch.rs`, backlog I32), 5 are blocked on backlog I33. No other finding is known to be worth a change.
 
 The groups below are by shared cause. One spec takes a whole group or a
 large part of one, never a single finding. Update the group here when a spec clears or reclassifies its rows; do not triage

@@ -63,3 +63,19 @@ bodies; `.proptest-regressions` files.
 | the two mappings use one alphabet: a body residue `r >= 2` gives the character of subject index `r - 2` | `tests/prop_messaging.rs:8-24,43-62` | read |
 | `full_subjects` has two callers | `rg full_subjects`: lines 163, 277 | probed |
 | `--settings` calls to replace are a subset of lines 97-375 of `agy_wiring.rs` | `rg '"--settings"' tests/agy_wiring.rs` | probed |
+
+## Review record
+
+Models: architect Claude Sonnet 5.6; consultant GPT-6 (Codex); developer planning and working Gemini Helium (Medium), no advisor; tester opencode-go/deepseek-v4.1-flash (OMP). BLOCKED/amend cycles: 0.
+
+| Found at | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| draft review | consultant, GPT-6 | The draft claimed the two `<`-skipping mappings are equal; they differ for equal bytes and agree only after the body's residue offset | claim and section 3 reworded |
+| draft review | consultant, GPT-6 | The helper would have hidden the working directory one duplicate-workspace assertion depends on | that call excluded |
+| draft review | consultant, GPT-6 | The settings argument's type and the helper name were loose (`raw` is read after wiring; `>` stays in the alphabet) | `&Value`; `printable_except_less_than` |
+| tester pass | tester, DeepSeek | Four mutants of the helpers survive (W2, W4, P1, P5); the inline code did not pin these either | gaps in test inputs, `docs/verification-debt.md` |
+| tester pass | tester, DeepSeek | The tester ACKed, asked for the developer's report and went idle; the assignment had not said the developer was done | architect sent the report, then asked once for the pass |
+
+Checks: the architect's three mutants were caught (tool rule dropped, workspace error text, body residue offset); `cargo test` 2376 passed, 0 failed, 3 ignored; clippy and fmt clean; CodeScene 200 to 196, the four queued duplication findings cleared, none added.
+
+Change tag: `engineering`.

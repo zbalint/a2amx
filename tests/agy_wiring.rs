@@ -17,6 +17,15 @@ fn settings(argv: &[String]) -> Value {
     serde_json::from_str(&argv[index + 1]).unwrap()
 }
 
+fn wire_settings(user_settings: &Value, gemini_dir: &Path) -> anyhow::Result<Vec<String>> {
+    wire_agy_argv(
+        vec!["agy".into(), "--settings".into(), user_settings.to_string()],
+        Path::new("/x/a2amx"),
+        Path::new("/work"),
+        gemini_dir,
+    )
+}
+
 #[test]
 fn default_settings_are_injected_once() {
     let gemini_dir = tempdir().unwrap();
@@ -91,14 +100,8 @@ fn user_settings_keep_other_keys_and_override_queue_and_trust() {
 #[test]
 fn user_permissions_are_merged_and_non_array_rejected() {
     let dir = tempdir().unwrap();
-    let argv = wire_agy_argv(
-        vec![
-            "agy".into(),
-            "--settings".into(),
-            json!({"permissions": {"allow": ["mcp(other/*)"]}}).to_string(),
-        ],
-        Path::new("/x/a2amx"),
-        Path::new("/work"),
+    let argv = wire_settings(
+        &json!({"permissions": {"allow": ["mcp(other/*)"]}}),
         dir.path(),
     )
     .unwrap();
@@ -106,17 +109,7 @@ fn user_permissions_are_merged_and_non_array_rejected() {
         settings(&argv)["permissions"]["allow"],
         json!(["mcp(other/*)", "mcp(a2amx_tools/*)"])
     );
-    let error = wire_agy_argv(
-        vec![
-            "agy".into(),
-            "--settings".into(),
-            json!({"permissions": {"allow": "bad"}}).to_string(),
-        ],
-        Path::new("/x/a2amx"),
-        Path::new("/work"),
-        dir.path(),
-    )
-    .unwrap_err();
+    let error = wire_settings(&json!({"permissions": {"allow": "bad"}}), dir.path()).unwrap_err();
     assert_eq!(
         error.to_string(),
         "--settings permissions.allow must be an array"
@@ -148,14 +141,8 @@ fn global_status_line_is_used_and_disabled_user_line_becomes_report_only() {
     assert!(global.contains("echo global"));
 
     let disabled = settings(
-        &wire_agy_argv(
-            vec![
-                "agy".into(),
-                "--settings".into(),
-                json!({"statusLine": {"command": "echo user", "enabled": false}}).to_string(),
-            ],
-            Path::new("/x/a2amx"),
-            Path::new("/work"),
+        &wire_settings(
+            &json!({"statusLine": {"command": "echo user", "enabled": false}}),
             Path::new(""),
         )
         .unwrap(),
@@ -169,13 +156,7 @@ fn global_status_line_is_used_and_disabled_user_line_becomes_report_only() {
         json!({"statusLine": {"command": "a\u{0000}b", "enabled": false}}),
         json!({"statusLine": {"command": 5, "enabled": false}}),
     ] {
-        let argv = wire_agy_argv(
-            vec!["agy".into(), "--settings".into(), raw.to_string()],
-            Path::new("/x/a2amx"),
-            Path::new("/work"),
-            Path::new(""),
-        )
-        .unwrap();
+        let argv = wire_settings(&raw, Path::new("")).unwrap();
         assert_eq!(settings(&argv)["statusLine"], raw["statusLine"]);
     }
 }
@@ -183,14 +164,8 @@ fn global_status_line_is_used_and_disabled_user_line_becomes_report_only() {
 #[test]
 fn empty_status_line_commands_become_report_only() {
     for command in ["", "   ", "\t", "\n", " \t\n "] {
-        let argv = wire_agy_argv(
-            vec![
-                "agy".into(),
-                "--settings".into(),
-                json!({"statusLine": {"command": command, "enabled": true, "padding": 2, "stack_with_default": true}}).to_string(),
-            ],
-            Path::new("/x/a2amx"),
-            Path::new("/work"),
+        let argv = wire_settings(
+            &json!({"statusLine": {"command": command, "enabled": true, "padding": 2, "stack_with_default": true}}),
             Path::new(""),
         )
         .unwrap();
@@ -204,29 +179,9 @@ fn empty_status_line_commands_become_report_only() {
 #[test]
 fn malformed_status_line_and_trusted_workspaces_are_preserved_or_rejected() {
     let dir = tempdir().unwrap();
-    let malformed = wire_agy_argv(
-        vec![
-            "agy".into(),
-            "--settings".into(),
-            json!({"statusLine": {"enabled": true}}).to_string(),
-        ],
-        Path::new("/x/a2amx"),
-        Path::new("/work"),
-        dir.path(),
-    )
-    .unwrap();
+    let malformed = wire_settings(&json!({"statusLine": {"enabled": true}}), dir.path()).unwrap();
     assert_eq!(settings(&malformed)["statusLine"], json!({"enabled": true}));
-    let error = wire_agy_argv(
-        vec![
-            "agy".into(),
-            "--settings".into(),
-            json!({"trustedWorkspaces": "not-array"}).to_string(),
-        ],
-        Path::new("/x/a2amx"),
-        Path::new("/work"),
-        dir.path(),
-    )
-    .unwrap_err();
+    let error = wire_settings(&json!({"trustedWorkspaces": "not-array"}), dir.path()).unwrap_err();
     assert_eq!(
         error.to_string(),
         "--settings trustedWorkspaces must be an array"
@@ -315,14 +270,9 @@ fn agy_empty_gemini_dir_ignores_cwd_decoy() {
 
 fn rejected_settings_message(user_settings: serde_json::Value) -> String {
     let dir = tempdir().unwrap();
-    wire_agy_argv(
-        vec!["agy".into(), "--settings".into(), user_settings.to_string()],
-        Path::new("/x/a2amx"),
-        Path::new("/work"),
-        dir.path(),
-    )
-    .unwrap_err()
-    .to_string()
+    wire_settings(&user_settings, dir.path())
+        .unwrap_err()
+        .to_string()
 }
 
 #[test]
@@ -346,14 +296,8 @@ fn malformed_permissions_are_reported_before_malformed_trusted_workspaces() {
 #[test]
 fn an_existing_a2amx_rule_is_not_duplicated() {
     let dir = tempdir().unwrap();
-    let argv = wire_agy_argv(
-        vec![
-            "agy".into(),
-            "--settings".into(),
-            json!({"permissions": {"allow": ["mcp(a2amx_tools/*)"]}}).to_string(),
-        ],
-        Path::new("/x/a2amx"),
-        Path::new("/work"),
+    let argv = wire_settings(
+        &json!({"permissions": {"allow": ["mcp(a2amx_tools/*)"]}}),
         dir.path(),
     )
     .unwrap();

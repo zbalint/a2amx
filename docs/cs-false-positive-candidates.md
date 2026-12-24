@@ -220,20 +220,23 @@ function or test names and file size, not every body. Rows marked as parts of ro
 | E160 | `tests/messaging/paste_and_teams.rs:135` `team_visibility_is_symmetric_and_defaults_to_public_for_ungrouped`, Large Method (88) | one visibility truth table with shared symmetric assertions; the length is input rows | queue, 2026-12-23 |
 | E161 | `tests/codex/main.rs:103` `Case::launch`, Large Method (79) | one ordered fixture transaction (env, spawn, early-failure select, socket bind, response); a further split adds coupling and hides the race and cleanup contract | queue, 2026-12-24 |
 | E162 | `tests/quota/daemon_limits.rs:24` `status_line_session_sized`, Excess Number of Function Arguments (5) | five independent fixture inputs; `size` already groups the geometry as `emulator::Size`, and a further wrapper would hide what each test varies | queue, 2026-12-24 |
+| E163 | `tests/daemon/attach_streams.rs:1` file level, Low Cohesion (approved 2026-12-24 at `f5c25c8`) | one subject, the streamed attach protocol: geometry, takeover, backpressure, snapshot and exit, scroll; the trials are independent end-to-end cases that share little fixture state | queue, 2026-12-24 |
+| E164 | `tests/daemon/attach_streams.rs:1` file level, Overall Function Size (approved 2026-12-24 at `f5c25c8`) | each test is one end-to-end attach scenario; the short daemon and session setup is already clear, and extracting steps to shorten the median would hide the ordering the takeover, backpressure and exit tests pin | queue, 2026-12-24 |
 
 ## Next-fix queue (not exceptions)
 
 Agreed on 2026-12-23: these findings get ordinary specs, for readability, with no promise that a row clears. Lines are
 at `dfb6599`. A spec that finds a change would not read better says so instead of making it.
 Spec 3j173 cleared 10 rows (`quota/agy_status.rs` 5, `suggest.rs` 4, `hook.rs` duplicated assertion blocks 1).
+Spec 3j188 cleared 4 (`agy_wiring.rs` 2, `prop_messaging.rs` 2).
 
 | Kind | Findings (under `tests/`) |
 | --- | --- |
 | Left by spec 3j171 (3), lines after it | `discord/rest.rs:31` assertions (literal request bodies); `quota/daemon_limits.rs:179,212` duplication (fixtures and literals are the contracts). The spec cleared `wire/messaging.rs:4` and the long method at `discord/rest.rs:4` |
-| Duplication (17) | `slack/watch/reconnect.rs:14,436`; `agy_wiring.rs:92,205`; `human_inbound/bot_reply.rs:156,231`; `human_inbound/rate_limits.rs:125,170`; `prop_messaging.rs:8,43`; `slack/bots.rs:89,163,193,222,274` (after spec 3j175's shared fixture: same five rows, so what repeats is the test bodies, not the wiring); `slack/watch/credentials.rs:221,233` |
+| Duplication (13) | `slack/watch/reconnect.rs:14,436`; `human_inbound/bot_reply.rs:156,231`; `human_inbound/rate_limits.rs:125,170`; `slack/bots.rs:89,163,193,222,274` (after spec 3j175's shared fixture: same five rows, so what repeats is the test bodies, not the wiring); `slack/watch/credentials.rs:221,233` |
 | Assertions (2) | `messaging/limits_and_envelopes.rs:10,225` |
 | Left of spec 3j172's additions (1) | `discord/rest.rs` large assertion blocks, the helper `assert_creates_agent_text_channel_under_category_6`: it holds the literal request contract. Spec 3j174 cleared the other 3 |
-| Module boundaries (2) | Low Cohesion on `daemon/attach_streams.rs` and its second finding. Body read 2026-12-24 (spec 3j187): every test is about the attach stream, so no split; **proposed as exceptions, not yet approved**. Spec 3j187 split the other three files and cleared their 3 findings |
+| Design (1) | `src/messaging/envelope.rs:17` `render_envelope` excess arguments. The owner allowed design changes that preserve behaviour on 2026-12-24 |
 
 ## Ambiguous (undecided)
 
@@ -245,8 +248,7 @@ Spec 3j173 cleared 10 rows (`quota/agy_status.rs` 5, `suggest.rs` 4, `hook.rs` d
 | `tests/gateway.rs:1`, `tests/gateway_bots.rs:1` String Heavy | reassess after the fixture shape review |
 | `extension/omp.ts:1` Overall Code Complexity | needs a coherent boundary and a real smoke run; no arbitrary extraction |
 
-Kept apart: 5 findings in `tests/omp_smoke.rs` blocked on backlog I33, and 2 noted ones (`src/messaging/envelope.rs:17`
-arguments, `tests/slack/watch.rs:1` String Heavy).
+Kept apart: 5 findings in `tests/omp_smoke.rs` blocked on backlog I33, and 1 noted one (`tests/slack/watch.rs:1` String Heavy).
 
 ## Sonar
 
