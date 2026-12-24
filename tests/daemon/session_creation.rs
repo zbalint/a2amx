@@ -595,3 +595,27 @@ async fn a_descriptor_without_close_on_exec_is_not_passed_to_a_session() {
     drop(leaked);
     daemon.shutdown().await.unwrap();
 }
+
+#[tokio::test]
+async fn a_new_session_opens_its_terminal_at_the_requested_size() {
+    let (dir, daemon) = common::start_daemon().await;
+    let mut client = Client::connect(dir.path()).await.unwrap();
+    let out = dir.path().join("pty-size");
+    create_session(
+        &mut client,
+        NewSession {
+            cols: 101,
+            rows: 37,
+            env: vec![("OUT".into(), out.to_str().unwrap().into())],
+            ..generic_session(&[
+                "sh",
+                "-c",
+                "stty size > \"$OUT.part\" && mv \"$OUT.part\" \"$OUT\"; exec sleep 30",
+            ])
+        },
+    )
+    .await;
+    let content = common::eventually(|| async { std::fs::read_to_string(&out).ok() }).await;
+    daemon.shutdown().await.unwrap();
+    assert_eq!(content, "37 101\n");
+}

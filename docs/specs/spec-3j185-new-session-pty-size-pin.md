@@ -53,3 +53,15 @@ The architect removes the `open_pty` size row from `docs/verification-debt.md` a
 | the 80x24 mutant survives the whole suite | full `cargo test --no-fail-fast` on a scratch copy | probed |
 | `env` reaches the child | `tests/daemon/attach_streams.rs:225-233` | read |
 | `generic_session` is visible to `session_creation.rs` as a child module of `tests/daemon/main.rs` | `tests/daemon/main.rs:25` | read |
+
+## Review record
+
+Models: architect Claude Sonnet 5.6; consultant GPT-6 (Codex); developer planning and working Gemini Helium (Medium), no advisor; tester opencode-go/deepseek-v4.1-flash (OMP). BLOCKED/amend cycles: 0.
+
+| Found at | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| draft review | consultant (GPT-6) | §1 claimed no test reads the size before an attach resizes it; one attach test reads it once at start and accepts the fault | §1 reworded before lock |
+| tester pass | tester (deepseek) | a size override inside the confined spawn wrapper survives | gap accepted, `docs/verification-debt.md` |
+| tester pass | tester (deepseek) | a timeout while waiting for the file panics before the daemon shutdown | accepted: the daemon's drop cleans up on unwind |
+
+Checks: developer 2 mutants and 20 runs; tester 3 mutants, 20 sequential and 30 loaded runs; architect 2 mutants in the launch path (both caught). Fresh `cargo fmt --check` and clippy clean, `cargo test` with `A2AMX_REQUIRE_NODE=1` 2375 passed, 0 failed, 3 ignored. CodeScene 203 to 203. Change tag: `engineering`.
