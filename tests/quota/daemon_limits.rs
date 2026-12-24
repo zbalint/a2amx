@@ -131,6 +131,9 @@ async fn list_and_list_agents_report_an_omp_limit() {
     )
     .await;
 
+    let omp_summary = summary(&mut admin, &omp).await;
+    assert_eq!((omp_summary.cols, omp_summary.rows), (169, 51));
+
     let quota = quota_of(&mut admin, &omp).await;
     assert_eq!(
         quota,

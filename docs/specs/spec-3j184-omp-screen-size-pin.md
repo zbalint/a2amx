@@ -47,3 +47,14 @@ The architect removes the `status_line_session_sized` row from `docs/verificatio
 | the test file's `summary` helper returns it for an id | `tests/quota/main.rs:20-38` | read |
 | the test passes today | `cargo test --test quota list_and_list_agents_report_an_omp_limit` | probed |
 | ignoring `size` survives all quota tests | tester pass of spec 3j181, ledger row | recorded probe |
+
+## Review record
+
+Models: architect Claude Sonnet 5.6; consultant GPT-6 (Codex); developer planning and working Gemini Helium (Medium), no advisor; tester opencode-go/deepseek-v4.1-flash (OMP). BLOCKED/amend cycles: 0.
+
+| Found at | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| tester pass | tester (deepseek) | the assertion reads the recorded size, so a PTY opened at another size survives the quota tests | older gap in production coverage, `docs/verification-debt.md` |
+| architect review | architect | the first two architect mutants did not compile and their exit codes proved nothing | rerun with full paths; one caught by this test, one survives |
+
+Checks: developer 3 mutants; tester 5 mutants and repeated runs; architect 2 mutants. Fresh `cargo fmt --check` and clippy clean, `cargo test` with `A2AMX_REQUIRE_NODE=1` 2374 passed, 0 failed, 3 ignored. CodeScene 203 to 203. Change tag: `engineering`.
