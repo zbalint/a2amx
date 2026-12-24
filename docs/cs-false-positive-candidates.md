@@ -219,6 +219,7 @@ function or test names and file size, not every body. Rows marked as parts of ro
 | E159 | `tests/daemon_cli/notice_pins.rs:227` `setup_heartbeat_peers`, Large Method | one scenario's setup, already in its own function | queue, 2026-12-23 |
 | E160 | `tests/messaging/paste_and_teams.rs:135` `team_visibility_is_symmetric_and_defaults_to_public_for_ungrouped`, Large Method (88) | one visibility truth table with shared symmetric assertions; the length is input rows | queue, 2026-12-23 |
 | E161 | `tests/codex/main.rs:103` `Case::launch`, Large Method (79) | one ordered fixture transaction (env, spawn, early-failure select, socket bind, response); a further split adds coupling and hides the race and cleanup contract | queue, 2026-12-24 |
+| E162 | `tests/quota/daemon_limits.rs:24` `status_line_session_sized`, Excess Number of Function Arguments (5) | five independent fixture inputs; `size` already groups the geometry as `emulator::Size`, and a further wrapper would hide what each test varies | queue, 2026-12-24 |
 
 ## Next-fix queue (not exceptions)
 
@@ -233,7 +234,6 @@ Spec 3j173 cleared 10 rows (`quota/agy_status.rs` 5, `suggest.rs` 4, `hook.rs` d
 | Assertions (2) | `messaging/limits_and_envelopes.rs:10,225` |
 | Left of spec 3j172's additions (1) | `discord/rest.rs` large assertion blocks, the helper `assert_creates_agent_text_channel_under_category_6`: it holds the literal request contract. Spec 3j174 cleared the other 3 |
 | Module boundaries (5), pending a body read | Low Cohesion on `confine/hides_and_finish_order.rs` (hides against finish-order errors and sorting), `confine/wrap_and_sockets.rs` (environment and credential checks against namespace, mount and socket protection), `daemon/attach_streams.rs` and its second finding (takeover and backpressure against snapshot and exit), `relay/config_loading.rs` (config and pairing checks against token read and write). Split only if it helps a reader, never only for this rule; compare fixture sharing first |
-| Arguments (1) | `quota/daemon_limits.rs:24` `status_line_session_sized`: proposed exception after spec 3j181 (five independent inputs, `size` already an `emulator::Size`), awaiting approval |
 
 ## Ambiguous (undecided)
 

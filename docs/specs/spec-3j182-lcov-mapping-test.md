@@ -64,3 +64,15 @@ The tester's pass found that two mutants of the mapper survive the §2 literals:
 - one empty line follows the second `end_of_record`, in the input and in the expected literal.
 
 Acceptance additionally: each of those two mutants fails the new test.
+
+## Review record
+
+Models: architect Claude Sonnet 5.6; consultant GPT-6 (Codex); developer planning and working Gemini Helium (Medium), no advisor; tester opencode-go/deepseek-v4.1-flash (OMP). BLOCKED/amend cycles: 0.
+
+| Found at | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| draft review | consultant (GPT-6) | the draft tested a private function without naming it as the agreed seam, against the public-interface rule | named in the spec before lock |
+| tester pass | tester (deepseek) | mapping only `.mjs` sources and dropping empty lines survived the §2 literals | Amendment 1 |
+| tester pass | tester (deepseek) | three mutants on the `SF:` match survive, visible only on invalid LCOV | gap accepted, `docs/verification-debt.md` |
+
+Checks: developer 1 mutant, then 2 for the amendment; tester mutants M1 to M12; architect 2 mutants (both caught). Fresh `cargo fmt --check` and clippy clean, `cargo test` 2374 passed, 0 failed, 3 ignored. CodeScene 203 to 203. Change tag: `engineering`. Pushed together with spec 3j183, which fixes the CI failure found on `269aad9`.

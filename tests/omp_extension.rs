@@ -91,3 +91,34 @@ fn map_lcov_to_the_extension_source(lcov: &Path) -> std::io::Result<()> {
         .collect();
     std::fs::write(lcov, mapped)
 }
+
+#[test]
+fn the_coverage_report_names_the_extension_source() {
+    let dir = tempfile::tempdir().unwrap();
+    let lcov = dir.path().join("lcov.info");
+    let report = "\
+TN:
+SF:/tmp/rendered/extension.mjs
+FN:1,start
+DA:1,1
+end_of_record
+SF:../other/second.js
+DA:2,0
+end_of_record
+
+";
+    std::fs::write(&lcov, report).unwrap();
+    map_lcov_to_the_extension_source(&lcov).unwrap();
+    let expected = "\
+TN:
+SF:extension/omp.ts
+FN:1,start
+DA:1,1
+end_of_record
+SF:extension/omp.ts
+DA:2,0
+end_of_record
+
+";
+    assert_eq!(std::fs::read_to_string(&lcov).unwrap(), expected);
+}
