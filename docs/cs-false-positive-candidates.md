@@ -237,6 +237,16 @@ function or test names and file size, not every body. Rows marked as parts of ro
 | E177 | `tests/slack/watch/credentials.rs:233` Code Duplication (approved 2026-12-24, line at `17df600`) | fatal token codes at `open_connection`: another HTTP stage and 1 connection opened | 39 |
 | E178 | `tests/messaging/limits_and_envelopes.rs:10` Large Assertion Blocks (approved 2026-12-24, line at `17df600`) | literal limits and the state table. A two-test split reads fine but left the finding in place; no maintenance saving justifies it | 31 |
 | E179 | `tests/messaging/limits_and_envelopes.rs:225` Large Assertion Blocks (approved 2026-12-24, line at `17df600`) | literal name, host and address rules. A two-test split added a third block and finding | 31 |
+| E180 | `tests/discord/rest.rs:14` Large Assertion Blocks (approved 2026-12-24, line at `d3d4c43`) | the shared helper holds the literal request body, order, kind and parent checks | 31 |
+| E181 | `tests/discord/rest.rs:52` Large Assertion Blocks (approved 2026-12-24, line at `d3d4c43`) | `rest_creates_a_missing_category_and_channel`: two literal request bodies in order | 31 |
+| E182 | `tests/discord/rest.rs:132` Large Assertion Blocks (approved 2026-12-24, line at `d3d4c43`) | `rest_send_has_headers_mentions_and_fixed_limits`: the accepted send contract (headers, mention suppression, exact accepted size); rejection has its own test | 31 |
+| E183 | `tests/quota/daemon_limits.rs:185` Code Duplication (approved 2026-12-24, line at `d3d4c43`) | setup is already shared; the Claude fixture, quota notice and identical-delivery assertions are this test's own | 32 |
+| E184 | `tests/quota/daemon_limits.rs:218` Code Duplication (approved 2026-12-24, line at `d3d4c43`) | as E183, with the OMP fixture | 32 |
+| E185 | `tests/picker/view.rs:1` file level, Duplicated Assertion Blocks (approved 2026-12-24, line at `d3d4c43`) | three distinct filter-state transitions that state the literal state | 31 |
+| E186 | `tests/explain.rs:1` file level, Low Cohesion (approved 2026-12-24, line at `d3d4c43`) | one command's observable states; a probed split kept the finding and added a String Heavy one | 23 |
+| E187 | `tests/gateway.rs:1` file level, String Heavy Function Arguments (approved 2026-12-24, line at `d3d4c43`) | literal event, identity and text fixtures | 32 |
+| E188 | `tests/gateway_bots.rs:1` file level, String Heavy Function Arguments (approved 2026-12-24, line at `d3d4c43`) | as E187 | 32 |
+| E189 | `tests/slack/watch.rs:1` file level, String Heavy Function Arguments (approved 2026-12-24, line at `d3d4c43`) | the shared Slack envelope fixture with literal fields; this is the finding backlog I32 records | 39 |
 
 ## Next-fix queue (not exceptions)
 
@@ -246,23 +256,21 @@ Spec 3j173 cleared 10 rows (`quota/agy_status.rs` 5, `suggest.rs` 4, `hook.rs` d
 Spec 3j188 cleared 4 (`agy_wiring.rs` 2, `prop_messaging.rs` 2).
 The other 13 duplication and 2 assertion findings of this queue are exceptions E165 to E179.
 
-| Kind | Findings (under `tests/`) |
+No finding is left in the queue; what remains of it is exceptions E180 to E184.
+
+| Kind | Note |
 | --- | --- |
-| Left by spec 3j171 (3), lines after it | `discord/rest.rs:31` assertions (literal request bodies); `quota/daemon_limits.rs:179,212` duplication (fixtures and literals are the contracts). The spec cleared `wire/messaging.rs:4` and the long method at `discord/rest.rs:4` |
-| Left of spec 3j172's additions (1) | `discord/rest.rs` large assertion blocks, the helper `assert_creates_agent_text_channel_under_category_6`: it holds the literal request contract. Spec 3j174 cleared the other 3 |
 | Test name, no finding | `tests/slack/watch/reconnect.rs` `watch_reconnects_after_a_disconnect_envelope_with_a_new_url` serves the same URL twice; it pins a second connection, not a changed URL. Rename when the file is next touched |
 
 ## Ambiguous (undecided)
 
-| Finding at `dfb6599` | Open question |
-| --- | --- |
-| `tests/discord/rest.rs:83` assertions | header and mention checks against a second boundary request; a split shares the fake setup |
-| `tests/picker/view.rs:1` duplicated blocks | which blocks the file-level finding means; needs a drop-one-test probe |
-| `tests/explain.rs:1` Low Cohesion | whether CLI and harness scenarios are a boundary worth a module |
-| `tests/gateway.rs:1`, `tests/gateway_bots.rs:1` String Heavy | reassess after the fixture shape review |
-| `extension/omp.ts:1` Overall Code Complexity | needs a coherent boundary and a real smoke run; no arbitrary extraction |
+None. The five decided on 2026-12-24 are exceptions E185 to E189 (E189 was the noted `slack/watch.rs` finding).
 
-Kept apart: 5 findings in `tests/omp_smoke.rs` blocked on backlog I33, and 1 noted one (`tests/slack/watch.rs:1` String Heavy).
+## Blocked (not exceptions)
+
+Six findings, all waiting on backlog I33, because a change there needs a real OMP smoke run that passes:
+five in `tests/omp_smoke.rs`, and `extension/omp.ts:1` Overall Code Complexity. The latter is not claimed to be a
+false positive.
 
 ## Sonar
 

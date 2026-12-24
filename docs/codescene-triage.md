@@ -2,7 +2,7 @@
 
 Triage of the 270 findings left after spec 3j163 (255 after spec 3j164, 245 after spec 3j165, 244 after spec 3j166, 233 after spec 3j167, 228 after spec 3j168, 226 after spec 3j169, 221 after spec 3j170)
 
-Accounting at 194 (after spec 3j190): 188 are candidates in `cs-false-positive-candidates.md` (178 approved exceptions that still report; a 179th, E129, no longer reports since spec 3j190; the other 10 are 1 left of spec 3j172's additions, 3 left by spec 3j171 and 6 ambiguous), 1 is noted elsewhere (String Heavy on `tests/slack/watch.rs`, backlog I32), 5 are blocked on backlog I33. No other finding is known to be worth a change.
+Accounting at 194 (after spec 3j190): 188 are approved exceptions that still report (`cs-false-positive-candidates.md`, E1 to E189 without E129, which no longer reports) and 6 are blocked on backlog I33 (five in `tests/omp_smoke.rs`, one in `extension/omp.ts`). No other finding is known to be worth a change.
 
 The groups below are by shared cause. One spec takes a whole group or a
 large part of one, never a single finding. Update the group here when a spec clears or reclassifies its rows; do not triage
