@@ -63,3 +63,12 @@ Other tests in `tests/picker/`, expected values, `tests/omp_extension/`, the CI 
 | `PickerEntry` has six public fields: id, name, team, private, state, held | `src/picker.rs:189-196` | read |
 | `picker_entry` is used only in `tests/picker/view.rs` | `rg "picker_entry\(" tests/picker` | probed |
 | the probe and the mapping use no other local of the test than the lcov path | `tests/omp_extension.rs` | read |
+
+## Amendment 1
+
+§3 asked for a plain helper with the two `unwrap()`s, which fails §5.5: `unwrap_used` is denied (`Cargo.toml:34`)
+and `clippy.toml` allows it only in tests, not in plain helper functions of a test file.
+
+The signature is `fn map_lcov_to_the_extension_source(lcov: &Path) -> std::io::Result<()>`; the two file calls use
+`?`, and the test calls `map_lcov_to_the_extension_source(&lcov).unwrap();` where the block stood. No lint
+suppression. Everything else stands.
