@@ -178,7 +178,7 @@ async fn custom_prefix_and_sigwinch_resize_reach_attached_session() -> anyhow::R
 async fn client_file_prefix_reaches_attached_session() -> anyhow::Result<()> {
     let (dir, _daemon) = common::start_daemon().await;
     std::fs::write(dir.path().join("config/client.toml"), "prefix = \"C-x\"\n")?;
-    let script = "stty size; while :; do read line; done";
+    let script = "echo session-up; while :; do read line; done";
     let (_, code) = run_cli(dir.path(), &["new", "--detach", "--", "sh", "-c", script])?;
     assert_eq!(code, 0);
 
@@ -191,7 +191,7 @@ async fn client_file_prefix_reaches_attached_session() -> anyhow::Result<()> {
     ];
     args.extend(cli_args(dir.path(), &["attach", "s1"]));
     let mut attached = PtyHarness::spawn_program("env", &args, dir.path(), &[])?;
-    attached.wait_for_text("24 80", WAIT)?;
+    attached.wait_for_text("session-up", WAIT)?;
     attached.send(&[24, b'd'])?;
     attached.wait_for_text("[detached from s1]", WAIT)?;
     assert_eq!(attached.wait_exit(WAIT)?, 0);
