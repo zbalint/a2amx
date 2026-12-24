@@ -2,7 +2,7 @@
 
 Triage of the 270 findings left after spec 3j163 (255 after spec 3j164, 245 after spec 3j165, 244 after spec 3j166, 233 after spec 3j167, 228 after spec 3j168, 226 after spec 3j169, 221 after spec 3j170)
 
-Accounting at 196 (after spec 3j189): 189 are candidates in `cs-false-positive-candidates.md` (179 approved as exceptions, 162 on 2026-12-23 and 17 on 2026-12-24; the other 10 are 1 left of spec 3j172's additions, 3 left by spec 3j171 and 6 ambiguous), 1 is queued as a design change (`render_envelope` excess arguments), 1 is noted elsewhere (String Heavy on `tests/slack/watch.rs`, backlog I32), 5 are blocked on backlog I33. No other finding is known to be worth a change.
+Accounting at 194 (after spec 3j190): 188 are candidates in `cs-false-positive-candidates.md` (178 approved exceptions that still report; a 179th, E129, no longer reports since spec 3j190; the other 10 are 1 left of spec 3j172's additions, 3 left by spec 3j171 and 6 ambiguous), 1 is noted elsewhere (String Heavy on `tests/slack/watch.rs`, backlog I32), 5 are blocked on backlog I33. No other finding is known to be worth a change.
 
 The groups below are by shared cause. One spec takes a whole group or a
 large part of one, never a single finding. Update the group here when a spec clears or reclassifies its rows; do not triage
@@ -10,10 +10,10 @@ again. Current rows: `scripts/codescene-count.sh scan --index`. The grouping is 
 
 | Group | Findings | What |
 | --- | --- | --- |
-| A | 40 | Already in docs/cs-false-positive-candidates.md (no spec; owner decides at the end) |
+| A | 39 | Already in docs/cs-false-positive-candidates.md (no spec; owner decides at the end) |
 | B | 12 | slack watch tests: candidate row 11 predates the file split; re-verify first |
 | C | 3 | extension/omp.ts (done, 3j164) |
-| D | 5 | Function-level and file-level leftovers in src/ (candidates to verify, render_envelope needs the owner) |
+| D | 4 | Function-level and file-level leftovers in src/ (candidates to verify) |
 | E | 64 | Assertion blocks in tests (2-3 specs, by test area) |
 | F | 41 | Duplicated test scenarios (2-3 specs) |
 | G | 19 | Test helper argument shape (one spec) |
@@ -30,7 +30,6 @@ again. Current rows: `scripts/codescene-count.sh scan --index`. The grouping is 
 - `src/daemon/session_request.rs`: Complex Conditional (candidate 17)
 - `src/discord.rs`: String Heavy Function Arguments (candidate 5b/16)
 - `src/grant.rs`: String Heavy Function Arguments (candidate 5b/16)
-- `src/messaging/envelope.rs`: String Heavy Function Arguments (candidate 5b/16)
 - `src/messaging/validation.rs`: String Heavy Function Arguments (candidate 5b/16)
 - `src/slack.rs`: String Heavy Function Arguments (candidate 5b/16)
 - `src/store.rs`: Code Duplication x6 (candidate 1/12)
@@ -60,10 +59,9 @@ again. Current rows: `scripts/codescene-count.sh scan --index`. The grouping is 
 - `extension/omp.ts`: Complex Method x2 (`expireReceipts` and the `session_start` handler, both cc 9)
 - `extension/omp.ts`: Overall Code Complexity
 
-## D. Function-level findings in src/ and build.rs (done in specs 3j165 and 3j166 except these five)
+## D. Function-level findings in src/ and build.rs (done in specs 3j165 and 3j166 except these four)
 
 - `src/config/daemon_file.rs`: Large Method (candidate row 30)
-- `src/messaging/envelope.rs`: Excess Number of Function Arguments
 - `src/prefix.rs`: Primitive Obsession
 - `src/relay_files.rs`: Overall Code Complexity
 - `src/slack/watch.rs`: Overall Code Complexity

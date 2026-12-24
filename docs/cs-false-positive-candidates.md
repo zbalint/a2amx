@@ -45,8 +45,8 @@ claimed. Each row says how well it is verified.
 | 39 | `tests/slack/watch*` after its split: Code Duplication in `watch/credentials.rs` (4), `watch/events.rs` (4), `watch/reconnect.rs` (2); Excess Number of Function Arguments on `message_envelope` in `tests/slack/watch.rs` | each test scripts its own envelopes and replies and asserts literals; `message_envelope` spells the five fields of the frame a test varies. Replaces row 11 for these files | accounting on 71615f0 | developer read; architect spot-checked, 2026-12-22 |
 | 40 | Bumpy Road Ahead on `tests/privilege.rs::check_root_refusal` | one linear list of assertions that collects every failure for one command; splitting would separate a check from the output it reads | spec 3j167; accounting on 71615f0 | architect read, 2026-12-22 |
 
-Not false positives (real design choices, listed so they are not mistaken for FPs): `render_envelope` Excess
-Arguments and `messaging.rs` Low Cohesion (spec 3go, a separate spec if the owner agrees); `Client::attach`
+Not false positives (real design choices, listed so they are not mistaken for FPs): `messaging.rs` Low Cohesion
+(spec 3go, a separate spec if the owner agrees; `render_envelope` Excess Arguments was fixed by spec 3j190); `Client::attach`
 Excess Arguments = 5 counts `self` (spec 3ij, accepted as honest: distinct domain inputs).
 
 ## Approved exceptions
@@ -186,7 +186,7 @@ function or test names and file size, not every body. Rows marked as parts of ro
 | E126 | `src/team/confine_table.rs:1` file level, String Heavy Function Arguments | string inputs by nature: TOML labels, paths and error attribution | 16 |
 | E127 | `src/team/resolve.rs:1` file level, String Heavy Function Arguments | string inputs by nature: raw names and references before validation | 16 |
 | E128 | `src/messaging/validation.rs:1` file level, String Heavy Function Arguments | string inputs by nature: validating text is the module's job | 16 |
-| E129 | `src/messaging/envelope.rs:1` file level, String Heavy Function Arguments | string inputs by nature: wire text (the argument count at line 17 is not covered) | 16 |
+| E129 | `src/messaging/envelope.rs:1` file level, String Heavy Function Arguments | string inputs by nature: wire text. Finding gone since spec 3j190 (named `Envelope` fields) | 16 |
 | E130 | `src/discord.rs:1` file level, String Heavy Function Arguments | string inputs by nature: provider IDs, token and URL strings | 16 |
 | E131 | `src/slack.rs:1` file level, String Heavy Function Arguments | string inputs by nature: provider IDs, tokens and URLs; `Slack::new` could swap its three strings, narrowed by the token prefix checks in `relay_files` | 16 |
 | E132 | `src/grant.rs:1` file level, String Heavy Function Arguments | string inputs by nature: the literal grant table's paths and environment keys | 5b |
@@ -250,7 +250,6 @@ The other 13 duplication and 2 assertion findings of this queue are exceptions E
 | --- | --- |
 | Left by spec 3j171 (3), lines after it | `discord/rest.rs:31` assertions (literal request bodies); `quota/daemon_limits.rs:179,212` duplication (fixtures and literals are the contracts). The spec cleared `wire/messaging.rs:4` and the long method at `discord/rest.rs:4` |
 | Left of spec 3j172's additions (1) | `discord/rest.rs` large assertion blocks, the helper `assert_creates_agent_text_channel_under_category_6`: it holds the literal request contract. Spec 3j174 cleared the other 3 |
-| Design (1) | `src/messaging/envelope.rs:17` `render_envelope` excess arguments. The owner allowed design changes that preserve behaviour on 2026-12-24 |
 | Test name, no finding | `tests/slack/watch/reconnect.rs` `watch_reconnects_after_a_disconnect_envelope_with_a_new_url` serves the same URL twice; it pins a second connection, not a changed URL. Rename when the file is next touched |
 
 ## Ambiguous (undecided)

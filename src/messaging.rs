@@ -468,7 +468,7 @@ mod envelope;
 mod validation;
 
 pub use envelope::{
-    channel_view, envelope_ids, paste_bytes, render_envelope, unwrap_channel, unwrap_pastes,
+    Envelope, channel_view, envelope_ids, paste_bytes, unwrap_channel, unwrap_pastes,
 };
 pub use validation::{
     interval_from_seconds, parse_interval, sanitize_draft, validate_host, validate_message,

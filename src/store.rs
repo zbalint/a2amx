@@ -12,7 +12,7 @@ use anyhow::{Context, Result, anyhow, bail};
 use rusqlite::{Connection, OptionalExtension, Row, Transaction, params};
 use tokio::sync::oneshot;
 
-use crate::messaging::{Limits, MessageState, origin_of, render_envelope};
+use crate::messaging::{Envelope, Limits, MessageState, origin_of};
 
 #[derive(Debug)]
 struct QueueFullMarker;
@@ -54,13 +54,15 @@ pub(crate) struct Message {
 }
 impl Message {
     pub(crate) fn envelope(&self) -> String {
-        render_envelope(
-            &format!("m_{}", self.seq),
-            &self.sender_address,
-            &self.subject,
-            &self.body,
-            origin_of(&self.sender_session),
-        )
+        let id = format!("m_{}", self.seq);
+        Envelope {
+            id: &id,
+            from: &self.sender_address,
+            subject: &self.subject,
+            body: &self.body,
+            origin: origin_of(&self.sender_session),
+        }
+        .render()
     }
 }
 

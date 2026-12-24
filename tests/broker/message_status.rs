@@ -103,13 +103,14 @@ async fn observed_evidence_is_submission_observed_for_a_generic_recipient_and_af
         None,
     );
     wait_status(&mut sender, "m_1", |message| message.state == "submitted").await;
-    let prompt = a2amx::messaging::render_envelope(
-        "m_1",
-        "sender@host-a",
-        "subject",
-        "body",
-        a2amx::messaging::Origin::Agent,
-    );
+    let prompt = a2amx::messaging::Envelope {
+        id: "m_1",
+        from: "sender@host-a",
+        subject: "subject",
+        body: "body",
+        origin: a2amx::messaging::Origin::Agent,
+    }
+    .render();
     let Response::PromptVerdict { verdict, reason } = recipient_client
         .request(Request::ReportPrompt { prompt })
         .await

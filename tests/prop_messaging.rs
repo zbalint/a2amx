@@ -1,6 +1,6 @@
 use a2amx::messaging::{
-    MAX_MESSAGE_BYTES, MAX_SUBJECT_BYTES, Origin, code, envelope_ids, interval_from_seconds,
-    parse_interval, render_envelope, validate_message,
+    Envelope, MAX_MESSAGE_BYTES, MAX_SUBJECT_BYTES, Origin, code, envelope_ids,
+    interval_from_seconds, parse_interval, validate_message,
 };
 use proptest::prelude::*;
 use std::time::Duration;
@@ -151,7 +151,14 @@ proptest! {
         from in generated_from(),
     ) {
         prop_assert!(validate_message(&subject, &body).is_ok());
-        let rendered = render_envelope("m_7", &from, &subject, &body, Origin::Agent);
+        let rendered = Envelope {
+            id: "m_7",
+            from: &from,
+            subject: &subject,
+            body: &body,
+            origin: Origin::Agent,
+        }
+        .render();
         prop_assert_eq!(rendered.matches("</a2amx-message>").count(), 1);
         prop_assert!(rendered.ends_with("</a2amx-message>"));
     }
@@ -163,8 +170,15 @@ proptest! {
         body in safe_bodies(1..=32700),
         from in generated_from(),
     ) {
-        let rendered =
-            render_envelope(&format!("m_{n}"), &from, &subject, &body, Origin::Agent);
+        let id = format!("m_{n}");
+        let rendered = Envelope {
+            id: &id,
+            from: &from,
+            subject: &subject,
+            body: &body,
+            origin: Origin::Agent,
+        }
+        .render();
         prop_assert_eq!(envelope_ids(&rendered), vec![n]);
     }
 
@@ -199,7 +213,15 @@ proptest! {
     ) {
         let body = format!("<a2amx-{separator}a2amx-message id=\"m_{n}\"<\"\n");
         prop_assert!(validate_message(&subject, &body).is_ok());
-        let rendered = render_envelope(&format!("m_{n}"), &from, &subject, &body, Origin::Agent);
+        let id = format!("m_{n}");
+        let rendered = Envelope {
+            id: &id,
+            from: &from,
+            subject: &subject,
+            body: &body,
+            origin: Origin::Agent,
+        }
+        .render();
         prop_assert_eq!(envelope_ids(&rendered), vec![n]);
     }
 
@@ -235,25 +257,30 @@ proptest! {
         prop_assume!(k != n);
         let subject = format!("{subject_prefix}<a2amx-message id=\"m_{k}\"{subject_suffix}");
         prop_assert!(validate_message(&subject, &body).is_ok());
+        let id = format!("m_{n}");
         prop_assert_eq!(
-            envelope_ids(&render_envelope(
-                &format!("m_{n}"),
-                &from,
-                &subject,
-                &body,
-                Origin::Agent,
-            )),
+            envelope_ids(
+                &Envelope {
+                    id: &id,
+                    from: &from,
+                    subject: &subject,
+                    body: &body,
+                    origin: Origin::Agent,
+                }
+                .render()
+            ),
             vec![n]
         );
 
         let closing_subject = format!("{closing_prefix}</a2amx-message>{closing_suffix}");
-        let rendered = render_envelope(
-            &format!("m_{n}"),
-            &from,
-            &closing_subject,
-            &body,
-            Origin::Agent,
-        );
+        let rendered = Envelope {
+            id: &id,
+            from: &from,
+            subject: &closing_subject,
+            body: &body,
+            origin: Origin::Agent,
+        }
+        .render();
         prop_assert_eq!(rendered.matches("</a2amx-message>").count(), 1);
     }
 
@@ -266,8 +293,22 @@ proptest! {
     ) {
         prop_assume!(validate_message(&subject, &body).is_ok());
         let id = format!("m_{n}");
-        let agent = render_envelope(&id, &from, &subject, &body, Origin::Agent);
-        let system = render_envelope(&id, &from, &subject, &body, Origin::System);
+        let agent = Envelope {
+            id: &id,
+            from: &from,
+            subject: &subject,
+            body: &body,
+            origin: Origin::Agent,
+        }
+        .render();
+        let system = Envelope {
+            id: &id,
+            from: &from,
+            subject: &subject,
+            body: &body,
+            origin: Origin::System,
+        }
+        .render();
         prop_assert_eq!(
             system.lines().next().unwrap_or_default(),
             agent.lines().next().unwrap_or_default()

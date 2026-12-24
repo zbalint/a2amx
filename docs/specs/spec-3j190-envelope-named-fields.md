@@ -72,3 +72,16 @@ builder, `Default` or derive is added. `render_envelope` is removed, not kept as
 | callers outside the module: `limits_and_envelopes.rs` (4), `broker/message_status.rs` (1), `prop_messaging.rs` (7), unit test (2) | same `rg` | probed |
 | `origin` cannot be derived from `from` | `store.rs:57-64`; `prop_messaging.rs:269-270` renders one sender as Agent and System | read |
 | the struct shape clears both findings | `cs check` on a scratch copy of `envelope.rs`: 9.38 to 10.00 | probed |
+
+## Review record
+
+Models: architect Claude Sonnet 5.6; consultant GPT-6 (Codex); developer planning and working Gemini Helium (Medium), no advisor; tester opencode-go/deepseek-v4.1-flash (OMP). BLOCKED/amend cycles: 0.
+
+| Found at | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| draft review | consultant | the combined test command read `messaging` as a name filter for every target and skipped cases | split into two commands before lock |
+| draft review | consultant | the `store.rs` import and two test imports were not named in scope | added before lock |
+
+Checks: tester 11 of 11 mutants killed, no survivors; architect mutants (origin from the address, id off by one, bot prefix kept) killed; CodeScene 196 to 194, none added (both `envelope.rs` findings, one of them exception E129); `cargo test` 2376 passed, 0 failed, 3 ignored.
+
+Change tag: engineering (named fields keep the escaped and unescaped strings from being swapped).
