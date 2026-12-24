@@ -62,3 +62,14 @@ it does not notice a dropped environment in the old test.
 | the line format | `src/grant.rs:593-606` `hidden_line` | read |
 | the client's `explain` does not read `XDG_RUNTIME_DIR` | `rg XDG_RUNTIME_DIR src`: `commands/team.rs`, `daemon/launch.rs` only | probed |
 | the `~/`-absent mutant survives | full suite, 2375 passed | probed |
+
+## Review record
+
+Models: architect Claude Sonnet 5.6; consultant GPT-6 (Codex); developer planning and working Gemini Helium (Medium), no advisor; tester opencode-go/deepseek-v4.1-flash (OMP). BLOCKED/amend cycles: 0.
+
+| Found at | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| draft review | consultant (GPT-6) | the draft did not say the two calls need their own working directory, that a skipped run counts for nothing, or that the missing-file mutant can fail on either of two assertions | §2 and §4 amended before lock |
+| draft review | consultant (GPT-6) | the draft would have removed the debt row, though the new test does not notice a dropped environment in the old one | row narrowed instead |
+
+Checks: developer 2 mutants and 20 runs; tester 2 further mutants, repeated, loaded and no-`/run/dbus` runs; architect 2 mutants (both caught). Fresh `cargo fmt --check` and clippy clean, `cargo test` with `A2AMX_REQUIRE_NODE=1` 2376 passed, 0 failed, 3 ignored. CodeScene 203 to 203. Change tag: `engineering`.

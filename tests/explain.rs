@@ -344,6 +344,64 @@ fn exited_confined_explain_reports_denial_help() {
 }
 
 #[test]
+fn confined_explain_lists_the_default_hidden_paths_present_in_home() {
+    if !bwrap_available() {
+        eprintln!("skipping confined explain test: bubblewrap unavailable");
+        return;
+    }
+    let (state, user_home, runtime, _daemon) = start_process_daemon();
+    let cwd = tempfile::tempdir().expect("working directory");
+    std::fs::write(user_home.path().join(".s3cfg"), "").expect("write .s3cfg");
+    let env = [
+        ("HOME", user_home.path()),
+        ("XDG_RUNTIME_DIR", runtime.path()),
+    ];
+    let created = run_binary_with_context(
+        state.path(),
+        cwd.path(),
+        &env,
+        &[
+            "new",
+            "--detach",
+            "--name",
+            "confined",
+            "--confine",
+            "--",
+            "sh",
+            "-c",
+            "exec sleep 30",
+        ],
+    )
+    .expect("start confined session");
+    assert!(
+        created.status.success(),
+        "{}",
+        String::from_utf8_lossy(&created.stderr)
+    );
+
+    let output = run_binary_with_context(state.path(), cwd.path(), &env, &["explain", "confined"])
+        .expect("run explain");
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let hidden_line = stdout
+        .lines()
+        .find(|line| line.starts_with("hidden (present on this host): "))
+        .unwrap_or_else(|| panic!("missing hidden line in explain output:\n{stdout}"));
+    assert!(
+        hidden_line.contains("~/.s3cfg"),
+        "expected ~/.s3cfg in hidden line: {hidden_line}"
+    );
+    assert!(
+        !hidden_line.contains("~/.pgpass"),
+        "did not expect ~/.pgpass in hidden line: {hidden_line}"
+    );
+}
+
+#[test]
 fn exited_explain_reports_only_the_exited_state_line() {
     let (state, _user_home, _runtime, _daemon) = start_process_daemon();
     start_generic(state.path(), "ready", None, "exit 0");
