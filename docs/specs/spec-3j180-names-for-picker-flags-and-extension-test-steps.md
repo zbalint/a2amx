@@ -72,3 +72,16 @@ and `clippy.toml` allows it only in tests, not in plain helper functions of a te
 The signature is `fn map_lcov_to_the_extension_source(lcov: &Path) -> std::io::Result<()>`; the two file calls use
 `?`, and the test calls `map_lcov_to_the_extension_source(&lcov).unwrap();` where the block stood. No lint
 suppression. Everything else stands.
+
+## Review record
+
+Models: architect Claude Sonnet 5.6; consultant GPT-6 (Codex); developer planning and working Gemini Helium (Medium), no advisor; tester opencode-go/deepseek-v4.1-flash (OMP, advisor model not stated). BLOCKED/amend cycles: 1.
+
+| Found at | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| draft review | consultant (GPT-6) | "prints something else" could invite a stricter version parse; the entry parity check did not say that overrides count | reworded before lock |
+| implementation | developer (Gemini) | the architect's helper signature kept two `unwrap()`s in a plain function, which clippy denies | Amendment 1: the helper returns `std::io::Result<()>` |
+| tester pass | tester (deepseek) | a no-op `SF:` mapping survives: no test reads the report | gap, older than this spec; recorded in `docs/verification-debt.md` |
+
+Checks: developer 2 mutants and full suite; tester compared all 17 entries and both `SF:` outputs, probed the Node and LCOV branches and ran 2 mutants (1 caught, 1 the survivor above); architect 2 mutants, both caught. Fresh `cargo fmt --check` and clippy clean, `cargo test` 75 suites, 2373 passed, 0 failed, 3 ignored. CodeScene 207 to 205, none added. Change tag: `engineering`.
+

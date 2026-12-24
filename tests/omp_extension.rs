@@ -4,18 +4,7 @@ use std::process::{Command, Stdio};
 #[test]
 fn omp_extension_behavior_tests_pass() {
     const MIN_TESTS: usize = 17;
-    let version = Command::new("node").arg("--version").output();
-    let major = version
-        .ok()
-        .filter(|output| output.status.success())
-        .and_then(|output| {
-            String::from_utf8_lossy(&output.stdout)
-                .trim()
-                .trim_start_matches('v')
-                .split('.')
-                .next()
-                .and_then(|major| major.parse::<u32>().ok())
-        });
+    let major = installed_node_major();
     if !major.is_some_and(|major| major >= 22) {
         assert_ne!(
             std::env::var("A2AMX_REQUIRE_NODE").as_deref(),
@@ -67,19 +56,38 @@ fn omp_extension_behavior_tests_pass() {
         "expected at least {MIN_TESTS} Node tests; {stdout}\n{stderr}"
     );
     if let Some(lcov) = lcov {
-        let report = std::fs::read_to_string(&lcov).unwrap();
-        let mapped: String = report
-            .lines()
-            .map(|line| {
-                if line.starts_with("SF:") {
-                    "SF:extension/omp.ts"
-                } else {
-                    line
-                }
-            })
-            .flat_map(|line| [line, "\n"])
-            .collect();
-        std::fs::write(&lcov, mapped).unwrap();
+        map_lcov_to_the_extension_source(&lcov).unwrap();
     }
     println!("{stdout}");
+}
+
+fn installed_node_major() -> Option<u32> {
+    let version = Command::new("node").arg("--version").output();
+    version
+        .ok()
+        .filter(|output| output.status.success())
+        .and_then(|output| {
+            String::from_utf8_lossy(&output.stdout)
+                .trim()
+                .trim_start_matches('v')
+                .split('.')
+                .next()
+                .and_then(|major| major.parse::<u32>().ok())
+        })
+}
+
+fn map_lcov_to_the_extension_source(lcov: &Path) -> std::io::Result<()> {
+    let report = std::fs::read_to_string(lcov)?;
+    let mapped: String = report
+        .lines()
+        .map(|line| {
+            if line.starts_with("SF:") {
+                "SF:extension/omp.ts"
+            } else {
+                line
+            }
+        })
+        .flat_map(|line| [line, "\n"])
+        .collect();
+    std::fs::write(lcov, mapped)
 }

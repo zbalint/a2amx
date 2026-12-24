@@ -1,45 +1,32 @@
 use a2amx::picker::{EntryState, Line, Outcome, PickerAction, PickerEntry, PickerView};
 
-fn picker_entry(
-    id: &str,
-    name: &str,
-    team: Option<&str>,
-    private: bool,
-    state: EntryState,
-    held: bool,
-) -> PickerEntry {
+/// Builds a public, not held entry.
+fn picker_entry(id: &str, name: &str, team: Option<&str>, state: EntryState) -> PickerEntry {
     PickerEntry {
         id: id.to_owned(),
         name: name.to_owned(),
         team: team.map(str::to_owned),
-        private,
+        private: false,
         state,
-        held,
+        held: false,
     }
 }
 
 fn picker_fixture() -> Vec<PickerEntry> {
     vec![
-        picker_entry("s1", "base", None, false, EntryState::Idle, false),
-        picker_entry(
-            "s2",
-            "al-1",
-            Some("alpha"),
-            true,
-            EntryState::Working,
-            false,
-        ),
-        picker_entry("s3", "al-2", Some("alpha"), true, EntryState::Idle, true),
-        picker_entry(
-            "s4",
-            "be-1",
-            Some("beta"),
-            false,
-            EntryState::Working,
-            false,
-        ),
-        picker_entry("s5", "be-2", Some("beta"), false, EntryState::Exited, false),
-        picker_entry("s6", "ga-1", Some("gamma"), false, EntryState::Idle, false),
+        picker_entry("s1", "base", None, EntryState::Idle),
+        PickerEntry {
+            private: true,
+            ..picker_entry("s2", "al-1", Some("alpha"), EntryState::Working)
+        },
+        PickerEntry {
+            private: true,
+            held: true,
+            ..picker_entry("s3", "al-2", Some("alpha"), EntryState::Idle)
+        },
+        picker_entry("s4", "be-1", Some("beta"), EntryState::Working),
+        picker_entry("s5", "be-2", Some("beta"), EntryState::Exited),
+        picker_entry("s6", "ga-1", Some("gamma"), EntryState::Idle),
     ]
 }
 
@@ -127,8 +114,8 @@ fn picker_view_expands_small_fleets_and_stays_flat_without_teams() {
     }));
 
     let flat = vec![
-        picker_entry("s1", "base", None, false, EntryState::Idle, false),
-        picker_entry("s7", "solo", None, false, EntryState::Unknown, false),
+        picker_entry("s1", "base", None, EntryState::Idle),
+        picker_entry("s7", "solo", None, EntryState::Unknown),
     ];
     let view = PickerView::new(flat, "s1");
     assert_eq!(view.lines(), vec![session("s1"), session("s7")]);
@@ -370,8 +357,8 @@ fn picker_view_fold_actions_on_headers_no_team_unsectioned_and_filtered() {
     assert_eq!(view.lines()[3], header(None, "[+] (no team) (1): 1 idle"));
 
     let flat = vec![
-        picker_entry("s1", "base", None, false, EntryState::Idle, false),
-        picker_entry("s7", "solo", None, false, EntryState::Unknown, false),
+        picker_entry("s1", "base", None, EntryState::Idle),
+        picker_entry("s7", "solo", None, EntryState::Unknown),
     ];
     let mut flat_view = PickerView::new(flat, "s1");
     let flat_before = flat_view.lines();
@@ -431,13 +418,19 @@ fn picker_view_reconcile_empty_handles_clamping_vanished_header_empty_and_none()
 #[test]
 fn picker_view_header_text_covers_busy_unknown_exited_held_and_private_no_team() {
     let entries = vec![
-        picker_entry("t1-w", "w", Some("t1"), false, EntryState::Working, false),
-        picker_entry("t1-b1", "b1", Some("t1"), false, EntryState::Busy, false),
-        picker_entry("t1-b2", "b2", Some("t1"), false, EntryState::Busy, false),
-        picker_entry("t2-u1", "u1", Some("t2"), false, EntryState::Unknown, false),
-        picker_entry("t2-u2", "u2", Some("t2"), false, EntryState::Unknown, false),
-        picker_entry("t3-e1", "e1", Some("t3"), false, EntryState::Exited, true),
-        picker_entry("solo", "solo", None, true, EntryState::Idle, false),
+        picker_entry("t1-w", "w", Some("t1"), EntryState::Working),
+        picker_entry("t1-b1", "b1", Some("t1"), EntryState::Busy),
+        picker_entry("t1-b2", "b2", Some("t1"), EntryState::Busy),
+        picker_entry("t2-u1", "u1", Some("t2"), EntryState::Unknown),
+        picker_entry("t2-u2", "u2", Some("t2"), EntryState::Unknown),
+        PickerEntry {
+            held: true,
+            ..picker_entry("t3-e1", "e1", Some("t3"), EntryState::Exited)
+        },
+        PickerEntry {
+            private: true,
+            ..picker_entry("solo", "solo", None, EntryState::Idle)
+        },
     ];
     let mut view = PickerView::new(entries, "t1-w");
     assert_eq!(
