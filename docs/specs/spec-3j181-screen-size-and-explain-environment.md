@@ -61,3 +61,16 @@ Other tests and helpers, expected values, the other `quota` modules, CodeScene r
 | `run_binary_with_context` has two callers, both in one test with the same four paths | `rg run_binary_with_context tests` | probed |
 | the confined test runs on this host | `cargo test --test explain exited_confined -- --nocapture` | probed |
 | baselines 60 and 16 | `cargo test --test quota`, `--test explain` | probed |
+
+## Review record
+
+Models: architect Claude Sonnet 5.6; consultant GPT-6 (Codex); developer planning and working Gemini Helium (Medium), no advisor; tester opencode-go/deepseek-v4.1-flash (OMP, no advisor model exposed). BLOCKED/amend cycles: 0.
+
+| Found at | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| draft review | consultant (GPT-6) | the required mutant (`rows: 24`) could not be caught: the cursor move is clamped to the last row, and "need this screen" was wrong | `rows: 53`, and the doc comment says the screen the fixtures are drawn for, before lock |
+| implementation | developer (Gemini), architect | dropping or mispointing the environment pairs of the explain runs survives | gap, older than this spec; `docs/verification-debt.md` |
+| tester pass | tester (deepseek) | ignoring `size` in the session helper survives | gap, older than this spec; `docs/verification-debt.md` |
+
+Checks: developer 2 mutants and full suite; tester compared sizes and the command, ran 2 mutants (1 caught, 1 the survivor above); architect 2 mutants (1 caught, 1 the environment survivor). Fresh `cargo fmt --check` and clippy clean, `cargo test` 75 suites, 2373 passed, 0 failed, 3 ignored. CodeScene 205 to 203, none added; the session helper keeps its argument finding. Change tag: `engineering`.
+

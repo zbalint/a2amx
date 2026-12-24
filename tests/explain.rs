@@ -25,8 +25,7 @@ fn run_binary(home: &Path, args: &[&str]) -> std::io::Result<Output> {
 fn run_binary_with_context(
     home: &Path,
     cwd: &Path,
-    user_home: &Path,
-    runtime: &Path,
+    env: &[(&str, &Path)],
     args: &[&str],
 ) -> std::io::Result<Output> {
     Command::new(env!("CARGO_BIN_EXE_a2amx"))
@@ -34,8 +33,7 @@ fn run_binary_with_context(
         .arg(home)
         .args(args)
         .current_dir(cwd)
-        .env("HOME", user_home)
-        .env("XDG_RUNTIME_DIR", runtime)
+        .envs(env.iter().copied())
         .stdin(Stdio::null())
         .output()
 }
@@ -288,11 +286,14 @@ fn exited_confined_explain_reports_denial_help() {
     }
     let (state, user_home, runtime, _daemon) = start_process_daemon();
     let cwd = tempfile::tempdir().expect("working directory");
+    let env = [
+        ("HOME", user_home.path()),
+        ("XDG_RUNTIME_DIR", runtime.path()),
+    ];
     let created = run_binary_with_context(
         state.path(),
         cwd.path(),
-        user_home.path(),
-        runtime.path(),
+        &env,
         &[
             "new",
             "--detach",
@@ -314,14 +315,9 @@ fn exited_confined_explain_reports_denial_help() {
 
     let deadline = Instant::now() + Duration::from_secs(10);
     loop {
-        let output = run_binary_with_context(
-            state.path(),
-            cwd.path(),
-            user_home.path(),
-            runtime.path(),
-            &["explain", "confined"],
-        )
-        .expect("run explain");
+        let output =
+            run_binary_with_context(state.path(), cwd.path(), &env, &["explain", "confined"])
+                .expect("run explain");
         let stdout = String::from_utf8_lossy(&output.stdout);
         if output.status.success() && stdout.contains("exited (code 7)") {
             let mut lines = stdout.lines();

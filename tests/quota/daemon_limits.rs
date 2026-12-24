@@ -6,13 +6,19 @@ const OMP_EXHAUSTED_SCRIPT: &str =
     "printf '\\033[41;1H  Error: Codex error event: x (code=usage_limit_reached)'; exec sleep 30";
 const OMP_HEALTHY_SCRIPT: &str = "printf '\\033[41;1H ready'; exec sleep 30";
 
+/// Screen the OMP fixtures are drawn for (their scripts paint row 41).
+const OMP_SCREEN: Size = Size {
+    cols: 169,
+    rows: 51,
+};
+
 async fn status_line_session(
     admin: &mut Client,
     name: &str,
     harness: Harness,
     script: &str,
 ) -> String {
-    status_line_session_sized(admin, name, harness, script, 80, 24).await
+    status_line_session_sized(admin, name, harness, script, Size { cols: 80, rows: 24 }).await
 }
 
 async fn status_line_session_sized(
@@ -20,14 +26,13 @@ async fn status_line_session_sized(
     name: &str,
     harness: Harness,
     script: &str,
-    cols: u16,
-    rows: u16,
+    size: Size,
 ) -> String {
     let response = admin
         .request(Request::NewSession(NewSession {
             argv: vec!["sh".into(), "-c".into(), script.into()],
-            cols,
-            rows,
+            cols: size.cols,
+            rows: size.rows,
             cwd: None,
             env: vec![],
             reset: vec![],
@@ -114,8 +119,7 @@ async fn list_and_list_agents_report_an_omp_limit() {
         "agent-omp",
         Harness::Omp,
         OMP_EXHAUSTED_SCRIPT,
-        169,
-        51,
+        OMP_SCREEN,
     )
     .await;
     let generic = status_line_session_sized(
@@ -123,8 +127,7 @@ async fn list_and_list_agents_report_an_omp_limit() {
         "agent-plain-omp",
         Harness::Generic,
         OMP_EXHAUSTED_SCRIPT,
-        169,
-        51,
+        OMP_SCREEN,
     )
     .await;
 
@@ -217,8 +220,7 @@ async fn send_message_reports_omp_limit_without_changing_delivery() {
         "agent-omp-out",
         Harness::Omp,
         OMP_EXHAUSTED_SCRIPT,
-        169,
-        51,
+        OMP_SCREEN,
     )
     .await;
     let healthy = status_line_session_sized(
@@ -226,8 +228,7 @@ async fn send_message_reports_omp_limit_without_changing_delivery() {
         "agent-omp-ok",
         Harness::Omp,
         OMP_HEALTHY_SCRIPT,
-        169,
-        51,
+        OMP_SCREEN,
     )
     .await;
     quota_of(&mut admin, &exhausted).await;

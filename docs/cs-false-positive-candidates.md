@@ -233,7 +233,7 @@ Spec 3j173 cleared 10 rows (`quota/agy_status.rs` 5, `suggest.rs` 4, `hook.rs` d
 | Assertions (2) | `messaging/limits_and_envelopes.rs:10,225` |
 | Left of spec 3j172's additions (1) | `discord/rest.rs` large assertion blocks, the helper `assert_creates_agent_text_channel_under_category_6`: it holds the literal request contract. Spec 3j174 cleared the other 3 |
 | Module boundaries (5), pending a body read | Low Cohesion on `confine/hides_and_finish_order.rs` (hides against finish-order errors and sorting), `confine/wrap_and_sockets.rs` (environment and credential checks against namespace, mount and socket protection), `daemon/attach_streams.rs` and its second finding (takeover and backpressure against snapshot and exit), `relay/config_loading.rs` (config and pairing checks against token read and write). Split only if it helps a reader, never only for this rule; compare fixture sharing first |
-| Arguments (2) | `quota/daemon_limits.rs:18` (`emulator::Size` exists for `cols` and `rows`); `explain.rs:25` (its two calls pass the same four paths) |
+| Arguments (1) | `quota/daemon_limits.rs:24` `status_line_session_sized`: proposed exception after spec 3j181 (five independent inputs, `size` already an `emulator::Size`), awaiting approval |
 
 ## Ambiguous (undecided)
 
@@ -243,7 +243,6 @@ Spec 3j173 cleared 10 rows (`quota/agy_status.rs` 5, `suggest.rs` 4, `hook.rs` d
 | `tests/picker/view.rs:1` duplicated blocks | which blocks the file-level finding means; needs a drop-one-test probe |
 | `tests/explain.rs:1` Low Cohesion | whether CLI and harness scenarios are a boundary worth a module |
 | `tests/gateway.rs:1`, `tests/gateway_bots.rs:1` String Heavy | reassess after the fixture shape review |
-| `tests/quota/daemon_limits.rs` String Heavy (file level, new with 3j171) | the `send_to` helper raised the file over the threshold; inline sends would return the duplication |
 | `extension/omp.ts:1` Overall Code Complexity | needs a coherent boundary and a real smoke run; no arbitrary extraction |
 
 Kept apart: 5 findings in `tests/omp_smoke.rs` blocked on backlog I33, and 2 noted ones (`src/messaging/envelope.rs:17`
