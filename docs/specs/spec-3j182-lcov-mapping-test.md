@@ -54,3 +54,13 @@ The existing test, the function, the rendered extension, CI and scripts.
 | the function takes `&Path`, returns `io::Result<()>`, joins lines with `\n` including the last | `tests/omp_extension.rs:78-93` | read |
 | `tempfile` is already used by this test file | `tests/omp_extension.rs` (`tempfile::tempdir()`) | read |
 | a no-op `SF:` mapping passes today | spec 3j180 review record | probed by its tester |
+
+## Amendment 1
+
+The tester's pass found that two mutants of the mapper survive the §2 literals: mapping only `SF:` lines that end in
+`.mjs`, and dropping empty lines. The test input and expected literal change in two places:
+
+- the second source line of the input is `SF:../other/second.js` (the expected line stays `SF:extension/omp.ts`);
+- one empty line follows the second `end_of_record`, in the input and in the expected literal.
+
+Acceptance additionally: each of those two mutants fails the new test.
