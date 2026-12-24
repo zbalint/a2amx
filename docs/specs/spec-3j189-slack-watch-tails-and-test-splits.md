@@ -72,3 +72,28 @@ other finding, `src/`.
 | three reconnect tests share the tail | `reconnect.rs` lines 41-46, 464-469, 517-522 | probed with `rg` |
 | `bot_watch` returns the watch and both fakes, which live until it is dropped | `slack/bots.rs:40-58` | read |
 | acks can be awaited before the helper returns | `assert_acked` calls `wait_for_acks` | read |
+
+## Amendment 1 (2026-12-24): sections 3 and 4 are withdrawn
+
+After implementation, CodeScene showed section 4 adding one Large Assertion Blocks finding (196 to
+197) and clearing none, against acceptance 4. Section 3 cleared none and reads no better than the
+explicit `assert_acked` call it replaced. Both are reverted; `tests/slack/bots.rs` and
+`tests/messaging/limits_and_envelopes.rs` are unchanged by this spec, and the messaging test count
+is unchanged. Section 2 stands.
+
+## Review record
+
+Models: architect Claude Sonnet 5.6; consultant GPT-6 (Codex); developer planning and working Gemini Helium (Medium), no advisor; tester opencode-go/deepseek-v4.1-flash (OMP). BLOCKED/amend cycles: 0 (one amendment, at acceptance).
+
+| Found at | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| draft review | consultant, GPT-6 | Section 3's "exactly that, then asserts on the event" matched no test: all four assert the event before the acks | the four tests named, order change allowed |
+| draft review | consultant, GPT-6 | "Moving assertions in order" conflicted with grouping the default-host assertion | order kept within each resulting test |
+| architect review | architect, Claude Sonnet 5.6 | The splits added a CodeScene finding and cleared none; the architect locked them without measuring the split on a scratch copy | section 4 withdrawn |
+| architect review | architect, Claude Sonnet 5.6 | The bot helper cleared nothing and was not clearer to read | section 3 withdrawn |
+| tester pass | tester, DeepSeek | Flake runs reused `target/scratch/3j188/tester-target`, leaving 1.8 GB behind after the previous spec | directory deleted by the architect |
+
+Checks on the final snapshot: CodeScene 196 to 196; the full suite runs in the pre-push gate. The tester's reconnect mutants (text, connection count, wrong expected text, wrong URL) were all caught.
+
+Change tag: section 2 `engineering`.
+

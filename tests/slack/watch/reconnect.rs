@@ -10,6 +10,15 @@ use crate::common::fake_discord::next_raw_frame;
 
 use super::*;
 
+async fn assert_delivers_after_one_reconnect(ws_url: &str, expected_text: &str) {
+    let http = http_fake(vec![auth_ok(), open_ok(ws_url), open_ok(ws_url)]);
+    let slack = slack_for_watch(&http.base);
+    let mut watch = slack.watch();
+    let event = next_event(&mut watch).await;
+    assert_eq!(event.text, expected_text);
+    assert_eq!(connections_opened(&http), 2);
+}
+
 #[tokio::test]
 async fn watch_reconnects_after_a_disconnect_envelope_with_a_new_url() {
     let ws = ws_fake(2, |index, mut socket| async move {
@@ -38,12 +47,7 @@ async fn watch_reconnects_after_a_disconnect_envelope_with_a_new_url() {
         tokio::time::sleep(Duration::from_millis(50)).await;
     })
     .await;
-    let http = http_fake(vec![auth_ok(), open_ok(&ws.url), open_ok(&ws.url)]);
-    let slack = slack_for_watch(&http.base);
-    let mut watch = slack.watch();
-    let event = next_event(&mut watch).await;
-    assert_eq!(event.text, "second");
-    assert_eq!(connections_opened(&http), 2);
+    assert_delivers_after_one_reconnect(&ws.url, "second").await;
 }
 
 #[tokio::test]
@@ -461,12 +465,7 @@ async fn watch_reconnects_on_oversized_frame() {
         tokio::time::sleep(Duration::from_millis(50)).await;
     })
     .await;
-    let http = http_fake(vec![auth_ok(), open_ok(&ws.url), open_ok(&ws.url)]);
-    let slack = slack_for_watch(&http.base);
-    let mut watch = slack.watch();
-    let event = next_event(&mut watch).await;
-    assert_eq!(event.text, "after_oversized");
-    assert_eq!(connections_opened(&http), 2);
+    assert_delivers_after_one_reconnect(&ws.url, "after_oversized").await;
 }
 
 #[tokio::test]
@@ -514,10 +513,5 @@ async fn watch_reconnects_on_an_oversized_fragmented_message() {
         tokio::time::sleep(Duration::from_millis(50)).await;
     })
     .await;
-    let http = http_fake(vec![auth_ok(), open_ok(&ws.url), open_ok(&ws.url)]);
-    let slack = slack_for_watch(&http.base);
-    let mut watch = slack.watch();
-    let event = next_event(&mut watch).await;
-    assert_eq!(event.text, "after_fragmented");
-    assert_eq!(connections_opened(&http), 2);
+    assert_delivers_after_one_reconnect(&ws.url, "after_fragmented").await;
 }
