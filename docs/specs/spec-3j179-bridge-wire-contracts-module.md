@@ -51,3 +51,13 @@ Other tests, any literal or assertion, `relay_errors.rs`, older specs that name 
 | live tests also use `hello()` and `state()` | `tests/bridge/main.rs:102,154` | read |
 | no script or CI file names the three tests | `rg` outside `docs/` and `target/` | probed |
 | baseline: 34 tests pass | 3j177 and 3j178 full runs; rerun by the developer | probed at `8902446`; the file is unchanged since |
+
+## Review record
+
+Models: architect Claude Sonnet 5.6; consultant GPT-6 (Codex); developer planning and working Gemini Helium (Medium), no advisor; tester opencode-go/deepseek-v4.1-flash (OMP, advisor model not stated). BLOCKED/amend cycles: 0.
+
+| Found at | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| draft review | consultant (GPT-6) | the mutant wording allowed renaming the Rust variant, which only fails to compile | reworded to a serde rename before lock |
+
+Checks: developer 1 mutant and full suite; tester compared names and bytes with a `098181b` copy and ran 2 mutants; architect 1 mutant, caught. Fresh `cargo fmt --check` and clippy clean, `cargo test` 75 suites, 2373 passed, 0 failed, 3 ignored. CodeScene 208 to 207, none added. Change tag: `engineering`.
