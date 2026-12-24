@@ -57,3 +57,17 @@ once in the same CI rerun is not explained by this spec and is not addressed.
 | that this is the source of the CI error | inferred from the message and the harness | not proven |
 | `resetAndDestroy` on a client gives the accepted socket `close` with `hadError` true and, without an `error` listener, an uncaught `read ECONNRESET` | standalone probe | probed |
 | the runner picks up every `tests/omp_extension/*.test.mjs` | `tests/omp_extension.rs` | read |
+
+## Amendment 1
+
+The tester's pass found that a listener swallowing every error survives the tests, and that nothing pins that a reset
+leaves a frame expectation failing. `tests/omp_extension/harness.test.mjs` changes:
+
+- in the existing test, before the reset, start `server.waitForFrame(connection, () => false)` and, after the close,
+  `await assert.rejects(..)` it with `/timed out waiting for bridge frame/`. The rejection handler must be attached
+  where the promise is created, so the wait cannot surface as an unhandled rejection;
+- a second test, `a socket error other than a reset is thrown`, with the same server, cleanup and client setup: it
+  asserts that `connection.socket.emit("error", error)` throws that same error, for an error with `code` `EPIPE`.
+
+Acceptance additionally: a listener that ignores every error fails the second test, and a listener that resolves the
+pending waiters on `ECONNRESET` fails the first.
