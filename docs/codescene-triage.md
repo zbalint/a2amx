@@ -2,7 +2,7 @@
 
 Triage of the 270 findings left after spec 3j163 (255 after spec 3j164, 245 after spec 3j165, 244 after spec 3j166, 233 after spec 3j167, 228 after spec 3j168, 226 after spec 3j169, 221 after spec 3j170)
 
-Accounting at 203 (after spec 3j182): 196 are candidates in `cs-false-positive-candidates.md` (162 approved as exceptions on 2026-12-23; the other 34 are 24 in the next-fix queue there, 1 left of spec 3j172's additions, 3 left by spec 3j171 and 6 ambiguous), 2 are noted elsewhere (`render_envelope` excess arguments, a real design choice that needs the owner's go; String Heavy on `tests/slack/watch.rs`, backlog I32), 5 are blocked on backlog I33. No other finding is known to be worth a change.
+Accounting at 200 (after spec 3j187): 193 are candidates in `cs-false-positive-candidates.md` (162 approved as exceptions on 2026-12-23; the other 31 are 21 in the next-fix queue there, 1 left of spec 3j172's additions, 3 left by spec 3j171 and 6 ambiguous), 2 are noted elsewhere (`render_envelope` excess arguments, a real design choice that needs the owner's go; String Heavy on `tests/slack/watch.rs`, backlog I32), 5 are blocked on backlog I33. No other finding is known to be worth a change.
 
 The groups below are by shared cause. One spec takes a whole group or a
 large part of one, never a single finding. Update the group here when a spec clears or reclassifies its rows; do not triage
@@ -10,7 +10,7 @@ again. Current rows: `scripts/codescene-count.sh scan --index`. The grouping is 
 
 | Group | Findings | What |
 | --- | --- | --- |
-| A | 41 | Already in docs/cs-false-positive-candidates.md (no spec; owner decides at the end) |
+| A | 40 | Already in docs/cs-false-positive-candidates.md (no spec; owner decides at the end) |
 | B | 12 | slack watch tests: candidate row 11 predates the file split; re-verify first |
 | C | 3 | extension/omp.ts (done, 3j164) |
 | D | 5 | Function-level and file-level leftovers in src/ (candidates to verify, render_envelope needs the owner) |
@@ -19,7 +19,7 @@ again. Current rows: `scripts/codescene-count.sh scan --index`. The grouping is 
 | G | 19 | Test helper argument shape (one spec) |
 | H | 21 | Long test methods (merge into the specs for the same files) |
 | I | 20 | Complex logic in test support code (one spec) |
-| J | 18 | Low cohesion not yet listed (check each: fix or add as candidate) |
+| J | 16 | Low cohesion not yet listed (check each: fix or add as candidate) |
 
 ## A. Already in docs/cs-false-positive-candidates.md (no spec; owner decides at the end)
 
@@ -39,7 +39,6 @@ again. Current rows: `scripts/codescene-count.sh scan --index`. The grouping is 
 - `tests/activity.rs`: Code Duplication x7 (candidate 21)
 - `tests/auto_confine/git_config_limits.rs`: Code Duplication x2 (candidate 22)
 - `tests/confine/harnesses/wrap.rs`: Large Method (candidate 20)
-- `tests/confine/hides_and_finish_order.rs`: Low Cohesion (candidate 23)
 - `tests/confine/plan_limits.rs`: Low Cohesion (candidate 23)
 - `tests/daemon/session_creation.rs`: Low Cohesion (candidate 25)
 - `tests/emulator_render/full_render.rs`: Code Duplication x2 (candidate 19)
@@ -176,12 +175,10 @@ again. Current rows: `scripts/codescene-count.sh scan --index`. The grouping is 
 - `tests/confine/git_dirs_and_roots.rs`: Low Cohesion
 - `tests/confine/grants_runtime.rs`: Low Cohesion
 - `tests/confine/harness_config.rs`: Low Cohesion
-- `tests/confine/wrap_and_sockets.rs`: Low Cohesion
 - `tests/daemon/attach_streams.rs`: Low Cohesion
 - `tests/daemon/status_reporting.rs`: Low Cohesion
 - `tests/explain.rs`: Low Cohesion
 - `tests/gateway_background.rs`: Low Cohesion
-- `tests/relay/config_loading.rs`: Low Cohesion
 - `tests/relay/pairing.rs`: Low Cohesion
 - `tests/team/lifecycle.rs`: Low Cohesion
 - `tests/team/parse_sessions.rs`: Low Cohesion

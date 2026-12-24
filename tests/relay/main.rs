@@ -272,6 +272,7 @@ async fn wait_for_message_state(
 
 mod bot_reply;
 mod config_loading;
+mod file_writes;
 mod gateway_token_and_client;
 mod inbound_failures;
 mod outbound_and_reconnect;

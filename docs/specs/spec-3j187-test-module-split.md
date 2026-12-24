@@ -83,3 +83,15 @@ Renaming tests; changing assertions or helpers; `attach_streams.rs`; other files
 | `HIDE_NAMES_COMMON` is used only by `default_hide_names_are_the_literal_list_for_each_harness` | `rg`, line 138 | probed |
 | `state_omp_cannot_be_operator_unhidden` uses neither helper | `rg`, no use between lines 335 and 371 | probed |
 | no script, workflow or config names these files | `rg` over `scripts`, `.semgrep`, `sonar-project.properties`; only `main.rs` `mod` lines and docs | probed |
+
+## Review record
+
+Models: architect Claude Sonnet 5.6; consultant GPT-6 (Codex); developer planning and working Gemini Helium (Medium), no advisor; tester opencode-go/deepseek-v4.1-flash (OMP). BLOCKED/amend cycles: 0.
+
+| Found at | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| draft review | consultant (GPT-6) | the new confine module was named for credentials but also holds display, bus and container variables | named `wrapper_env.rs` |
+| draft review | consultant (GPT-6) | a `state/omp` binding test would have stayed with the socket tests | moved to `hidden_paths.rs` |
+| draft review | consultant (GPT-6) | "everything about loading stays" did not say where a test that writes and reloads goes | rule by main assertion |
+
+Checks: developer item and test-name comparison; tester independent comparison (67 items byte-identical, 287 and 89 tests). Fresh `cargo fmt --check` and clippy clean, `cargo test` with `A2AMX_REQUIRE_NODE=1` 2376 passed, 0 failed, 3 ignored. No mutation pass: test items moved unchanged. CodeScene 203 to 200 (three Low Cohesion findings cleared, none added). Change tag: `engineering`.

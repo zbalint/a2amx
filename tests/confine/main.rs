@@ -235,7 +235,16 @@ fn argv_has(argv: &[String], sequence: &[&str]) -> bool {
         .any(|window| window == sequence)
 }
 
+fn wrap_with_bwrap(fixture: &Fixture, request: ConfineRequest, argv: &[&str]) -> Vec<String> {
+    confine::plan(&request, Harness::Generic, &fixture.cwd, &fixture.host())
+        .expect("plan")
+        .with_bwrap(PathBuf::from("bwrap"))
+        .wrap(argv.iter().map(|arg| (*arg).to_owned()).collect())
+        .expect("wrap")
+}
+
 mod bwrap_probe_messages;
+mod finish_order;
 mod git_config_case;
 mod git_dirs;
 mod grant_dir_reasons;
@@ -245,8 +254,8 @@ mod grants_runtime;
 mod harness_config;
 mod harness_prepare;
 mod harnesses;
+mod hidden_paths;
 mod hide_unhide_messages;
-mod hides_and_finish_order;
 mod notices_and_preflight;
 mod overlay_symlinked_agent;
 mod paths_and_git_config;
@@ -255,3 +264,4 @@ mod plan_limits;
 mod real_bwrap;
 mod roots_and_symlinks;
 mod wrap_and_sockets;
+mod wrapper_env;

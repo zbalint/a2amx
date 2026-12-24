@@ -233,7 +233,7 @@ Spec 3j173 cleared 10 rows (`quota/agy_status.rs` 5, `suggest.rs` 4, `hook.rs` d
 | Duplication (17) | `slack/watch/reconnect.rs:14,436`; `agy_wiring.rs:92,205`; `human_inbound/bot_reply.rs:156,231`; `human_inbound/rate_limits.rs:125,170`; `prop_messaging.rs:8,43`; `slack/bots.rs:89,163,193,222,274` (after spec 3j175's shared fixture: same five rows, so what repeats is the test bodies, not the wiring); `slack/watch/credentials.rs:221,233` |
 | Assertions (2) | `messaging/limits_and_envelopes.rs:10,225` |
 | Left of spec 3j172's additions (1) | `discord/rest.rs` large assertion blocks, the helper `assert_creates_agent_text_channel_under_category_6`: it holds the literal request contract. Spec 3j174 cleared the other 3 |
-| Module boundaries (5), pending a body read | Low Cohesion on `confine/hides_and_finish_order.rs` (hides against finish-order errors and sorting), `confine/wrap_and_sockets.rs` (environment and credential checks against namespace, mount and socket protection), `daemon/attach_streams.rs` and its second finding (takeover and backpressure against snapshot and exit), `relay/config_loading.rs` (config and pairing checks against token read and write). Split only if it helps a reader, never only for this rule; compare fixture sharing first |
+| Module boundaries (2) | Low Cohesion on `daemon/attach_streams.rs` and its second finding. Body read 2026-12-24 (spec 3j187): every test is about the attach stream, so no split; **proposed as exceptions, not yet approved**. Spec 3j187 split the other three files and cleared their 3 findings |
 
 ## Ambiguous (undecided)
 
