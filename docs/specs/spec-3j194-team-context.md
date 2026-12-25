@@ -102,3 +102,15 @@ Two named tests, both with a confined team whose team file lies inside a writabl
 Acceptance: both pass on the old `src/commands` (contract tests) and on the new; in a scratch copy,
 (b) makes test 1 fail, and `start_planned_session` passing `None` to `resolved_confine_request`
 makes test 2 fail. `cargo test --test team`, clippy and fmt pass.
+
+## Amendment 2 (2026-12-25, tests only): pin where launch wiring is installed
+
+The architect's mutant `create_session(ctx.team.dir, ..)` in `start_planned_session` survives
+`tests/team`. For an `omp` (or `agy`) session, `wired_command` installs the extension under the a2amx
+root; with the team directory it would write them into the project. The line was unpinned before,
+but `TeamContext` now holds both paths side by side.
+
+One named test in `tests/team/`: `team up --detach` of a session whose command is a fake executable
+named `omp` that records its arguments. The recorded extension path lies under the a2amx root, and
+the project directory gains nothing but the fake's own output. Same scope as Amendment 1.
+It passes on the old `src/commands` and on the new, and fails under the mutant above.
