@@ -142,10 +142,6 @@ still under "Approved exceptions" are the review's false positives, with its rea
 | E6 | `src/store.rs:839` `has_earlier_open`, Code Duplication | same predicate as E5; keep earlier-seq order | open |
 | E7 | `src/client.rs:155` `Client::attach`, Excess Number of Function Arguments (5) | bare `force` bool at call sites; named takeover option, wire and public API unchanged | open |
 | E8 | `src/commands/team/dry_run.rs:67` `dry_run_report`, Excess Number of Function Arguments (5) | home and origin travel together through team planning and launch; one named type | open |
-| E11 | `tests/mcp/line_limits.rs:24` `mcp_rejects_oversized_line_and_resumes`, Code Duplication | share the error, ping, close, exit recovery oracle with E12; keep the stimuli separate | open |
-| E12 | `tests/mcp/line_limits.rs:38` `mcp_discards_the_rest_of_an_oversized_line`, Code Duplication | same oracle as E11; keep chunking and newline | open |
-| E15 | `tests/messaging/harness_wiring/status_line.rs:79` `project_settings_status_line_wins_when_local_is_absent`, Code Duplication | share the wire, merged settings, command lookup with E16; project precedence explicit | open |
-| E16 | `tests/messaging/harness_wiring/status_line.rs:93` `global_settings_status_line_is_used_when_only_it_remains`, Code Duplication | same lookup as E15; keep both removals and the global oracle | open |
 | E17 | `tests/status/styling_and_edges.rs:1` file level, Duplicated Assertion Blocks | same bar construction for three geometries; small labelled table | open |
 | E25 | `tests/prefix.rs:38` `formats_prefixes_and_round_trips`, Large Assertion Blocks (1) | split the round-trip property from the canonical and fallback format table | open; no longer reported since `1162e60`, the design point still stands |
 | E27 | `tests/prefix.rs:238` `status_line_command_survives_split_reads_and_flushes_input`, Large Assertion Blocks (1) | split prior-byte forwarding order from split prefix and resume | open; no longer reported since `1162e60`, the design point still stands |
@@ -154,10 +150,6 @@ still under "Approved exceptions" are the review's false positives, with its rea
 | E30 | `tests/codescene_count/scan.rs:82` `scan_passes_only_supported_regular_files_to_cs`, Large Assertion Blocks (1) | file selection, invocation flags and cwd isolation are independent tests | open |
 | E34 | `tests/codescene_count/scan.rs:383` `scan_with_a_rules_file_reports_raw_findings_and_what_the_rules_change`, Large Assertion Blocks (1) | successful rules report and rejected rules command are independent | open |
 | E37 | `tests/confine/plan_basics.rs:284` `run_dbus_default_hide_is_not_skipped_when_missing`, Large Assertion Blocks (1) | host dbus presence picks the tested branch; test both through a controlled path | open |
-| E44 | `tests/activity.rs:103` `pending_idle_notice_survives_unsettled_working_observation`, Code Duplication | name the pending-idle prelude shared with E45 | open |
-| E45 | `tests/activity.rs:114` `returning_to_reference_before_announcement_cancels_notice`, Code Duplication | as E44; keep the 200/320 cancellation | open |
-| E46 | `tests/attach_model/input.rs:62` `an_empty_read_or_an_offset_at_the_end_consumes_nothing_and_keeps_the_viewer_idle_timer`, Code Duplication | share the original-deadline tick and three intents with E47 | open |
-| E47 | `tests/attach_model/input.rs:93` `a_focus_report_or_a_later_segment_does_not_reset_the_viewer_idle_timer`, Code Duplication | as E46; focus offsets and forwarding stay explicit | open |
 | E48 | `tests/auto_confine/git_config_limits.rs:83` `global_auto_rejects_worktree_git_config_directory`, Code Duplication | sibling decoy, meta and worktree setup repeated; named fixture | open |
 | E49 | `tests/auto_confine/git_config_limits.rs:94` `global_auto_rejects_worktree_git_config_symlink_to_directory`, Code Duplication | same fixture as E48; keep the symlink trigger and cache-only expectation | open |
 | E52 | `tests/agy_wiring.rs:237` `trusted_workspaces_include_symlink_and_canonical_paths`, Code Duplication | repeated trusted-workspace setup; keep the symlink and independent expected paths | open |
@@ -265,6 +257,17 @@ still under "Approved exceptions" are the review's false positives, with its rea
 | E176 | `tests/slack/watch/credentials.rs:221` Code Duplication (approved 2026-12-24, line at `17df600`) | stage-specific script is clear | awaiting owner |
 | E177 | `tests/slack/watch/credentials.rs:233` Code Duplication (approved 2026-12-24, line at `17df600`) | as E176 | awaiting owner |
 
+### Changed, finding remains
+
+The agreed change is made (`404d7c4`, spec 3j192: both tests call one `assert_becomes_viewer_at`), and `cs` still
+reports the pair as duplicated because the two stimuli are alike. Proposed as exceptions; the Review note is the one
+the row had before the change.
+
+| Id | Finding | Review note | Status |
+| --- | --- | --- | --- |
+| E46 | `tests/attach_model/input.rs:62` `an_empty_read_or_an_offset_at_the_end_consumes_nothing_and_keeps_the_viewer_idle_timer`, Code Duplication | share the original-deadline tick and three intents with E47 | awaiting owner |
+| E47 | `tests/attach_model/input.rs:93` `a_focus_report_or_a_later_segment_does_not_reset_the_viewer_idle_timer`, Code Duplication | as E46; focus offsets and forwarding stay explicit | awaiting owner |
+
 ### Fixed
 
 | Id | Commit | Change |
@@ -272,6 +275,9 @@ still under "Approved exceptions" are the review's false positives, with its rea
 | E26 | `1162e60` | one table for all eight commands (spec 3j191) |
 | E71 | `1162e60` | state checked after each ignored key (spec 3j191) |
 | E181 | `1162e60` | category and channel tests split (spec 3j191) |
+| E11, E12 | `404d7c4` | one rejects-then-recovers helper (spec 3j192) |
+| E15, E16 | `404d7c4` | one status-line command helper (spec 3j192) |
+| E44, E45 | `404d7c4` | one named pending-idle-notice prelude (spec 3j192) |
 
 ## Next-fix queue (not exceptions)
 
@@ -314,7 +320,7 @@ rows 4, 5 and 5b were narrowed because the same files carry real findings the cl
 | 26 | Code Duplication on `tests/human_inbound/rate_limits.rs` (`:125` and `:170`, the single-agent outbound window test and the sender-precedence test, after spec 3j145 cleared the Large Method rows) | each is about 20 lines (start, sender, pair, accept loop, one refused send, one assertion); they differ in one limit and their literals and pin distinct behaviors (the sender window alone; the sender window winning over the total window). A parameterized helper would hide two named behaviors behind a table of limits | spec 3j145 section 1 | proposed, owner pending |
 | 27 | Code Duplication on `tests/human_inbound/gateway_capability.rs` (the two wire-shape tests, `human_inbound_wire_shape_is_stable` and `bot_inbound_wire_shape_is_stable`, after spec 3j147 gave them one shared `assert_wire_roundtrip`) | each test is a request literal, a JSON literal and one helper call; they differ in the request variant and its literal, which is the data under test. Merging them into one parameterized test would put two wire contracts under one name and lose the per-variant test name | spec 3j147 section 1 | proposed, owner pending |
 | 28 | Code Duplication on `tests/human_inbound/bot_reply.rs` at `:155` and `:230` (`bot_reply_counts_against_the_human_outbound_window` and `bot_reply_shares_sender_rate_window_with_human_outbound`, after spec 3j149) | the two tests have one shape (a two-field `Limits`, the remote fixture, two accepted sends, one refusal) and pin different windows through different limits and refusal texts (the human-outbound window with a limit of 2 over 5, the sender window with a limit of 2 under 10); merging them into one parameterized test would put two rate windows under one name | spec 3j149 section 1 | proposed, owner pending |
-| 29 | Code Duplication on `tests/mcp/line_limits.rs` at `:24` and `:38` (`mcp_rejects_oversized_line_and_resumes` and `mcp_discards_the_rest_of_an_oversized_line`, after spec 3j161) | each test is a two-to-four line way of sending an oversized line (one write with a newline; 600 000-byte chunks then a newline) followed by the same four-line tail (request too large, a ping answered, stdin closed, a clean exit); they pin different reader paths (the rest of an oversized line is discarded or not). Merging them into one parameterized test would put two reader paths under one name, and a helper for the four-line tail would only move the pair | spec 3j161 section 5 | proposed, owner pending |
+| 29 | Code Duplication on `tests/mcp/line_limits.rs` at `:24` and `:38` (`mcp_rejects_oversized_line_and_resumes` and `mcp_discards_the_rest_of_an_oversized_line`, after spec 3j161) | each test is a two-to-four line way of sending an oversized line (one write with a newline; 600 000-byte chunks then a newline) followed by the same four-line tail (request too large, a ping answered, stdin closed, a clean exit); they pin different reader paths (the rest of an oversized line is discarded or not). Merging them into one parameterized test would put two reader paths under one name, and a helper for the four-line tail would only move the pair | spec 3j161 section 5 | superseded: fixed by spec 3j192 as E11, E12 |
 | 30 | Large Method on `src/config/daemon_file.rs::resolve_limits` (90 lines, threshold 70) | a flat mapping of ten config keys to ten `Limits` fields and their sources, in evaluation order; no branch. Local closures over `path` were tried in spec 3j166 and left 79 lines; a split into counter and duration halves would pass a bag of values between helpers | spec 3j166 Amendment 1 | architect read the function and ran the scan, 2026-12-22 |
 | 31 | Large and Duplicated Assertion Blocks in tests, all 64 rows of triage group E (16 files; extends rows 4 and 10 beyond the files they name) | each block is literal expected values or one linear scenario (state transitions, CLI output, HTTP requests); a table, loop or single-use wrapper would hide what the test pins | per-row read on 124ce0b | developer read each flagged test (one, `daemon_lifecycle.rs::config_show_is_read_only_on_fresh_root`, not to its last line); architect spot-checked, 2026-12-22 |
 | 32 | Excess Number and String Heavy Function Arguments in test helpers, 16 rows of triage group G: `test_model`, `new_agent`, `spawn_inner`, `run_binary_with_context`, `start_command`, `start_session`, `bot_event`, `picker_entry`, `status_line_session_sized`, `base_message`, and the file-level ratio in `grants_links_and_env.rs`, `delivery.rs`, `gateway.rs`, `gateway_bots.rs`, `hook.rs`, `statusline/daemon_reports.rs` | field-by-field constructors of an existing type, thin wrappers over an existing spec struct, or inputs that are strings by nature; a parameter object would duplicate the type it builds. The three real rows of the group (`create_confined_with_team`, `create_confined_with_token`, `bridged_omp_session`) are not listed: they get a spec | per-row read on 124ce0b | developer read each; architect spot-checked, 2026-12-22 |
