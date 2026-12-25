@@ -132,3 +132,20 @@ Acceptance replaces the list and CodeScene items of §5:
 Probed: a scratch trial of exactly this shape, scanned with `cs check`, cleared E63, E64, E67 and
 E69 with nothing added, and passed both test files (80 and 36). An earlier variant showed the picker
 file as fully clean only because it fell below the scanner's file-level reporting threshold.
+
+## Review record
+
+Models: architect Claude Sonnet 5.6; consultant Codex harness (model not stated in its report);
+developer planning and working Gemini Helium (Medium), no advisor stated; tester
+opencode-go/deepseek-v4.1-flash (OMP). BLOCKED cycles: 0; amendments: 1. The amended shape is tagged
+`engineering` by the consultant, except two changes it tagged `cs-driven` (a duplicated loop and a
+redundant Cancel step), both removed. Final run by the architect: 2387 passed, 0 failed, 3 ignored;
+fmt and clippy clean; CodeScene 170 to 166, no new finding. All mutants caught (tester: the seven of
+Amendment 1; architect: a `system` origin for an empty sender, StartFilter keeping the query).
+
+| stage | who | problem | resolution |
+| --- | --- | --- | --- |
+| draft review | consultant | the split lost the check that would catch a cursor reset, and could not see a fold saved while filtering; one split was not worth it; a claim about test names was false | added checks, E73 share only, claim corrected |
+| architect review | architect | the finished split cleared none of the six findings and added three (170 to 173); the draft's CodeScene criterion had never been tried against the shape | candidate not accepted; Amendment 1 keeps the tests whole |
+| trial | developer, architect | a trial showed the picker file fully clean only because one extra binding took it under the file-level reporting threshold; the architect reported that result onward before checking it | binding dropped, E72 and E73 left open, report corrected |
+| amendment review | consultant | new assertions not all listed, mutant targets still named the split tests, a duplicated loop and a redundant Cancel step | amendment rewritten |

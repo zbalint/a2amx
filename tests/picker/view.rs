@@ -47,22 +47,33 @@ fn assert_selection(view: &PickerView, line: Option<usize>, session: Option<&str
     assert_eq!(view.selected_session(), session);
 }
 
+fn s1_initial_lines() -> Vec<Line> {
+    vec![
+        header(
+            Some("alpha"),
+            "[+] alpha (private) (2): 1 working, 1 idle, 1 held",
+        ),
+        header(Some("beta"), "[+] beta (2): 1 working, 1 exited"),
+        header(Some("gamma"), "[+] gamma (1): 1 idle"),
+        header(None, "[-] (no team) (1)"),
+        session("s1"),
+    ]
+}
+
+#[track_caller]
+fn assert_ignored(view: &mut PickerView, action: PickerAction) {
+    let before = view.lines();
+    let line = view.selected_line();
+    let session = view.selected_session().map(str::to_owned);
+    assert_eq!(view.apply(action, 5), None);
+    assert_eq!(view.lines(), before);
+    assert_selection(view, line, session.as_deref());
+}
+
 #[test]
 fn picker_view_initializes_folded_team_sections_and_current_selection() {
     let view = PickerView::new(picker_fixture(), "s1");
-    assert_eq!(
-        view.lines(),
-        vec![
-            header(
-                Some("alpha"),
-                "[+] alpha (private) (2): 1 working, 1 idle, 1 held"
-            ),
-            header(Some("beta"), "[+] beta (2): 1 working, 1 exited"),
-            header(Some("gamma"), "[+] gamma (1): 1 idle"),
-            header(None, "[-] (no team) (1)"),
-            session("s1"),
-        ]
-    );
+    assert_eq!(view.lines(), s1_initial_lines());
     assert_selection(&view, Some(4), Some("s1"));
 }
 
@@ -71,34 +82,28 @@ fn picker_view_toggles_headers_and_folds_from_a_session() {
     let mut view = PickerView::new(picker_fixture(), "s1");
     assert!(view.apply(PickerAction::Home, 5).is_none());
     assert!(view.apply(PickerAction::Select, 5).is_none());
-    assert_eq!(
-        view.lines(),
-        vec![
-            header(Some("alpha"), "[-] alpha (private) (2)"),
-            session("s2"),
-            session("s3"),
-            header(Some("beta"), "[+] beta (2): 1 working, 1 exited"),
-            header(Some("gamma"), "[+] gamma (1): 1 idle"),
-            header(None, "[-] (no team) (1)"),
-            session("s1"),
-        ]
-    );
-    assert_eq!(view.selected_line(), Some(0));
+    let alpha_open = vec![
+        header(Some("alpha"), "[-] alpha (private) (2)"),
+        session("s2"),
+        session("s3"),
+        header(Some("beta"), "[+] beta (2): 1 working, 1 exited"),
+        header(Some("gamma"), "[+] gamma (1): 1 idle"),
+        header(None, "[-] (no team) (1)"),
+        session("s1"),
+    ];
+    assert_eq!(view.lines(), alpha_open);
+    assert_selection(&view, Some(0), None);
     assert!(view.apply(PickerAction::Move(1), 5).is_none());
     assert_eq!(view.selected_session(), Some("s2"));
-    let before = view.lines();
-    assert!(view.apply(PickerAction::Unfold, 5).is_none());
-    assert!(view.apply(PickerAction::Toggle, 5).is_none());
-    assert_eq!(view.lines(), before);
+    assert_ignored(&mut view, PickerAction::Unfold);
+    assert_ignored(&mut view, PickerAction::Toggle);
     assert!(view.apply(PickerAction::Fold, 5).is_none());
-    assert_eq!(view.selected_line(), Some(0));
-    assert_eq!(
-        view.lines()[0],
-        header(
-            Some("alpha"),
-            "[+] alpha (private) (2): 1 working, 1 idle, 1 held"
-        )
+    let folded_alpha = header(
+        Some("alpha"),
+        "[+] alpha (private) (2): 1 working, 1 idle, 1 held",
     );
+    assert_eq!(view.selected_line(), Some(0));
+    assert_eq!(view.lines()[0], folded_alpha);
 }
 
 #[test]
@@ -289,30 +294,35 @@ fn picker_view_ignores_backspace_on_an_empty_query() {
     assert_unfiltered_on_s1(&view, true);
 }
 
+fn filter_al(view: &mut PickerView) {
+    for action in [
+        PickerAction::StartFilter,
+        PickerAction::Char(b'a'),
+        PickerAction::Char(b'l'),
+    ] {
+        assert_eq!(view.apply(action, 5), None, "{action:?}");
+    }
+}
+
 #[test]
 fn picker_view_filter_text_lands_on_a_header_select_ignores_and_start_filter_clears_it() {
     let mut view = PickerView::new(picker_fixture(), "s1");
-    assert_eq!(view.apply(PickerAction::StartFilter, 5), None);
-    assert_eq!(view.apply(PickerAction::Char(b'a'), 5), None);
-    assert_eq!(view.apply(PickerAction::Char(b'l'), 5), None);
+    filter_al(&mut view);
     assert_eq!(view.query(), "al");
     assert_eq!(view.apply(PickerAction::Home, 5), None);
     assert_selection(&view, Some(0), None);
-    let filtered_lines = view.lines();
-    assert_eq!(view.apply(PickerAction::Select, 5), None);
-    assert_eq!(view.lines(), filtered_lines);
+    assert_ignored(&mut view, PickerAction::Select);
 
     assert_eq!(view.apply(PickerAction::StartFilter, 5), None);
     assert!(view.filter_mode());
     assert_eq!(view.query(), "");
+    assert_eq!(view.lines(), s1_initial_lines());
 }
 
 #[test]
 fn picker_view_backspace_to_empty_uses_reconcile_empty_with_folded_team() {
     let mut view = PickerView::new(picker_fixture(), "s1");
-    view.apply(PickerAction::StartFilter, 5);
-    view.apply(PickerAction::Char(b'a'), 5);
-    view.apply(PickerAction::Char(b'l'), 5);
+    filter_al(&mut view);
     assert_eq!(view.selected_session(), Some("s2"));
     assert_eq!(view.apply(PickerAction::Backspace, 5), None);
     assert_eq!(view.query(), "a");
@@ -322,19 +332,7 @@ fn picker_view_backspace_to_empty_uses_reconcile_empty_with_folded_team() {
     assert!(view.filter_mode());
     assert_eq!(view.query(), "");
     assert_selection(&view, Some(0), None);
-    assert_eq!(
-        view.lines(),
-        vec![
-            header(
-                Some("alpha"),
-                "[+] alpha (private) (2): 1 working, 1 idle, 1 held"
-            ),
-            header(Some("beta"), "[+] beta (2): 1 working, 1 exited"),
-            header(Some("gamma"), "[+] gamma (1): 1 idle"),
-            header(None, "[-] (no team) (1)"),
-            session("s1"),
-        ]
-    );
+    assert_eq!(view.lines(), s1_initial_lines());
 }
 
 #[test]
