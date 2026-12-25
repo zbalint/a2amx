@@ -76,5 +76,59 @@ Other tests in the two files, `src/`, the ledger, changelog.
 | claim | where | verified |
 | --- | --- | --- |
 | no code calls or names the old tests; only their definitions and the historical rows in `docs/cs-false-positive-candidates.md` | `rg` | probed |
-| the view of `picker_fixture()` opened on `s1` equals the literal list at the end of the E73 test | `view.rs:53-64`, `:316-328` | read |
+| the view of `picker_fixture()` opened on `s1` equals the literal list at the end of the E73 test | `view.rs:53-66`, `:324-337` | read |
 | after Select on a filtered header, Cancel restores that same layout | throwaway test in a scratch copy | probed, passed |
+
+## Amendment 1: keep the six tests whole (replaces §2, §3 and the split parts of §1 and §5)
+
+Why: the finished split cleared none of the six findings and added three (170 to 173): the rule
+fires on a run of assertions inside a function, so each split test and setup helper was flagged
+again. The split is dropped. The only new assertions are the ones named below: the lines and
+selection that `assert_ignored` compares per action, the unselected session on the opened header,
+the three Backspace setup results, and the folded layout after the filter restarts. The six tests keep their names; no test is added, removed or renamed.
+
+`tests/messaging/limits_and_envelopes.rs`:
+- `message_validation_uses_spec_precedence_and_codes`: the five accepted inputs become one
+  `(subject, message)` table looped like the rejected table above it, with the near-miss comment on
+  its row and a failure message naming the input.
+- `envelope_rendering_and_paste_are_byte_exact`: bind each rendered envelope (and the two long
+  expected strings) before its `assert_eq!`; the three `origin_of` checks become a
+  `(session, expected)` loop.
+- `bot_origin_and_envelope_are_exact`: the four `is_remote_sender` checks become a
+  `(sender, expected)` loop; bind the rendered envelope before comparing it.
+
+`tests/picker/view.rs`:
+- `s1_initial_lines()` returns the layout of the fixture opened on `s1`; the initialization test and
+  the Backspace test compare with it.
+- `assert_ignored(view, action)` (`#[track_caller]`): the action returns `None` and leaves the lines,
+  selected line and selected session unchanged. Used for Unfold and Toggle from a session and for
+  Select on a filtered header.
+- `picker_view_toggles_headers_and_folds_from_a_session`: name the expected lines `alpha_open` and
+  `folded_alpha`; check line and selection with `assert_selection`.
+- `filter_al(view)` applies StartFilter, `a`, `l`, asserting each returns `None` with the action in
+  the message; the filter test and the Backspace test use it.
+- `picker_view_filter_text_lands_on_a_header_select_ignores_and_start_filter_clears_it`:
+  `assert_ignored` Select; StartFilter and its checks as before; then compare the lines with
+  `s1_initial_lines()`. Restarting the filter empties the query, so a fold saved by Select shows.
+
+Acceptance replaces the list and CodeScene items of §5:
+- `cargo test --test messaging -- --list` and `--test picker -- --list` are unchanged.
+- CodeScene compare: the findings for E63, E64, E67 and E69 are gone and none is added. E72 and E73
+  keep one finding each: clearing them needed an assertion bound to a variable only to break the
+  run. Both rows stay open; they are not false positives by this spec.
+- The tester checks that every old assertion and literal still exists, and breaks, one at a time and
+  isolated, each of which must fail the named test:
+  1. double-quote escaping (`src/messaging/envelope.rs`): `envelope_rendering_and_paste_are_byte_exact`;
+  2. the bot arm of `is_remote_sender`: `bot_origin_and_envelope_are_exact`;
+  3. Fold from a session skipped: `picker_view_toggles_headers_and_folds_from_a_session`;
+  4. Toggle from a session moving the cursor to `s1`: the same test;
+  5. Select on a filtered header calling `fold_header(.., PickerAction::Toggle)`:
+     `picker_view_filter_text_lands_on_a_header_select_ignores_and_start_filter_clears_it`;
+  6. folds cleared after `reconcile_empty` on the Backspace path:
+     `picker_view_backspace_to_empty_uses_reconcile_empty_with_folded_team`;
+  7. `subject.len() > MAX_SUBJECT_BYTES` to `>=` (`src/messaging/validation.rs:149`):
+     `message_validation_uses_spec_precedence_and_codes`.
+
+Probed: a scratch trial of exactly this shape, scanned with `cs check`, cleared E63, E64, E67 and
+E69 with nothing added, and passed both test files (80 and 36). An earlier variant showed the picker
+file as fully clean only because it fell below the scanner's file-level reporting threshold.
