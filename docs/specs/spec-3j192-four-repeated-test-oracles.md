@@ -95,3 +95,21 @@ A behaviour that cannot be broken by one small change is reported, not forced.
 | each pair's statements are identical apart from what this spec keeps in the tests | the four files | read; the scratch edit asserts the identical text occurs in both |
 | findings in acceptance 2 | scratch repository at `65b95dc` | probed |
 | `Timeline` and `timeline()` are local to `tests/activity.rs`; `Model` is what `test_model` returns | `tests/activity.rs:5-20`, `tests/attach_model/main.rs:22-28` | read |
+
+## Review record
+
+Models: architect Claude Sonnet 5.6; consultant Codex harness (model not stated in its report);
+developer Gemini Helium (Medium), one model slot; tester `opencode-go/deepseek-v4.1-flash`.
+BLOCKED/amend cycles: 0. All four helpers are tagged `engineering` by the consultant's design read.
+
+| Found at | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| draft review | consultant | copying `assert_exits_cleanly(&mut mcp)` into the new helper would not compile | §2 states `mcp` inside, `&mut mcp` outside |
+| draft review | consultant | the draft did not keep the string-type check of the status-line command, or say who runs the mutants | §3 and §7 state both |
+
+Mutants: the seven in §7 were killed by the developer and by the tester (at other sites for all but
+the first), and the tester's extra `ping` result mutant was killed. The architect ran four of its
+own (settled state forgotten on a change, empty read resetting the idle timer, stdin dropped after
+an oversized line, viewer marker width), all killed. Architect checks on the accepted tree:
+`cargo test` 2378 passed, 0 failed, 3 ignored; clippy and fmt clean; `cs check` as in §7,
+so E46 and E47 still report.

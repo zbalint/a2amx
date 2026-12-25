@@ -75,31 +75,28 @@ fn local_settings_status_line_wins_over_project_and_global() {
     );
 }
 
-#[test]
-fn project_settings_status_line_wins_when_local_is_absent() {
+fn status_line_command_without(removed: &[&str]) -> String {
     let (cwd, config) = status_line_sources();
-    std::fs::remove_file(cwd.path().join(".claude/settings.local.json")).unwrap();
+    for path in removed {
+        std::fs::remove_file(cwd.path().join(path)).unwrap();
+    }
     let argv = wire_plain(&["claude"], cwd.path(), config.path()).unwrap();
     let settings = merged_settings(&argv);
-    assert!(
-        settings["statusLine"]["command"]
-            .as_str()
-            .unwrap()
-            .contains("project")
-    );
+    settings["statusLine"]["command"]
+        .as_str()
+        .unwrap()
+        .to_owned()
+}
+
+#[test]
+fn project_settings_status_line_wins_when_local_is_absent() {
+    assert!(status_line_command_without(&[".claude/settings.local.json"]).contains("project"));
 }
 
 #[test]
 fn global_settings_status_line_is_used_when_only_it_remains() {
-    let (cwd, config) = status_line_sources();
-    std::fs::remove_file(cwd.path().join(".claude/settings.local.json")).unwrap();
-    std::fs::remove_file(cwd.path().join(".claude/settings.json")).unwrap();
-    let argv = wire_plain(&["claude"], cwd.path(), config.path()).unwrap();
-    let settings = merged_settings(&argv);
     assert!(
-        settings["statusLine"]["command"]
-            .as_str()
-            .unwrap()
+        status_line_command_without(&[".claude/settings.local.json", ".claude/settings.json"])
             .contains("global")
     );
 }

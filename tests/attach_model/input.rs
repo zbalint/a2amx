@@ -58,6 +58,18 @@ fn step_open_picker_then_filter_key_in_same_read() {
     assert!(matches!(next.intents[0], Intent::Output(_)));
 }
 
+#[track_caller]
+fn assert_becomes_viewer_at(model: &mut Model, at: Instant) {
+    assert_eq!(
+        model.on_tick(at),
+        vec![
+            Intent::SetViewer { viewer: true },
+            Intent::Output(render_status(&StatusBar::new("s1", None, 0x02), 80, 24)),
+            Intent::Output(viewer::marker(80, 24)),
+        ]
+    );
+}
+
 #[test]
 fn an_empty_read_or_an_offset_at_the_end_consumes_nothing_and_keeps_the_viewer_idle_timer() {
     let t0 = Instant::now();
@@ -79,14 +91,7 @@ fn an_empty_read_or_an_offset_at_the_end_consumes_nothing_and_keeps_the_viewer_i
             intents: vec![],
         }
     );
-    assert_eq!(
-        model.on_tick(t0 + Duration::from_secs(10)),
-        vec![
-            Intent::SetViewer { viewer: true },
-            Intent::Output(render_status(&StatusBar::new("s1", None, 0x02), 80, 24)),
-            Intent::Output(viewer::marker(80, 24)),
-        ]
-    );
+    assert_becomes_viewer_at(&mut model, t0 + Duration::from_secs(10));
 }
 
 #[test]
@@ -110,14 +115,7 @@ fn a_focus_report_or_a_later_segment_does_not_reset_the_viewer_idle_timer() {
             intents: vec![Intent::Forward(b"b".to_vec())],
         }
     );
-    assert_eq!(
-        model.on_tick(t0 + Duration::from_secs(10)),
-        vec![
-            Intent::SetViewer { viewer: true },
-            Intent::Output(render_status(&StatusBar::new("s1", None, 0x02), 80, 24)),
-            Intent::Output(viewer::marker(80, 24)),
-        ]
-    );
+    assert_becomes_viewer_at(&mut model, t0 + Duration::from_secs(10));
 }
 
 #[test]

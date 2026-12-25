@@ -99,25 +99,27 @@ fn disabled_idle_direction_advances_reference_silently() {
     assert_eq!(timeline.observe(350, true), Some(true));
 }
 
-#[test]
-fn pending_idle_notice_survives_unsettled_working_observation() {
+/// Working was announced at 120; idle has settled at 160 and is not yet announced.
+#[track_caller]
+fn timeline_with_a_pending_idle_notice() -> Timeline {
     let mut timeline = timeline(Some(120), Some(30));
     assert_eq!(timeline.observe(0, true), None);
     assert_eq!(timeline.observe(120, true), None);
     timeline.tracker.announced(true);
     assert_eq!(timeline.observe(130, false), None);
     assert_eq!(timeline.observe(160, false), Some(false));
+    timeline
+}
+
+#[test]
+fn pending_idle_notice_survives_unsettled_working_observation() {
+    let mut timeline = timeline_with_a_pending_idle_notice();
     assert_eq!(timeline.observe(190, true), Some(false));
 }
 
 #[test]
 fn returning_to_reference_before_announcement_cancels_notice() {
-    let mut timeline = timeline(Some(120), Some(30));
-    assert_eq!(timeline.observe(0, true), None);
-    assert_eq!(timeline.observe(120, true), None);
-    timeline.tracker.announced(true);
-    assert_eq!(timeline.observe(130, false), None);
-    assert_eq!(timeline.observe(160, false), Some(false));
+    let mut timeline = timeline_with_a_pending_idle_notice();
     assert_eq!(timeline.observe(200, true), Some(false));
     assert_eq!(timeline.observe(320, true), None);
 }

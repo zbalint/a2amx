@@ -20,16 +20,21 @@ fn assert_pong(response: &Value) {
     assert_eq!(response["result"], json!({}));
 }
 
+#[track_caller]
+fn assert_rejects_then_recovers(mcp: &mut McpProcess) {
+    assert_request_too_large(&mcp.read());
+    assert_pong(&mcp.send(rpc(1, "ping", json!({}))));
+    mcp.close_stdin();
+    assert_exits_cleanly(mcp);
+}
+
 #[tokio::test]
 async fn mcp_rejects_oversized_line_and_resumes() {
     mcp_scenario(&["agent-plan"], |mut mcp| {
         let mut line = vec![b'x'; MAX_FRAME_LEN + 1];
         line.push(b'\n');
         mcp.send_bytes(&line);
-        assert_request_too_large(&mcp.read());
-        assert_pong(&mcp.send(rpc(1, "ping", json!({}))));
-        mcp.close_stdin();
-        assert_exits_cleanly(&mut mcp);
+        assert_rejects_then_recovers(&mut mcp);
     })
     .await;
 }
@@ -42,10 +47,7 @@ async fn mcp_discards_the_rest_of_an_oversized_line() {
             mcp.send_bytes(chunk);
         }
         mcp.send_bytes(b"\n");
-        assert_request_too_large(&mcp.read());
-        assert_pong(&mcp.send(rpc(1, "ping", json!({}))));
-        mcp.close_stdin();
-        assert_exits_cleanly(&mut mcp);
+        assert_rejects_then_recovers(&mut mcp);
     })
     .await;
 }
