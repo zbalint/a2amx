@@ -153,6 +153,7 @@ BLOCKED/amend cycles: 0 (one amendment, before acceptance). All three source cha
 | tester pass | tester | a swapped field order in the audit line survived | Amendment 1, one contiguous string |
 | tester pass | tester | the claim that the audit tests assert outcome was wrong for the gate rejection | corrected in Amendment 1 |
 | architect review | architect | the first tester plan and developer plan were gone from `target/scratch/3j193/` after the developer's second pass | noted; the reports carry their results |
+| architect review | architect | the fixture option in `tests/daemon_cli/main.rs` added one String Heavy finding there, so the raw total stays 181 | recorded in the ledger; the fixture is not reshaped for the ratio |
 
 Mutants: all killed on the accepted tree. Spec's (a) to (d) and the tester's three further kills on
 the first pass; (e), (f) and one more on the amendment; the architect's two (resolved branches log

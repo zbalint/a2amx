@@ -2,10 +2,10 @@
 
 Triage of the 270 findings left after spec 3j163 (255 after spec 3j164, 245 after spec 3j165, 244 after spec 3j166, 233 after spec 3j167, 228 after spec 3j168, 226 after spec 3j169, 221 after spec 3j170)
 
-Raw scan after spec 3j192 (`404d7c4`): 181 findings. The refactor is not finished.
+Raw scan after spec 3j193 (`212b801`): 181 findings. The refactor is not finished.
 
 Dispositions of those 181, from `cs-false-positive-candidates.md` (decisions of a source review, not a measurement):
-90 open rows under "Reopened" to fix, 2 changed with the finding remaining (E46, E47), 13 tradeoffs awaiting the
+87 open rows under "Reopened" to fix, 4 changed with the finding remaining (E46, E47, E56, E127), 1 new, 13 tradeoffs awaiting the
 owner, 2 uncertain (E18, E142), 68 approved exceptions, 6 blocked on backlog I33 (five in `tests/omp_smoke.rs`, one in
 `extension/omp.ts`). Four listed rows no longer report and are not in these counts: E25, E27, E28 (still open) and
 E185 (an exception).

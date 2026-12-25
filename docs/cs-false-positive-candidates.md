@@ -156,7 +156,6 @@ still under "Approved exceptions" are the review's false positives, with its rea
 | E53 | `tests/agy_wiring.rs:258` `trusted_workspaces_include_canonical_dot_paths`, Code Duplication | as E52; keep the canonical dot path | open |
 | E54 | `tests/daemon_cli/peer_exit_watch.rs:104` `daemon_ended_peer_does_not_trigger_an_exit_message`, Code Duplication | watcher configuration and peer shared with E55 | open |
 | E55 | `tests/daemon_cli/peer_exit_watch.rs:199` `team_down_peer_does_not_trigger_an_exit_message`, Code Duplication | as E54; explicit team down and no delivery | open |
-| E56 | `src/config/daemon_file.rs:288` `resolve_limits`, Large Method (90) | ten sources in a positional array zipped to keys; named key and source pairs | open |
 | E58 | `tests/common/pty.rs:359` in `drop`, Complex Conditional | unwrap, into_inner, drop chain equals dropping the taken Arc; keep order before the reader join | open |
 | E59 | `tests/daemon_cli/main.rs:66` in `screen_contains_until`, Complex Conditional | share the failed-command, poll, timeout loop with E60 | open |
 | E60 | `tests/daemon_cli/screen.rs:8` in `assert_screen`, Complex Conditional | as E59; keep equality versus contains and the diagnostics | open |
@@ -189,10 +188,8 @@ still under "Approved exceptions" are the review's false positives, with its rea
 | E122 | `tests/confine/harness_config.rs:1` file level, Low Cohesion | separate real bwrap write tests from plan-only tests | open |
 | E123 | `tests/daemon/session_creation.rs:1` file level, Low Cohesion | validation, lifecycle, harness permissions and launch grouped by subject | open |
 | E125 | `tests/relay/pairing.rs:1` file level, Low Cohesion | CLI pairing process tests separate from state callbacks | open |
-| E127 | `src/team/resolve.rs:1` file level, String Heavy Function Arguments | `TeamScope` passed split into flags and strings; pass it whole | open |
 | E130 | `src/discord.rs:1` file level, String Heavy Function Arguments | token and guild id share a type; named or typed constructor inputs | open |
 | E131 | `src/slack.rs:1` file level, String Heavy Function Arguments | bot token, app token and workspace can be swapped; typed inputs | open |
-| E133 | `src/daemon.rs:1` file level, String Heavy Function Arguments | positional reset audit strings; named record | open |
 | E139 | `src/relay_files.rs:1` file level, Overall Code Complexity | token slot, prefix and optional pairing mixed; named credential loader | open |
 | E140 | `src/slack/watch.rs:1` file level, Overall Code Complexity | envelope decoding separate from reconnect and ACK lifecycle | open |
 | E141 | `tests/omp_extension/delivery_receipts.test.mjs:1` file level, Overall Code Complexity | second server in the same test; split callback order from FIFO order | open |
@@ -262,11 +259,15 @@ still under "Approved exceptions" are the review's false positives, with its rea
 The agreed change is made (`404d7c4`, spec 3j192: both tests call one `assert_becomes_viewer_at`), and `cs` still
 reports the pair as duplicated because the two stimuli are alike. Proposed as exceptions; the Review note is the one
 the row had before the change.
+E56 and E127 (`212b801`, spec 3j193) are changed too: a limit's source carries its key, and the allow-list check
+takes the team scope whole; `cs` still reports `resolve_limits` as long and `resolve.rs` as string-heavy.
 
 | Id | Finding | Review note | Status |
 | --- | --- | --- | --- |
 | E46 | `tests/attach_model/input.rs:62` `an_empty_read_or_an_offset_at_the_end_consumes_nothing_and_keeps_the_viewer_idle_timer`, Code Duplication | share the original-deadline tick and three intents with E47 | awaiting owner |
 | E47 | `tests/attach_model/input.rs:93` `a_focus_report_or_a_later_segment_does_not_reset_the_viewer_idle_timer`, Code Duplication | as E46; focus offsets and forwarding stay explicit | awaiting owner |
+| E56 | `src/config/daemon_file.rs:288` `resolve_limits`, Large Method (90) | ten sources in a positional array zipped to keys; named key and source pairs | awaiting owner |
+| E127 | `src/team/resolve.rs:1` file level, String Heavy Function Arguments | `TeamScope` passed split into flags and strings; pass it whole | awaiting owner |
 
 ### Fixed
 
@@ -275,6 +276,7 @@ the row had before the change.
 | E26 | `1162e60` | one table for all eight commands (spec 3j191) |
 | E71 | `1162e60` | state checked after each ignored key (spec 3j191) |
 | E181 | `1162e60` | category and channel tests split (spec 3j191) |
+| E133 | `212b801` | a named reset attempt replaces two adjacent name arguments (spec 3j193) |
 | E11, E12 | `404d7c4` | one rejects-then-recovers helper (spec 3j192) |
 | E15, E16 | `404d7c4` | one status-line command helper (spec 3j192) |
 | E44, E45 | `404d7c4` | one named pending-idle-notice prelude (spec 3j192) |
@@ -288,6 +290,12 @@ Spec 3j188 cleared 4 (`agy_wiring.rs` 2, `prop_messaging.rs` 2).
 The other 13 duplication and 2 assertion findings of this queue are exceptions E165 to E179.
 
 No finding is left in the queue; what remains of it is exceptions E180 to E184.
+
+Open follow-up, no finding: `show_daemon` (`src/config/daemon_file.rs`) still zips `KEYS` with `loaded.sources` by
+position and ignores the name each source carries (spec 3j193 fixed only where the pairs are made).
+
+New since spec 3j193, awaiting the owner: `tests/daemon_cli/main.rs` String Heavy Function Arguments, a module ratio
+that the added daemon start options (`&[&str]`) pushed over the threshold.
 
 | Kind | Note |
 | --- | --- |
