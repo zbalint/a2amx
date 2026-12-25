@@ -1,0 +1,106 @@
+# Spec 3j193: three places where values are matched by position
+
+## 0. Status
+
+LOCKED. **Scope:** `src/config/daemon_file.rs`, `src/team/resolve.rs`, `src/daemon.rs`,
+`tests/daemon_cli/reset_audit.rs`. Does not touch any other file, `AGENTS.md`, `docs/`, or the
+public configuration, command, wire and log formats. Main checkout, branch `develop`. Test seams:
+`config::load_daemon` (already used by `tests/daemon_config_errors.rs`), the team file commands,
+the daemon log. Context `a2amx-codescene-triage-2026-12-22`.
+
+## 1. Why
+
+In three places two or more values of one type are matched only by their position, so a reorder
+compiles and is wrong. Ledger rows E56, E127 and E133. These are design changes; whether
+CodeScene's rows clear is recorded, not required.
+
+Rejected: newtypes for reset sender and target (they are used by one private function); a local
+closure per limit (tried in spec 3j166, it did not read better).
+
+## 2. `src/config/daemon_file.rs`: a source carries its key (E56)
+
+Today `resolve_limits` (line 288) returns `[Source; 10]`, and `load_daemon` (lines 427-435) names
+each source by zipping the `KEYS` table with `[listen_source, host_source, away_source]` chained
+with that array. The names are right only while two orders agree.
+
+- A private `type KeySource = (&'static str, Source);`.
+- `resolve_counter` and `resolve_seconds` (lines 267-286) return the source paired with the `key`
+  they were given: `anyhow::Result<(u32, KeySource)>` and `anyhow::Result<(u64, KeySource)>`.
+- `resolve_limits` returns `anyhow::Result<(Limits, [KeySource; 10])>`; its ten bindings and the
+  array keep their names and order.
+- `load_daemon` builds `sources` as `[("listen", listen_source), ("host_name", host_source),
+  ("owner_away", away_source)]` chained with the limit pairs, collected. `KEYS` stays as it is for
+  its other uses and is no longer zipped here.
+
+`LoadedDaemon::sources` keeps its type, names and order.
+
+## 3. `src/team/resolve.rs`: pass the scope whole (E127)
+
+`resolve_agent_allow(entries, own_team, session_name, private)` (line 68) becomes
+`resolve_agent_allow(entries: &[String], scope: &TeamScope, session_name: &str)`, reading
+`scope.name` and `scope.private`. Its one caller (line 23) passes `scope`, the team scope before
+the per-session name change, and `&session.name`. `resolve_agent_allow_entry` is unchanged.
+
+## 4. `src/daemon.rs`: a reset attempt's two names (E133)
+
+`reset_audit(sender, target, outcome, step)` (line 191) takes two adjacent `&str` names. Replace it
+with a private type declared outside the `impl` block:
+
+```rust
+/// Who asked to reset which session, for the audit line every attempt leaves.
+struct ResetAttempt<'a> {
+    sender: &'a str,
+    target: &'a str,
+}
+
+impl ResetAttempt<'_> {
+    fn log(&self, outcome: &str, step: Option<(usize, usize)>) {
+        // the same tracing::info! call, fields and message as today
+    }
+}
+```
+
+`reset_session` (line 249) builds it with named fields: once with the given `reference` in the
+unknown-session branch, and once with `target_address` for the three later calls. The log line's
+fields, their order and the message stay the same.
+
+## 5. `tests/daemon_cli/reset_audit.rs`: pin who and whom
+
+No test pins the audit line's `sender` and `target`, so swapping them would pass. Add, **before**
+changing `src/daemon.rs`, one named test
+`reset_audit_names_the_sender_and_the_target`: the same gate rejection as
+`reset_audit_logs_step_one_of_one_on_gate_rejection`, then assert that one
+`session reset attempt` line contains both `sender="admin"` and `target="worker@`. Share the
+fixture's start-and-create steps with the existing test through a named function rather than
+copying them. It passes on the old code (a contract test).
+
+## 6. Out of scope
+
+Every other function in these files, `resolve_reference`, `KEYS`, the other ledger rows, the
+changelog (no user-visible change).
+
+## 7. Acceptance
+
+1. `cargo test --test daemon_cli --test daemon_config_errors --test config --test team`,
+   `cargo clippy --all-targets -- -D warnings`, `cargo fmt --check` pass. Full `cargo test` passes
+   (architect).
+2. Test count: plus 1 in `daemon_cli`, otherwise unchanged; no existing assertion changed.
+3. The new test passes before and after the `src/daemon.rs` change.
+4. Mutation check in a bounded scratch copy, each naming the failing test: (a) swap `sender` and
+   `target` where the `tracing::info!` call reads them; (b) give `resolve_seconds` for
+   `limits.lease` the key `limits.code_ttl`; (c) swap `("host_name", ..)` and `("owner_away", ..)`
+   sources, keeping the names; (d) in `resolve_agent_allow`, treat every scope as
+   private. The tester reruns them and adds its own.
+5. CodeScene: report the findings of the three source files before and after. A finding that stays
+   is not a failure and gets no further change.
+
+## Claims
+
+| Claim | Where | How verified |
+| --- | --- | --- |
+| sources are named by zipping `KEYS` with two positional arrays | `daemon_file.rs:427-435` | read |
+| every key's source is pinned by name and position | `tests/daemon_config_errors.rs:420-520`, `tests/config/daemon_file.rs:58,132` | read (grep of assertions) |
+| `resolve_counter`, `resolve_seconds` have no caller outside `resolve_limits` | `rg 'resolve_counter\|resolve_seconds' src` | probed |
+| `resolve_agent_allow` has one caller | `rg resolve_agent_allow src` | probed |
+| `reset_audit` has four callers, all in `reset_session` | `daemon.rs:252,257,262,266` | probed |
+| the audit tests assert step and outcome only | `tests/daemon_cli/reset_audit.rs`, `tests/daemon_cli/main.rs:100-115` | read |
