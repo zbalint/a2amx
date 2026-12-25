@@ -66,3 +66,26 @@ Other SQL, `MessageState`, splitting `store.rs`, the ledger, changelog.
 | no partial index or constraint depends on the text | `migrate`, `messages_recipient` is on columns only | read |
 | `is_open` is `Pending \| Delivering` | `src/messaging.rs:302` | read |
 | which tests already pin each site | | not checked; §3 establishes it |
+
+## Amendment 1
+
+From the consultant review. Replaces the test command in §3 and supplements its survivor rule: each
+reachable survivor still gets one named test through the daemon's public interface. §5 is unchanged,
+and its post-change mutant checks use this command.
+
+- The mutant command is `cargo test --lib --test delivery --test messaging --test daemon_cli --test broker`.
+  `src/delivery/tests.rs`, `a_later_message_waits_while_an_earlier_one_is_still_delivering`, is a
+  library unit test that already seeds `delivering`; it is expected to kill the earlier-message
+  ordering site (not yet run), so no new test is due there if it does.
+  `tests/broker/storage_and_retention.rs`, `retention_includes_the_exact_nonzero_expiry_boundary`,
+  seeds a `delivering` row and expects `daemon_restarted`, so it is expected to kill the recovery
+  site (not yet run). A test in any binary counts as the kill, once it has been run against that
+  isolated mutant and failed. Before adding a test for a survivor,
+  look for an existing fixture or assertion outside these five targets too.
+- New tests may also go under `tests/broker/`.
+- A new test must tell its site apart from a neighbouring path that gives the same result. For the
+  two `fail_open` updates, assert the exact `detail` (one is recipient exit, the other shutdown
+  after the sessions are killed). For earlier-message ordering, normal in-flight serialization can
+  hide the mutant: observe the queued message where no higher-priority hold applies.
+- A site with no seam is reported, not forced. The architect records it in
+  `docs/verification-debt.md`; the developer does not edit that file.
