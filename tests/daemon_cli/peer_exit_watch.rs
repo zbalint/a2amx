@@ -170,12 +170,11 @@ command = ["sh", "-c", "exit 5"]
         ],
     );
     assert!(up.status.success(), "stderr: {}", stderr(&up));
-    let messages = screen_contains_until(
+    screen_contains_until(
         &daemon.home,
-        &["messages", "--session", "watcher"],
-        "peer exited: peer (code 5)",
+        &["messages", "--session", "config-watcher"],
+        "peer exited: config-peer (code 5)",
     );
-    assert!(messages.status.success(), "stderr: {}", stderr(&messages));
 }
 
 #[test]

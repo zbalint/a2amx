@@ -61,3 +61,16 @@ an unknown name should fail; the owner may want that as its own change).
 | with a print on the missing case, only that test of 98 reaches it | full `daemon_cli` run | probed |
 | the subject is built from the session name | `src/daemon/notices.rs:282` | read; the exact listed line is not yet probed |
 | no caller expects the command to fail | the same run and `rg` | probed |
+
+## Review record
+
+Models: architect Claude Sonnet 5.6; consultant Codex harness (model not stated in its report);
+developer planning and working Gemini Helium (Medium), no advisor stated; tester
+opencode-go/deepseek-v4.1-flash (OMP). BLOCKED/amend cycles: 0. The change is tagged `engineering`
+by the consultant. Final run by the architect: 2387 passed, 0 failed, 3 ignored; CodeScene 176 to
+176. The tester ran `daemon_cli` 20 times with no failure. Mutants: subject changed, `watch`
+dropped in `team up` and (architect) watch references left unprefixed, all caught.
+
+| stage | who | problem | resolution |
+| --- | --- | --- | --- |
+| draft review | consultant | failures in loops over several sessions would not say which; the accepted loss of two callers' diagnostics and the mutant's exact line were unstated | added before lock |

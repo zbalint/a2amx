@@ -59,10 +59,18 @@ fn assert_one_open_message(home: &Path, session: &str, is_notice: impl Fn(&str) 
     assert_eq!(count, 1, "{}", stdout(&messages));
 }
 
+#[track_caller]
 fn screen_contains_until(home: &Path, args: &[&str], expected: &str) -> Output {
-    poll_until(home, args, Duration::from_secs(10), |output| {
+    let output = poll_until(home, args, Duration::from_secs(10), |output| {
         !output.status.success() || stdout(output).contains(expected)
-    })
+    });
+    assert!(output.status.success(), "stderr: {}", stderr(&output));
+    assert!(
+        stdout(&output).contains(expected),
+        "{args:?} did not contain {expected:?}:\n{}",
+        stdout(&output)
+    );
+    output
 }
 
 fn poll_until(
