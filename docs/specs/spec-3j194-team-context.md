@@ -114,3 +114,25 @@ One named test in `tests/team/`: `team up --detach` of a session whose command i
 named `omp` that records its arguments. The recorded extension path lies under the a2amx root, and
 the project directory gains nothing but the fake's own output. Same scope as Amendment 1.
 It passes on the old `src/commands` and on the new, and fails under the mutant above.
+
+## Review record
+
+Models: architect Claude Sonnet 5.6; developer Gemini Helium (Medium), one model slot; tester
+`opencode-go/deepseek-v4.1-flash`. No independent spec review: the consultant's app-server was
+unreachable and the review request was never delivered.
+BLOCKED/amend cycles: 0 (two tests-only amendments before acceptance). The `TeamContext` change and
+the struct update are `engineering` in the architect's judgement; no consultant confirmed the tags.
+
+| Found at | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| developer, tester pass | developer, tester | nothing tested that `team up` keeps the team file protected; with it dropped at launch a confined session wrote to the file (there before the change) | Amendment 1, two tests |
+| architect review | architect | nothing tested that launch wiring is installed under the root rather than the team directory | Amendment 2, one test |
+| tester pass | tester | the new containment assertion accepted `<root>/../...` | fixed by the architect (both paths resolved first); the mutant now fails |
+| tester pass | tester | a tester build used a stale `CARGO_TARGET_DIR` inside another spec's scratch | noted; no tracked file touched |
+| tester pass | tester | the tester printed its session token while inspecting its environment | owner told; briefs now say to check names only |
+
+Mutants: the spec's (a) and (c) were killed by existing tests, (b) and the launch-path survivor by
+Amendment 1's tests, the team-directory and parent-directory mutants by Amendment 2's test. No
+survivor is left open.
+Architect checks: `cargo test` 2382 passed, 0 failed, 3 ignored before Amendment 2; afterwards
+`cargo test --test team` 183 passed; clippy and fmt clean. The push gate runs the whole suite again.

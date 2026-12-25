@@ -1,14 +1,14 @@
 //! Team up dry-run reporting and command-line redaction.
 
 use super::super::launch::{Wiring, wired_command};
-use super::{TeamOrigin, session_cwd, team_confine_plan};
+use super::{TeamContext, session_cwd, team_confine_plan};
 use crate::harness::Harness;
 use crate::messaging::TeamScope;
 use crate::table::session_confinement_mode;
 use crate::team::{self, TeamSession};
 use crate::wire::SessionSummary;
 use std::collections::BTreeSet;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 fn team_detail(team: Option<&TeamScope>) -> Option<String> {
     team.map(|team| {
@@ -65,8 +65,7 @@ fn redact_argument(argument: &str) -> String {
 }
 
 pub(super) async fn dry_run_report(
-    home: &Path,
-    origin: TeamOrigin<'_>,
+    team: TeamContext<'_>,
     actions: &[team::Action],
     existing: &[SessionSummary],
     accepted: &BTreeSet<String>,
@@ -82,7 +81,7 @@ pub(super) async fn dry_run_report(
                 output.push_str(&format!("already running {name} {id} (confine {mode})\n"));
             }
             team::Action::Start(session) => {
-                output.push_str(&dry_run_start(home, origin, session, accepted).await?);
+                output.push_str(&dry_run_start(team, session, accepted).await?);
             }
         }
     }
@@ -90,18 +89,17 @@ pub(super) async fn dry_run_report(
 }
 
 async fn dry_run_start(
-    home: &Path,
-    origin: TeamOrigin<'_>,
+    team: TeamContext<'_>,
     session: &TeamSession,
     accepted: &BTreeSet<String>,
 ) -> anyhow::Result<String> {
     let harness = Harness::infer(&session.command);
-    let resolved_cwd = session_cwd(origin, session);
+    let resolved_cwd = session_cwd(team, session);
     team::validate_session_confine(session, &resolved_cwd)?;
-    let confine_plan = team_confine_plan(home, origin, session, &resolved_cwd)?
+    let confine_plan = team_confine_plan(team, session, &resolved_cwd)?
         .map(|plan| plan.with_bwrap(PathBuf::from("bwrap")));
     let command = wired_command(
-        home,
+        team.home,
         session.command.clone(),
         &Wiring {
             harness,

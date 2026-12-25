@@ -23,7 +23,7 @@ use std::time::Duration;
 
 async fn resolve_auto_grants(
     actions: &mut [team::Action],
-    origin: TeamOrigin<'_>,
+    team: TeamContext<'_>,
 ) -> anyhow::Result<()> {
     let host_home = std::env::var_os("HOME")
         .map(PathBuf::from)
@@ -38,7 +38,7 @@ async fn resolve_auto_grants(
         let resolved_dir = session
             .cwd
             .as_deref()
-            .map_or_else(|| origin.dir.to_owned(), |path| origin.dir.join(path));
+            .map_or_else(|| team.dir.to_owned(), |path| team.dir.join(path));
         let scan_home = host_home.clone();
         let found =
             tokio::task::spawn_blocking(move || auto_grants_for(&resolved_dir, &scan_home)).await?;
@@ -56,8 +56,10 @@ struct TeamSource {
     global: bool,
 }
 
+/// The team being applied: the a2amx root it goes into and where its definition came from.
 #[derive(Clone, Copy)]
-struct TeamOrigin<'a> {
+struct TeamContext<'a> {
+    home: &'a Path,
     dir: &'a Path,
     file: Option<&'a Path>,
 }
@@ -309,17 +311,16 @@ async fn note_lost_messages(home: &Path, wanted: &[TeamSession]) {
     }
 }
 
-fn session_cwd(origin: TeamOrigin<'_>, session: &TeamSession) -> PathBuf {
+fn session_cwd(team: TeamContext<'_>, session: &TeamSession) -> PathBuf {
     session
         .cwd
         .as_deref()
-        .map_or_else(|| origin.dir.to_owned(), |path| origin.dir.join(path))
+        .map_or_else(|| team.dir.to_owned(), |path| team.dir.join(path))
 }
 
 /// Builds the confinement plan for a team session before anything starts.
 fn team_confine_plan(
-    home: &Path,
-    origin: TeamOrigin<'_>,
+    team: TeamContext<'_>,
     session: &TeamSession,
     resolved_cwd: &Path,
 ) -> anyhow::Result<Option<crate::confine::Plan>> {
@@ -329,11 +330,11 @@ fn team_confine_plan(
     let host_home = PathBuf::from(std::env::var_os("HOME").context("HOME not set")?);
     let runtime_dir =
         PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR").context("XDG_RUNTIME_DIR not set")?);
-    let request = resolved_confine_request(request, resolved_cwd, origin.file)?;
+    let request = resolved_confine_request(request, resolved_cwd, team.file)?;
     let harness = Harness::infer(&session.command);
     let host = crate::confine::Host {
         home: host_home,
-        layout: crate::layout::Layout::new(home.to_owned()),
+        layout: crate::layout::Layout::new(team.home.to_owned()),
         runtime_dir,
     };
     let preflight = crate::confine::ensure_grant_dirs(&request, harness, &host, false);
@@ -350,21 +351,16 @@ fn team_confine_plan(
     Ok(Some(plan))
 }
 
-fn validate_team_session(
-    home: &Path,
-    origin: TeamOrigin<'_>,
-    session: &TeamSession,
-) -> anyhow::Result<()> {
-    let resolved_cwd = session_cwd(origin, session);
+fn validate_team_session(team: TeamContext<'_>, session: &TeamSession) -> anyhow::Result<()> {
+    let resolved_cwd = session_cwd(team, session);
     team::validate_session_confine(session, &resolved_cwd)?;
-    team_confine_plan(home, origin, session, &resolved_cwd)?;
+    team_confine_plan(team, session, &resolved_cwd)?;
     Ok(())
 }
 
 #[derive(Clone, Copy)]
 struct SessionLaunchContext<'a> {
-    home: &'a Path,
-    origin: TeamOrigin<'a>,
+    team: TeamContext<'a>,
     cols: u16,
     rows: u16,
 }
@@ -388,19 +384,16 @@ async fn start_planned_session(
         })
         .transpose()?
         .flatten();
-    let resolved_cwd = session.cwd.as_deref().map_or_else(
-        || ctx.origin.dir.to_owned(),
-        |path| ctx.origin.dir.join(path),
-    );
+    let resolved_cwd = session_cwd(ctx.team, &session);
     team::validate_session_confine(&session, &resolved_cwd)?;
     let confine = session
         .confine
         .as_ref()
-        .map(|request| resolved_confine_request(request, &resolved_cwd, ctx.origin.file))
+        .map(|request| resolved_confine_request(request, &resolved_cwd, ctx.team.file))
         .transpose()?;
     let name = session.name;
     let result = create_session(
-        ctx.home,
+        ctx.team.home,
         client,
         NewOptions {
             name: Some(name.clone()),
@@ -521,8 +514,7 @@ struct TeamUpInputs {
 }
 
 struct AutoGrantConsent<'a> {
-    home: &'a Path,
-    origin: TeamOrigin<'a>,
+    team: TeamContext<'a>,
     dry_run: bool,
     yes: bool,
 }
@@ -543,15 +535,15 @@ pub(super) async fn run_team_up(home: PathBuf, options: UpOptions) -> anyhow::Re
     let mut client = Client::connect(&home).await?;
     let existing = client.sessions().await?;
     let mut actions = plan_team_actions(&home, &inputs.wanted, &existing).await?;
-    let origin = TeamOrigin {
+    let team = TeamContext {
+        home: &home,
         dir: &inputs.file_dir,
         file: inputs.team_file.as_deref(),
     };
-    validate_start_actions(&home, origin, &mut actions).await?;
+    validate_start_actions(team, &mut actions).await?;
     let accepted = confirm_team_auto_grants(
         AutoGrantConsent {
-            home: &home,
-            origin,
+            team,
             dry_run: options.dry_run,
             yes: options.yes,
         },
@@ -559,7 +551,7 @@ pub(super) async fn run_team_up(home: PathBuf, options: UpOptions) -> anyhow::Re
     )
     .await?;
     if options.dry_run {
-        let output = dry_run_report(&home, origin, &actions, &existing, &accepted).await?;
+        let output = dry_run_report(team, &actions, &existing, &accepted).await?;
         write_stdout(output.into_bytes()).await?;
         note_lost_messages(&home, &inputs.wanted).await;
         return Ok(());
@@ -568,12 +560,7 @@ pub(super) async fn run_team_up(home: PathBuf, options: UpOptions) -> anyhow::Re
     let (cols, rows) = terminal_size_with_default()?;
     let started = execute_team_actions(
         &mut client,
-        SessionLaunchContext {
-            home: &home,
-            origin,
-            cols,
-            rows,
-        },
+        SessionLaunchContext { team, cols, rows },
         actions,
         &existing,
     )
@@ -653,14 +640,13 @@ async fn plan_team_actions(
 }
 
 async fn validate_start_actions(
-    home: &Path,
-    origin: TeamOrigin<'_>,
+    team: TeamContext<'_>,
     actions: &mut [team::Action],
 ) -> anyhow::Result<()> {
-    resolve_auto_grants(actions, origin).await?;
+    resolve_auto_grants(actions, team).await?;
     for action in actions.iter() {
         if let team::Action::Start(session) = action {
-            validate_team_session(home, origin, session)?;
+            validate_team_session(team, session)?;
         }
     }
     Ok(())
@@ -677,12 +663,12 @@ async fn confirm_team_auto_grants(
         )
     });
     let accepted_all = if has_auto {
-        Some(AcceptedGrants::load(consent.home).await?)
+        Some(AcceptedGrants::load(consent.team.home).await?)
     } else {
         None
     };
     let accepted = match &accepted_all {
-        Some(all) => all.for_project(project_key(consent.origin.dir)?),
+        Some(all) => all.for_project(project_key(consent.team.dir)?),
         None => BTreeSet::new(),
     };
     let new_grants = team::new_auto_grants(actions, &accepted);
@@ -693,7 +679,7 @@ async fn confirm_team_auto_grants(
     if let Some(all) = confirmable
         && !new_grants.is_empty()
     {
-        confirm_new_grants(all, consent.origin.dir, &new_grants, consent.yes).await?;
+        confirm_new_grants(all, consent.team.dir, &new_grants, consent.yes).await?;
     }
     write_auto_summaries(actions).await?;
     Ok(accepted)

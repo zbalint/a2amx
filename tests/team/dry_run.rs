@@ -516,3 +516,28 @@ async fn dry_run_claude_with_role_carries_combined_system_prompt_length() {
         "expected {expected} in:\n{stdout}"
     );
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn dry_run_lists_team_file_as_protected() {
+    let fixture = HomeDryRun::start().await;
+    let team_file = fixture.project.path().join("team.toml");
+    std::fs::write(
+        &team_file,
+        r#"
+[confine]
+enabled = true
+[[session]]
+name = "worker"
+command = ["sh", "-c", "echo worker"]
+cwd = "."
+"#,
+    )
+    .unwrap();
+    let stdout = fixture.dry_run(&["team", "up", "--dry-run", "--file", "team.toml"]);
+    let canonical = std::fs::canonicalize(&team_file).unwrap();
+    let expected = format!("  protected: {}\n", canonical.display());
+    assert!(
+        stdout.contains(&expected),
+        "expected {expected:?} in:\n{stdout}"
+    );
+}

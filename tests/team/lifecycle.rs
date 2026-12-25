@@ -752,3 +752,114 @@ async fn team_up_start_validation_precedence() {
         "a2amx: keep_env \"BAD=ENV\" is not unset by default, so there is nothing to keep\n"
     );
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn confined_team_session_cannot_write_its_team_file() {
+    let Some((state, _daemon)) = common::start_confined_daemon().await else {
+        eprintln!("skipping confined team file protection test: bubblewrap unavailable");
+        return;
+    };
+    let project = tempfile::tempdir().unwrap();
+    let user_home = tempfile::tempdir().unwrap();
+    let runtime_dir = tempfile::tempdir().unwrap();
+    let team_file = project.path().join("team.toml");
+    let before = b"[confine]\nenabled = true\n[[session]]\nname = \"writer\"\ncommand = [\"sh\", \"-c\", \"if echo tampered >> team.toml 2>/dev/null; then echo wrote > result.tmp; else echo refused > result.tmp; fi && mv result.tmp result\"]\ncwd = \".\"\n";
+    std::fs::write(&team_file, before).unwrap();
+    let output = a2amx_command(
+        state.path(),
+        project.path(),
+        &["team", "up", "--detach", "--file", "team.toml"],
+    )
+    .env("HOME", user_home.path())
+    .env("XDG_RUNTIME_DIR", runtime_dir.path())
+    .output()
+    .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let result_path = project.path().join("result");
+    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    let result = loop {
+        if let Ok(text) = std::fs::read_to_string(&result_path) {
+            break text;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "confined session did not write {result_path:?} before timeout"
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    };
+    assert_eq!(result, "refused\n");
+    assert_eq!(std::fs::read(&team_file).unwrap(), before);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn team_up_installs_omp_extension_under_a2amx_root() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let (state, _daemon) = common::start_daemon().await;
+    let bin = tempfile::tempdir().unwrap();
+    let project = tempfile::tempdir().unwrap();
+    let fake_omp = bin.path().join("omp");
+    std::fs::write(
+        &fake_omp,
+        "#!/bin/sh\nprintf '%s\\n' \"$@\" > args.tmp && mv args.tmp args.txt\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&fake_omp, std::fs::Permissions::from_mode(0o755)).unwrap();
+    std::fs::write(
+        project.path().join("team.toml"),
+        format!(
+            "[[session]]\nname = \"omp\"\ncommand = [\"{}\"]\ncwd = \".\"\n",
+            fake_omp.display()
+        ),
+    )
+    .unwrap();
+    let output = run_binary_in(
+        state.path(),
+        project.path(),
+        &["team", "up", "--detach", "--file", "team.toml"],
+    )
+    .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let args_path = project.path().join("args.txt");
+    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    let args_text = loop {
+        if let Ok(text) = std::fs::read_to_string(&args_path) {
+            break text;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "fake omp did not write {args_path:?} before timeout"
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    };
+    let args: Vec<&str> = args_text.lines().collect();
+    let extension_index = args
+        .iter()
+        .position(|arg| *arg == "-e")
+        .unwrap_or_else(|| panic!("missing -e flag in fake omp args: {args:?}"));
+    let extension_path = args
+        .get(extension_index + 1)
+        .unwrap_or_else(|| panic!("missing extension path after -e in args: {args:?}"));
+    // Resolved first: `starts_with` alone would accept `<root>/../run/...`.
+    assert!(
+        std::fs::canonicalize(extension_path)
+            .unwrap()
+            .starts_with(std::fs::canonicalize(state.path()).unwrap()),
+        "expected extension path {extension_path:?} under a2amx root {:?}",
+        state.path()
+    );
+    let mut entries: Vec<String> = std::fs::read_dir(project.path())
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    entries.sort();
+    assert_eq!(entries, vec!["args.txt", "team.toml"]);
+}
