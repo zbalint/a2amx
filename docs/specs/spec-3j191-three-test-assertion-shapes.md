@@ -95,3 +95,22 @@ The picker mutant is the reason for the change: run the old test against it on a
 | The old picker test passes with both guards removed, when keys go straight to `apply` | `s1` is named `base`, which matches `a`, so it stays selected through both reconciliations; `Backspace` restores the empty query | traced by the consultant; acceptance 4 runs it |
 | The old test names are referenced only in docs | grep over `*.rs` and `*.md` | probed |
 | Finding and score numbers in acceptance 2 | scratch repository at `ebdb72b` | probed |
+
+## Review record
+
+Models: architect Claude Sonnet 5.6; consultant Codex harness (model not stated in its report);
+developer Gemini Helium (Medium) for planning, working and advisor; tester
+`opencode-go/deepseek-v4.1-flash`. BLOCKED/amend cycles: 0. All three changes are tagged
+`engineering` by the consultant's design read.
+
+| Found at | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| draft review | consultant | the draft dropped the `filter_mode` assertion right after `StartFilter`, so a late mode change could hide a failed precondition | assertion kept |
+| draft review | consultant | the draft did not fix the request index, the mutant values, the isolation marks or what "the diff" meant beside the owner's `AGENTS.md` edit | spec states them |
+
+Mutants: the seven in §6 were killed by the developer and by the tester, and the old picker test
+passed the picker mutant at `ebdb72b`. The tester added nine; one survived (removing only the
+`filter_mode` condition of `erase_char`), equivalent: the query is non-empty only in filter mode.
+The architect reran two and added two (empty `Backspace` dropping the selection, an extra channel
+body field), all killed. Architect checks on the accepted tree: `cargo test` 2378 passed, 0
+failed, 3 ignored; clippy and fmt clean; `cs check` as in §6.

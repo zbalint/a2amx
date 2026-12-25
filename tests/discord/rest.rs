@@ -48,23 +48,39 @@ async fn rest_reuses_an_existing_category_and_channel() {
     }
 }
 
-#[tokio::test]
-async fn rest_creates_a_missing_category_and_channel() {
-    let other_listing = HttpReply::json(
+fn listing_without_the_requested_names() -> HttpReply {
+    HttpReply::json(
         200,
         json!([
             {"id":"6","type":4,"name":"other","parent_id":null},
             {"id":"7","type":0,"name":"other","parent_id":"6"}
         ]),
-    );
+    )
+}
+
+#[tokio::test]
+async fn rest_creates_a_missing_category() {
     let fake = http_fake(vec![
-        other_listing.clone(),
+        listing_without_the_requested_names(),
         HttpReply::json(200, json!({"id":"8"})),
-        other_listing,
-        HttpReply::json(200, json!({"id":"9"})),
     ]);
     let discord = discord_for_http(&fake);
     assert_eq!(discord.ensure_category("missing").await.unwrap(), "8");
+    let requests = fake.requests.lock().unwrap().clone();
+    assert_eq!(requests[1].method, "POST");
+    assert_eq!(
+        serde_json::from_str::<Value>(&requests[1].body).unwrap(),
+        json!({"name":"missing","type":4})
+    );
+}
+
+#[tokio::test]
+async fn rest_creates_a_missing_channel() {
+    let fake = http_fake(vec![
+        listing_without_the_requested_names(),
+        HttpReply::json(200, json!({"id":"9"})),
+    ]);
+    let discord = discord_for_http(&fake);
     assert_eq!(
         discord.ensure_text_channel("6", "new-agent").await.unwrap(),
         "9"
@@ -73,11 +89,6 @@ async fn rest_creates_a_missing_category_and_channel() {
     assert_eq!(requests[1].method, "POST");
     assert_eq!(
         serde_json::from_str::<Value>(&requests[1].body).unwrap(),
-        json!({"name":"missing","type":4})
-    );
-    assert_eq!(requests[3].method, "POST");
-    assert_eq!(
-        serde_json::from_str::<Value>(&requests[3].body).unwrap(),
         json!({"name":"new-agent","type":0,"parent_id":"6"})
     );
 }

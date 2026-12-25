@@ -264,20 +264,29 @@ fn picker_view_with_no_entries_ignores_every_action() {
     }
 }
 
-#[test]
-fn picker_view_ignores_filter_keys_outside_filter_mode_and_backspace_on_an_empty_query() {
-    let mut view = PickerView::new(picker_fixture(), "s1");
-    assert_eq!(view.apply(PickerAction::Char(b'a'), 5), None);
-    assert_eq!(view.apply(PickerAction::Backspace, 5), None);
-    assert!(!view.filter_mode());
+#[track_caller]
+fn assert_unfiltered_on_s1(view: &PickerView, filter_mode: bool) {
+    assert_eq!(view.filter_mode(), filter_mode);
     assert_eq!(view.query(), "");
     assert_eq!(view.selected_session(), Some("s1"));
+}
 
+#[test]
+fn picker_view_ignores_filter_keys_outside_filter_mode() {
+    let mut view = PickerView::new(picker_fixture(), "s1");
+    for action in [PickerAction::Char(b'a'), PickerAction::Backspace] {
+        assert_eq!(view.apply(action, 5), None);
+        assert_unfiltered_on_s1(&view, false);
+    }
+}
+
+#[test]
+fn picker_view_ignores_backspace_on_an_empty_query() {
+    let mut view = PickerView::new(picker_fixture(), "s1");
     assert_eq!(view.apply(PickerAction::StartFilter, 5), None);
     assert!(view.filter_mode());
     assert_eq!(view.apply(PickerAction::Backspace, 5), None);
-    assert_eq!(view.query(), "");
-    assert_eq!(view.selected_session(), Some("s1"));
+    assert_unfiltered_on_s1(&view, true);
 }
 
 #[test]

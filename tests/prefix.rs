@@ -79,23 +79,11 @@ fn rejects_non_prefix_controls_with_named_reasons() {
 #[test]
 fn recognizes_each_command() {
     let mut machine = PrefixMachine::new(0);
-    assert_eq!(
-        machine.feed(&[0, b'd']),
-        vec![Action::Command(Command::Detach)]
-    );
-    assert_eq!(
-        machine.feed(&[0, b'w']),
-        vec![Action::Command(Command::SessionPicker)]
-    );
-    assert_eq!(
-        machine.feed(&[0, b'[']),
-        vec![Action::Command(Command::ScrollMode)]
-    );
-    assert_eq!(
-        machine.feed(&[0, b'r']),
-        vec![Action::Command(Command::Release)]
-    );
     for (key, command) in [
+        (b'd', Command::Detach),
+        (b'w', Command::SessionPicker),
+        (b'[', Command::ScrollMode),
+        (b'r', Command::Release),
         (b'1', Command::TeamMember(1)),
         (b'9', Command::TeamMember(9)),
         (b'n', Command::TeamNext),
