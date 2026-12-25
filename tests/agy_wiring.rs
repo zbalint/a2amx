@@ -188,44 +188,55 @@ fn malformed_status_line_and_trusted_workspaces_are_preserved_or_rejected() {
     );
 }
 
+struct WorkspaceFixture {
+    _dir: tempfile::TempDir,
+    root: std::path::PathBuf,
+    target: std::path::PathBuf,
+}
+
+impl WorkspaceFixture {
+    fn new() -> Self {
+        let dir = tempdir().unwrap();
+        let root = fs::canonicalize(dir.path()).unwrap();
+        let target = root.join("sub");
+        fs::create_dir(&target).unwrap();
+        Self {
+            _dir: dir,
+            root,
+            target,
+        }
+    }
+
+    fn trusted_workspaces(&self, cwd: &Path) -> Value {
+        let argv = wire_agy_argv(
+            vec!["agy".into()],
+            Path::new("/x/a2amx"),
+            cwd,
+            self.root.join("gemini").as_path(),
+        )
+        .unwrap();
+        settings(&argv)["trustedWorkspaces"].clone()
+    }
+}
+
 #[test]
 fn trusted_workspaces_include_symlink_and_canonical_paths() {
-    let dir = tempdir().unwrap();
-    let root = fs::canonicalize(dir.path()).unwrap();
-    let target = root.join("sub");
-    fs::create_dir(&target).unwrap();
-    let link = root.join("link");
-    symlink(&target, &link).unwrap();
-    let argv = wire_agy_argv(
-        vec!["agy".into()],
-        Path::new("/x/a2amx"),
-        &link,
-        root.join("gemini").as_path(),
-    )
-    .unwrap();
+    let fixture = WorkspaceFixture::new();
+    let link = fixture.root.join("link");
+    symlink(&fixture.target, &link).unwrap();
     assert_eq!(
-        settings(&argv)["trustedWorkspaces"],
-        json!([link.to_string_lossy(), target.to_string_lossy()])
+        fixture.trusted_workspaces(&link),
+        json!([link.to_string_lossy(), fixture.target.to_string_lossy()])
     );
 }
 
 #[test]
 fn trusted_workspaces_include_canonical_dot_paths() {
-    let dir = tempdir().unwrap();
-    let root = fs::canonicalize(dir.path()).unwrap();
-    let target = root.join("sub");
-    fs::create_dir(&target).unwrap();
-    let cwd = root.join("sub").join("..").join("sub");
-    let argv = wire_agy_argv(
-        vec!["agy".into()],
-        Path::new("/x/a2amx"),
-        &cwd,
-        root.join("gemini").as_path(),
-    )
-    .unwrap();
+    let fixture = WorkspaceFixture::new();
+    let cwd = fixture.root.join("sub").join("..").join("sub");
     assert_eq!(
-        settings(&argv)["trustedWorkspaces"],
-        json!([cwd.to_string_lossy(), target.to_string_lossy()])
+        fixture.trusted_workspaces(&cwd),
+        json!([cwd.to_string_lossy(), fixture.target.to_string_lossy()])
     );
 }
 

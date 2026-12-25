@@ -75,3 +75,18 @@ Other tests and helpers, the ledger, changelog.
 | the three git tests repeat gitdir target plus decoy | `git_config_limits.rs:72-130` | read |
 | the two path tests share temp dir, canonical root, `sub`, and `root/gemini` | `agy_wiring.rs:192-233` region | read |
 | four tests start a watcher with identical flags and differing commands; `detach(flags, command)` is `detach_argv` with `sh -c command` | `peer_exit_watch.rs`, `main.rs:173-177` | read |
+
+## Review record
+
+Models: architect Claude Sonnet 5.6; consultant Codex harness (model not stated in its report);
+developer planning and working Gemini Helium (Medium), no advisor stated; tester
+opencode-go/deepseek-v4.1-flash (OMP, advisor attached, model not shown). BLOCKED/amend cycles: 0.
+The three fixtures are tagged `engineering` by the consultant. Final run by the architect: 2387
+passed, 0 failed, 3 ignored; CodeScene 176 to 170, nothing added. All mutants caught (tester: the
+four of §6; architect: watcher started without `--watch`, literal path not trusted).
+
+| stage | who | problem | resolution |
+| --- | --- | --- | --- |
+| draft review | consultant | the draft changed one watcher's command to `sh -c`, and the mutant examples were too loose to prove each affected test | `start_watcher` takes the argv; one exact mutant per fixture, every named test required to fail |
+| tester pass | tester | its first mutant run started in a directory without a manifest and built the checkout | discarded and rerun from the scratch copy |
+| architect review | architect | the architect's first watch mutant replaced the flag with an unknown one, so it could not have failed for the intended reason | rerun with the flag removed |

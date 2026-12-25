@@ -149,12 +149,12 @@ still under "Approved exceptions" are the review's false positives, with its rea
 | E30 | `tests/codescene_count/scan.rs:82` `scan_passes_only_supported_regular_files_to_cs`, Large Assertion Blocks (1) | file selection, invocation flags and cwd isolation are independent tests | open |
 | E34 | `tests/codescene_count/scan.rs:383` `scan_with_a_rules_file_reports_raw_findings_and_what_the_rules_change`, Large Assertion Blocks (1) | successful rules report and rejected rules command are independent | open |
 | E37 | `tests/confine/plan_basics.rs:284` `run_dbus_default_hide_is_not_skipped_when_missing`, Large Assertion Blocks (1) | host dbus presence picks the tested branch; test both through a controlled path | open |
-| E48 | `tests/auto_confine/git_config_limits.rs:83` `global_auto_rejects_worktree_git_config_directory`, Code Duplication | sibling decoy, meta and worktree setup repeated; named fixture | open |
-| E49 | `tests/auto_confine/git_config_limits.rs:94` `global_auto_rejects_worktree_git_config_symlink_to_directory`, Code Duplication | same fixture as E48; keep the symlink trigger and cache-only expectation | open |
-| E52 | `tests/agy_wiring.rs:237` `trusted_workspaces_include_symlink_and_canonical_paths`, Code Duplication | repeated trusted-workspace setup; keep the symlink and independent expected paths | open |
-| E53 | `tests/agy_wiring.rs:258` `trusted_workspaces_include_canonical_dot_paths`, Code Duplication | as E52; keep the canonical dot path | open |
-| E54 | `tests/daemon_cli/peer_exit_watch.rs:104` `daemon_ended_peer_does_not_trigger_an_exit_message`, Code Duplication | watcher configuration and peer shared with E55 | open |
-| E55 | `tests/daemon_cli/peer_exit_watch.rs:199` `team_down_peer_does_not_trigger_an_exit_message`, Code Duplication | as E54; explicit team down and no delivery | open |
+| E48 | `tests/auto_confine/git_config_limits.rs:83` `global_auto_rejects_worktree_git_config_directory`, Code Duplication | sibling decoy, meta and worktree setup repeated; named fixture | fixed by spec 3j198 |
+| E49 | `tests/auto_confine/git_config_limits.rs:94` `global_auto_rejects_worktree_git_config_symlink_to_directory`, Code Duplication | same fixture as E48; keep the symlink trigger and cache-only expectation | fixed by spec 3j198 |
+| E52 | `tests/agy_wiring.rs:237` `trusted_workspaces_include_symlink_and_canonical_paths`, Code Duplication | repeated trusted-workspace setup; keep the symlink and independent expected paths | fixed by spec 3j198 |
+| E53 | `tests/agy_wiring.rs:258` `trusted_workspaces_include_canonical_dot_paths`, Code Duplication | as E52; keep the canonical dot path | fixed by spec 3j198 |
+| E54 | `tests/daemon_cli/peer_exit_watch.rs:104` `daemon_ended_peer_does_not_trigger_an_exit_message`, Code Duplication | watcher configuration and peer shared with E55 | fixed by spec 3j198 |
+| E55 | `tests/daemon_cli/peer_exit_watch.rs:199` `team_down_peer_does_not_trigger_an_exit_message`, Code Duplication | as E54; explicit team down and no delivery | fixed by spec 3j198 |
 | E58 | `tests/common/pty.rs:359` in `drop`, Complex Conditional | unwrap, into_inner, drop chain equals dropping the taken Arc; keep order before the reader join | fixed by spec 3j196 |
 | E59 | `tests/daemon_cli/main.rs:66` in `screen_contains_until`, Complex Conditional | share the failed-command, poll, timeout loop with E60 | fixed by spec 3j196 |
 | E60 | `tests/daemon_cli/screen.rs:8` in `assert_screen`, Complex Conditional | as E59; keep equality versus contains and the diagnostics | fixed by spec 3j196 |

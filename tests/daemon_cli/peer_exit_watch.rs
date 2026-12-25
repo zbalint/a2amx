@@ -23,6 +23,20 @@ fn assert_no_peer_exit_message(home: &Path, session: &str) {
     }
 }
 
+fn start_watcher(daemon: &StartedDaemon, argv: &[&str]) {
+    let mut args = vec![
+        "--name",
+        "watcher",
+        "--harness",
+        "generic",
+        "--watch",
+        "peer",
+        "--",
+    ];
+    args.extend_from_slice(argv);
+    daemon.detach_argv(&args);
+}
+
 fn start_running_peer(daemon: &StartedDaemon) {
     daemon.detach_argv(&[
         "--name",
@@ -45,17 +59,7 @@ fn start_running_peer(daemon: &StartedDaemon) {
 fn watching_session_receives_a_peer_exit_message() {
     let daemon = StartedDaemon::start();
 
-    daemon.detach(
-        &[
-            "--name",
-            "watcher",
-            "--harness",
-            "generic",
-            "--watch",
-            "peer",
-        ],
-        "sleep 30",
-    );
+    start_watcher(&daemon, &["sh", "-c", "sleep 30"]);
     daemon.detach(&["--name", "peer", "--harness", "generic"], "exit 3");
 
     let messages = screen_contains_until(
@@ -103,17 +107,7 @@ fn two_watchers_each_receive_one_peer_exit_message() {
 #[test]
 fn daemon_ended_peer_does_not_trigger_an_exit_message() {
     let daemon = StartedDaemon::start();
-    daemon.detach(
-        &[
-            "--name",
-            "watcher",
-            "--harness",
-            "generic",
-            "--watch",
-            "peer",
-        ],
-        "sleep 30",
-    );
+    start_watcher(&daemon, &["sh", "-c", "sleep 30"]);
     start_running_peer(&daemon);
     let killed = run(&daemon.home, &["kill", "peer", "--yes", "--now"]);
     assert!(killed.status.success(), "stderr: {}", stderr(&killed));
@@ -123,17 +117,7 @@ fn daemon_ended_peer_does_not_trigger_an_exit_message() {
 #[test]
 fn exited_watcher_does_not_receive_a_peer_exit_message() {
     let daemon = StartedDaemon::start();
-    daemon.detach(
-        &[
-            "--name",
-            "watcher",
-            "--harness",
-            "generic",
-            "--watch",
-            "peer",
-        ],
-        "exit 0",
-    );
+    start_watcher(&daemon, &["sh", "-c", "exit 0"]);
     wait_for_list_line(&daemon.home, "watcher", "exited(0)", "watcher did not exit");
     daemon.detach(&["--name", "peer", "--harness", "generic"], "exit 4");
     wait_for_list_line(&daemon.home, "peer", "exited(4)", "peer did not exit");
@@ -197,17 +181,7 @@ fn non_watching_session_stays_silent_when_peer_exits() {
 #[test]
 fn team_down_peer_does_not_trigger_an_exit_message() {
     let daemon = StartedDaemon::start();
-    daemon.detach_argv(&[
-        "--name",
-        "watcher",
-        "--harness",
-        "generic",
-        "--watch",
-        "peer",
-        "--",
-        "sleep",
-        "30",
-    ]);
+    start_watcher(&daemon, &["sleep", "30"]);
     start_running_peer(&daemon);
     let down = run(&daemon.home, &["team", "down", "--now", "peer"]);
     assert!(down.status.success(), "stderr: {}", stderr(&down));

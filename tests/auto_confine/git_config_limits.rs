@@ -7,6 +7,13 @@ fn assert_dry_run_cache_only(dirs: &Dirs) {
     assert!(stdout.contains("  grants: cache\n"), "{stdout}");
 }
 
+fn worktree_with_sibling_decoy(dirs: &Dirs) -> std::path::PathBuf {
+    let target = init_gitdir_target(dirs.project.path(), "meta/worktree");
+    std::fs::write(dirs.project.path().join("meta/config"), SSH_REMOTE_CONFIG)
+        .expect("sibling git config");
+    target
+}
+
 #[test]
 fn git_config_size_limit_accepts_65536_and_rejects_65537_bytes() {
     let dirs = Dirs::new();
@@ -82,10 +89,8 @@ async fn global_auto_rejects_oversized_worktree_git_config() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn global_auto_rejects_worktree_git_config_directory() {
     let (dirs, _daemon) = global_auto_dirs().await;
-    let target = init_gitdir_target(dirs.project.path(), "meta/worktree");
+    let target = worktree_with_sibling_decoy(&dirs);
     std::fs::create_dir(target.join("config")).expect("config directory");
-    std::fs::write(dirs.project.path().join("meta/config"), SSH_REMOTE_CONFIG)
-        .expect("sibling git config");
 
     assert_dry_run_cache_only(&dirs);
 }
@@ -93,12 +98,10 @@ async fn global_auto_rejects_worktree_git_config_directory() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn global_auto_rejects_worktree_git_config_symlink_to_directory() {
     let (dirs, _daemon) = global_auto_dirs().await;
-    let target = init_gitdir_target(dirs.project.path(), "meta/worktree");
+    let target = worktree_with_sibling_decoy(&dirs);
     std::fs::create_dir(target.join("config-directory")).expect("config directory");
     std::os::unix::fs::symlink("config-directory", target.join("config"))
         .expect("config directory symlink");
-    std::fs::write(dirs.project.path().join("meta/config"), SSH_REMOTE_CONFIG)
-        .expect("sibling git config");
 
     assert_dry_run_cache_only(&dirs);
 }
@@ -106,15 +109,13 @@ async fn global_auto_rejects_worktree_git_config_symlink_to_directory() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn global_auto_rejects_worktree_git_config_fifo_without_hanging() {
     let (dirs, _daemon) = global_auto_dirs().await;
-    let target = init_gitdir_target(dirs.project.path(), "meta/worktree");
+    let target = worktree_with_sibling_decoy(&dirs);
     let status = AsyncCommand::new("mkfifo")
         .arg(target.join("config"))
         .status()
         .await
         .expect("mkfifo");
     assert!(status.success(), "mkfifo status: {status}");
-    std::fs::write(dirs.project.path().join("meta/config"), SSH_REMOTE_CONFIG)
-        .expect("sibling git config");
 
     let project_arg = dirs
         .project
