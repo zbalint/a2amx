@@ -10,13 +10,13 @@ pub mod gateway_stack;
 pub mod pty;
 pub mod remote_fixture;
 
-use a2amx::client::Client;
+use a2amx::client::{AttachMode, Attachment, Client};
 use a2amx::confine::ConfineRequest;
 use a2amx::daemon::{Daemon, DaemonConfig};
-use a2amx::emulator::Screen;
+use a2amx::emulator::{Emulator, Screen, Size};
 use a2amx::harness::{Deliver, Harness};
 use a2amx::messaging::{Limits, RemoteMode, TeamScope};
-use a2amx::wire::{NewSession, Request, Response};
+use a2amx::wire::{NewSession, Request, Response, ServerFrame};
 use std::net::SocketAddr;
 use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
@@ -543,4 +543,46 @@ pub fn composer_is_ready(screen: &Screen) -> bool {
         && screen.cursor.visible
         && screen.cell(2, 0).ch == '❯'
         && screen.cell(3, 0).ch == '─'
+}
+
+/// Attach to `session` and return the `Attachment` once the composer is ready.
+pub async fn attach_ready(home: &Path, session: &str, size: Size, wait: Duration) -> Attachment {
+    let mut attachment = Client::connect(home)
+        .await
+        .unwrap()
+        .attach(session, false, size, AttachMode::Plain)
+        .await
+        .unwrap();
+    let mut mirror = Emulator::new(size);
+    let mirror = &mut mirror;
+    let ready = tokio::time::timeout(wait, async {
+        loop {
+            let Some(ServerFrame::Data(bytes)) = attachment.recv().await.unwrap() else {
+                panic!("fake exited")
+            };
+            mirror.feed(&bytes);
+            if composer_is_ready(&mirror.screen()) {
+                break;
+            }
+        }
+    })
+    .await;
+    if ready.is_err() {
+        let screen = mirror.screen();
+        let lines = (0..screen.size.rows)
+            .map(|row| {
+                let start = usize::from(row) * usize::from(screen.size.cols);
+                let end = start + usize::from(screen.size.cols);
+                screen.cells[start..end]
+                    .iter()
+                    .map(|cell| cell.ch)
+                    .collect::<String>()
+                    .trim_end_matches(' ')
+                    .to_owned()
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        panic!("timed out waiting for the ready composer; mirror screen:\n{lines}");
+    }
+    attachment
 }

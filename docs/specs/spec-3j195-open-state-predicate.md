@@ -89,3 +89,23 @@ and its post-change mutant checks use this command.
   hide the mutant: observe the queued message where no higher-priority hold applies.
 - A site with no seam is reported, not forced. The architect records it in
   `docs/verification-debt.md`; the developer does not edit that file.
+
+## Review record
+
+Models: architect Claude Sonnet 5.6; consultant Codex harness (model not stated in its report);
+developer planning and working Gemini Helium (Medium), no advisor stated; tester
+opencode-go/deepseek-v4.1-flash (OMP). BLOCKED/amend cycles: 0. The macro is tagged `engineering`
+by the consultant's review.
+
+| stage | who | problem | resolution |
+| --- | --- | --- | --- |
+| draft review | architect | the spec was locked and assigned without a consultant review while the consultant was unreachable | owner direction: held, then reviewed; every spec is now reviewed before lock |
+| draft review (after lock) | consultant | the test command left out `--test broker`, which already pins recovery, and did not warn against kills by a neighbouring path | Amendment 1 |
+| draft review (after lock) | consultant | a library unit test already pins earlier-message ordering; `--lib` was missing | Amendment 1; the developer dropped two duplicate tests |
+| architect review | architect | the shutdown test inlined its fixture and copied the composer-ready loop from `tests/delivery.rs` | `common::attach_ready`, a named fixture |
+| architect review | architect | that fixture copied `status` and the send code of the other one | one `TestSender` |
+| architect review | architect | the architect's mutant script mutated the wrong `insert_message` and `open_counts`, then reused a mutated base | the wrong run was discarded; the target lines were checked, and the tester's clean kills agree |
+
+The per-session `fail_open` site has no test seam and is in `docs/verification-debt.md`.
+`session::exit::tests::graceful_exit_holds_the_reset_guard_and_spaces_the_two_keys`, untouched here,
+failed once under load in a tester scratch run and passed five reruns.

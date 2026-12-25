@@ -470,13 +470,23 @@ fn migrate(connection: &mut Connection) -> Result<()> {
     }
 }
 
+/// The SQL form of `MessageState::is_open`.
+macro_rules! is_open_sql {
+    () => {
+        "state IN ('pending', 'delivering')"
+    };
+}
+
 fn recover(connection: &mut Connection, limits: &Limits, timestamp: u64) -> Result<()> {
     let transaction = connection.transaction()?;
     let timestamp = timestamp as i64;
     transaction.execute(
-        "UPDATE messages
+        concat!(
+            "UPDATE messages
             SET state = 'undeliverable', detail = 'daemon_restarted', updated_at = ?1
-          WHERE state IN ('pending', 'delivering')",
+          WHERE ",
+            is_open_sql!(),
+        ),
         params![timestamp],
     )?;
     transaction.execute(
@@ -493,9 +503,12 @@ fn recover(connection: &mut Connection, limits: &Limits, timestamp: u64) -> Resu
 fn insert_message(connection: &mut Connection, limits: &Limits, new: NewMessage) -> Result<i64> {
     let transaction = connection.transaction()?;
     let open_count: i64 = transaction.query_row(
-        "SELECT COUNT(*) FROM messages
+        concat!(
+            "SELECT COUNT(*) FROM messages
           WHERE boot = ?1 AND recipient_session = ?2
-            AND state IN ('pending', 'delivering')",
+            AND ",
+            is_open_sql!(),
+        ),
         params![new.boot, new.recipient_session],
         |row| row.get(0),
     )?;
@@ -706,16 +719,22 @@ fn fail_open(
     let timestamp = now() as i64;
     let changed = match session {
         Some(session) => transaction.execute(
-            "UPDATE messages
+            concat!(
+                "UPDATE messages
                 SET state = 'undeliverable', detail = ?1, updated_at = ?2
               WHERE boot = ?3 AND recipient_session = ?4
-                AND state IN ('pending', 'delivering')",
+                AND ",
+                is_open_sql!(),
+            ),
             params![detail, timestamp, boot, session],
         )?,
         None => transaction.execute(
-            "UPDATE messages
+            concat!(
+                "UPDATE messages
                 SET state = 'undeliverable', detail = ?1, updated_at = ?2
-              WHERE boot = ?3 AND state IN ('pending', 'delivering')",
+              WHERE boot = ?3 AND ",
+                is_open_sql!(),
+            ),
             params![detail, timestamp, boot],
         )?,
     };
@@ -786,12 +805,14 @@ fn list(
 }
 
 fn open_counts(connection: &mut Connection, boot: &str) -> Result<HashMap<String, u32>> {
-    let mut statement = connection.prepare(
+    let mut statement = connection.prepare(concat!(
         "SELECT recipient_session, COUNT(*)
            FROM messages
-          WHERE boot = ?1 AND state IN ('pending', 'delivering')
+          WHERE boot = ?1 AND ",
+        is_open_sql!(),
+        "
           GROUP BY recipient_session",
-    )?;
+    ))?;
     let mut rows = statement.query(params![boot])?;
     let mut counts = HashMap::new();
     while let Some(row) = rows.next()? {
@@ -810,15 +831,19 @@ fn open_system_message(
     subject: &str,
 ) -> Result<bool> {
     let open = connection.query_row(
-        "SELECT EXISTS (
+        concat!(
+            "SELECT EXISTS (
             SELECT 1
               FROM messages
              WHERE boot = ?1
                AND sender_session = 'daemon'
                AND recipient_session = ?2
                AND subject = ?3
-               AND state IN ('pending', 'delivering')
+               AND ",
+            is_open_sql!(),
+            "
         )",
+        ),
         params![boot, session, subject],
         |row| row.get(0),
     )?;
@@ -845,14 +870,18 @@ fn has_earlier_open(
     seq: i64,
 ) -> Result<bool> {
     let exists = connection.query_row(
-        "SELECT EXISTS (
+        concat!(
+            "SELECT EXISTS (
             SELECT 1
               FROM messages
              WHERE boot = ?1
                AND recipient_session = ?2
-               AND state IN ('pending', 'delivering')
+               AND ",
+            is_open_sql!(),
+            "
                AND seq < ?3
         )",
+        ),
         params![boot, session, seq],
         |row| row.get(0),
     )?;

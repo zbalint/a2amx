@@ -5,9 +5,9 @@ mod common;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use a2amx::client::{AttachMode, Attachment, Client};
+use a2amx::client::{Attachment, Client};
 use a2amx::daemon::Daemon;
-use a2amx::emulator::{Emulator, Size};
+use a2amx::emulator::Size;
 use a2amx::harness::{Deliver, Harness};
 use a2amx::wire::{
     Activity, ClientFrame, MessageInfo, NewSession, Request, Response, ServerFrame, SessionSummary,
@@ -97,49 +97,13 @@ impl Case {
     }
 
     async fn attach_ready(&self) -> Attachment {
-        let mut attachment = Client::connect(self.dir.path())
-            .await
-            .unwrap()
-            .attach(
-                &self.recipient,
-                false,
-                Size { cols: 40, rows: 10 },
-                AttachMode::Plain,
-            )
-            .await
-            .unwrap();
-        let mut mirror = Emulator::new(Size { cols: 40, rows: 10 });
-        let mirror = &mut mirror;
-        let ready = tokio::time::timeout(WAIT, async {
-            loop {
-                let Some(ServerFrame::Data(bytes)) = attachment.recv().await.unwrap() else {
-                    panic!("fake exited")
-                };
-                mirror.feed(&bytes);
-                if common::composer_is_ready(&mirror.screen()) {
-                    break;
-                }
-            }
-        })
-        .await;
-        if ready.is_err() {
-            let screen = mirror.screen();
-            let lines = (0..screen.size.rows)
-                .map(|row| {
-                    let start = usize::from(row) * usize::from(screen.size.cols);
-                    let end = start + usize::from(screen.size.cols);
-                    screen.cells[start..end]
-                        .iter()
-                        .map(|cell| cell.ch)
-                        .collect::<String>()
-                        .trim_end_matches(' ')
-                        .to_owned()
-                })
-                .collect::<Vec<_>>()
-                .join("\n");
-            panic!("timed out waiting for the ready composer; mirror screen:\n{lines}");
-        }
-        attachment
+        common::attach_ready(
+            self.dir.path(),
+            &self.recipient,
+            Size { cols: 40, rows: 10 },
+            WAIT,
+        )
+        .await
     }
 
     async fn ask(&self, request: Request) -> Result<Response, String> {

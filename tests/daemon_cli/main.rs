@@ -194,6 +194,7 @@ impl Drop for StartedDaemon {
 mod activity_notices;
 mod activity_start_reset;
 mod daemon_lifecycle;
+mod delivering_state;
 mod heartbeat;
 mod kill_and_down;
 mod notice_pins;
