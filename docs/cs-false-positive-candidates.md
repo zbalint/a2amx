@@ -294,8 +294,10 @@ No finding is left in the queue; what remains of it is exceptions E180 to E184.
 Open follow-up, no finding: `show_daemon` (`src/config/daemon_file.rs`) still zips `KEYS` with `loaded.sources` by
 position and ignores the name each source carries (spec 3j193 fixed only where the pairs are made).
 
-New since spec 3j193, awaiting the owner: `tests/daemon_cli/main.rs` String Heavy Function Arguments, a module ratio
-that the added daemon start options (`&[&str]`) pushed over the threshold.
+New since spec 3j193, this finding only (not the file or the rule): `tests/daemon_cli/main.rs:1` String Heavy Function
+Arguments, a module ratio that `start_daemon_with_info_log(home, extra_args: &[&str])` pushed over the threshold. The
+module's string arguments are CLI argument words and expected output, none an interchangeable domain value. The owner's
+assistant reviewed the signature and callers and would keep it (2026-12-25); not yet an approval by the owner.
 
 | Kind | Note |
 | --- | --- |
