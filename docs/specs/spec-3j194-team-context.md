@@ -79,3 +79,26 @@ Other functions in these files, `TeamUpTail`, the `team down` and `team reset` p
 | `start_planned_session` computes the cwd with the same expression as `session_cwd` | `team.rs` | read |
 | `common::new_session` differs from the test literal only in `rows`, `deliver`, `watch`, `activity` | `tests/common/mod.rs:32` | read |
 | `tests/daemon_cli` already imports `common` | `main.rs:4` | read |
+
+## Amendment 1 (2026-12-25, tests only): pin the team file's protection
+
+The tester found two survivors on code this spec moves, both there before the change: nothing fails
+if `start_planned_session` or `team_confine_plan` drops the team file, although the sandbox uses it
+to keep that file read-only (`protect_team_file`, `src/confine/builder.rs:299`). The tester's probe
+with a real confined launch wrote to the team file under the first mutant.
+
+Scope gains `tests/team/` (new tests, and a `mod` line if a new file is needed) and, only if a
+helper must be shared, `tests/common/mod.rs`. `src/` and the other diff files stay as they are.
+
+Two named tests, both with a confined team whose team file lies inside a writable directory:
+
+1. `team up --dry-run` prints the line `  protected: <canonical team file path>`.
+2. `team up --detach` launches a real confined session whose command tries to append to the team
+   file: the attempt is refused and the file is byte-for-byte unchanged. The test also shows that
+   the command ran (for example, it writes a result to another file in the same directory), so a
+   session that never started cannot pass it. Without `bwrap` it skips the way the other confined
+   tests do.
+
+Acceptance: both pass on the old `src/commands` (contract tests) and on the new; in a scratch copy,
+(b) makes test 1 fail, and `start_planned_session` passing `None` to `resolved_confine_request`
+makes test 2 fail. `cargo test --test team`, clippy and fmt pass.
