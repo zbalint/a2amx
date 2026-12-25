@@ -141,7 +141,6 @@ still under "Approved exceptions" are the review's false positives, with its rea
 | E5 | `src/store.rs:804` `open_system_message`, Code Duplication | open-state predicate (pending/delivering) duplicated; name it, keep both queries and plans | open |
 | E6 | `src/store.rs:839` `has_earlier_open`, Code Duplication | same predicate as E5; keep earlier-seq order | open |
 | E7 | `src/client.rs:155` `Client::attach`, Excess Number of Function Arguments (5) | bare `force` bool at call sites; named takeover option, wire and public API unchanged | open |
-| E8 | `src/commands/team/dry_run.rs:67` `dry_run_report`, Excess Number of Function Arguments (5) | home and origin travel together through team planning and launch; one named type | open |
 | E17 | `tests/status/styling_and_edges.rs:1` file level, Duplicated Assertion Blocks | same bar construction for three geometries; small labelled table | open |
 | E25 | `tests/prefix.rs:38` `formats_prefixes_and_round_trips`, Large Assertion Blocks (1) | split the round-trip property from the canonical and fallback format table | open; no longer reported since `1162e60`, the design point still stands |
 | E27 | `tests/prefix.rs:238` `status_line_command_survives_split_reads_and_flushes_input`, Large Assertion Blocks (1) | split prior-byte forwarding order from split prefix and resume | open; no longer reported since `1162e60`, the design point still stands |
@@ -179,7 +178,6 @@ still under "Approved exceptions" are the review's false positives, with its rea
 | E108 | `tests/slack/watch/credentials.rs:249` `watch_retries_a_non_fatal_error_code`, Code Duplication | as E107 | open |
 | E112 | `tests/quota/omp_usage_daemon.rs:332` `failed_omp_usage_poll_is_not_retried_every_check`, Code Duplication | OMP fake-session setup and cleanup repeated; narrow owned fixture | open |
 | E113 | `tests/quota/omp_usage_daemon.rs:492` `omp_wrapper_named_bun_is_not_polled`, Code Duplication | same fixture as E112; keep executable name and zero polls | open |
-| E115 | `tests/daemon_cli/activity_notices.rs:249` `daemon_new_session_activity_validation_rejects_invalid_requests`, Large Method (72) | `NewSession` literal repeats `new_session` defaults; struct update | open |
 | E116 | `tests/refs_and_list.rs:110` `kill_exited_removes_only_exited_sessions_and_frees_names`, Large Method (76) | named helper for the incidental detached-shell launch | open |
 | E117 | `tests/agy_plugin.rs:75` `Stub::new`, Large Method (98) | embedded fake CLI script and 16 replacements; a script fixture | open |
 | E118 | `tests/privilege.rs:85` `check_root_refusal`, Bumpy Road Ahead (2) | display name controls cleanup; typed case data, keep aggregation | open |
@@ -277,6 +275,8 @@ takes the team scope whole; `cs` still reports `resolve_limits` as long and `res
 | E71 | `1162e60` | state checked after each ignored key (spec 3j191) |
 | E181 | `1162e60` | category and channel tests split (spec 3j191) |
 | E133 | `212b801` | a named reset attempt replaces two adjacent name arguments (spec 3j193) |
+| E8 | `f57b4b2` | the root and the team file's location passed as one team value (spec 3j194) |
+| E115 | `f57b4b2` | the validation test takes its defaults from the shared helper (spec 3j194) |
 | E11, E12 | `404d7c4` | one rejects-then-recovers helper (spec 3j192) |
 | E15, E16 | `404d7c4` | one status-line command helper (spec 3j192) |
 | E44, E45 | `404d7c4` | one named pending-idle-notice prelude (spec 3j192) |
