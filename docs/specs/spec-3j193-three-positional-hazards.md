@@ -104,3 +104,34 @@ changelog (no user-visible change).
 | `resolve_agent_allow` has one caller | `rg resolve_agent_allow src` | probed |
 | `reset_audit` has four callers, all in `reset_session` | `daemon.rs:252,257,262,266` | probed |
 | the audit tests assert step and outcome only | `tests/daemon_cli/reset_audit.rs`, `tests/daemon_cli/main.rs:100-115` | read |
+
+## Amendment 1 (2026-12-25): wording, and the audit line pinned whole
+
+From a source review of this spec by the owner's assistant and from the tester pass. The three source
+changes of §2 to §4 are unchanged.
+
+- **§3 wording.** The caller passes the team scope as given (`scope`, not the per-session copy) and
+  `&session.name`, which at that point is already the prefixed name. Every diagnostic keeps naming
+  the prefixed name, and the checks keep their order.
+- **§4 wording.** The line's fields are `sender`, `target`, `outcome`, `step`, in that order. In the
+  unknown-session branch `target` is the reference as received; in the other three it is the
+  canonical address.
+- **§5.** Edit scope gains `tests/daemon_cli/main.rs` and `tests/daemon_cli/notice_pins.rs`, only for
+  this: `start_daemon_with_info_log` takes a second argument, extra `daemon start` options, passed by
+  its three callers (empty except in `reset_audit.rs`).
+  - `reset_audit.rs` starts its daemons with `--host-name host-a`.
+  - `reset_audit_names_the_sender_and_the_target` asserts that one line contains, contiguously,
+    `session reset attempt sender="admin" target="worker@host-a" outcome="not_ready" step=Some((1, 1))`
+    (adjust only the order of message and fields to what the old code prints, and report it).
+  - A second named test, `reset_audit_names_an_unknown_reference_as_it_was_given`: through the client
+    API (`Client::connect(&home)`, `reset("nobody")`; the CLI resolves names itself and never reaches
+    this branch), then one line contains
+    `sender="admin" target="nobody" outcome="unknown_session" step=None` contiguously.
+  - Both pass on the old `src/daemon.rs` (contract tests); show it in a scratch snapshot.
+- **§6.** `show_daemon` still zips `KEYS` with `loaded.sources` by position and ignores the carried
+  names. That is a separate open improvement; E56 covers the producer only.
+- **§7.** Test count: plus 2 in `daemon_cli`. Added mutants: (e) in `ResetAttempt::log`, write the
+  `target` field before `sender`; (f) in the unknown-session branch, pass `sender` as `target`. Both
+  survived the tests of the unamended spec.
+- **Claims correction.** The audit tests of the unamended tree assert the step, and an outcome only in
+  `tests/daemon_cli/reset.rs` (`step_timeout`), not on the gate rejection.
