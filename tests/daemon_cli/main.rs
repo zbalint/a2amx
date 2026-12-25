@@ -89,9 +89,12 @@ fn poll_until(
     }
 }
 
-fn start_daemon_with_info_log(home: &Path) {
+fn start_daemon_with_info_log(home: &Path, extra_args: &[&str]) {
     let mut started = a2amx(home, &["daemon", "start"]);
-    started.env("RUST_LOG", "info").env("NO_COLOR", "1");
+    started
+        .args(extra_args)
+        .env("RUST_LOG", "info")
+        .env("NO_COLOR", "1");
     let started = started.output().unwrap();
     assert!(started.status.success(), "stderr: {}", stderr(&started));
 }
@@ -163,7 +166,7 @@ impl StartedDaemon {
 
     fn start_with_info_log() -> Self {
         let started = Self::new_root();
-        start_daemon_with_info_log(&started.home);
+        start_daemon_with_info_log(&started.home, &[]);
         started
     }
 

@@ -135,3 +135,27 @@ changes of §2 to §4 are unchanged.
   survived the tests of the unamended spec.
 - **Claims correction.** The audit tests of the unamended tree assert the step, and an outcome only in
   `tests/daemon_cli/reset.rs` (`step_timeout`), not on the gate rejection.
+
+## Review record
+
+Models: architect Claude Sonnet 5.6; developer Gemini Helium (Medium), one model slot; tester
+`opencode-go/deepseek-v4.1-flash`. No independent spec review: the consultant's app-server was
+unreachable and the review request was never delivered. The owner's assistant gave a source review of
+the spec's substance after the lock; it is advice, not a peer review.
+BLOCKED/amend cycles: 0 (one amendment, before acceptance). All three source changes are
+`engineering` in the architect's judgement; no consultant confirmed the tags.
+
+| Found at | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| assistant review | owner's assistant | `show_daemon` still zips `KEYS` with the sources by position | recorded as a separate open item (ledger) |
+| assistant review | owner's assistant | §3's "before the per-session name change" could be read as applying to `session.name` | Amendment 1 |
+| assistant review, tester pass | assistant, tester | the new test did not pin the unknown-reference target; a mutant there survived | Amendment 1, second named test |
+| tester pass | tester | a swapped field order in the audit line survived | Amendment 1, one contiguous string |
+| tester pass | tester | the claim that the audit tests assert outcome was wrong for the gate rejection | corrected in Amendment 1 |
+| architect review | architect | the first tester plan and developer plan were gone from `target/scratch/3j193/` after the developer's second pass | noted; the reports carry their results |
+
+Mutants: all killed on the accepted tree. Spec's (a) to (d) and the tester's three further kills on
+the first pass; (e), (f) and one more on the amendment; the architect's two (resolved branches log
+the raw reference; one limit carries another's key). No survivor is left open.
+Architect checks on the accepted tree: `cargo test` 2380 passed, 0 failed, 3 ignored; clippy and fmt
+clean.

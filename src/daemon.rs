@@ -123,6 +123,24 @@ fn failed(code: &str, message: &str) -> Response {
     }
 }
 
+/// Who asked to reset which session, for the audit line every attempt leaves.
+struct ResetAttempt<'a> {
+    sender: &'a str,
+    target: &'a str,
+}
+
+impl ResetAttempt<'_> {
+    fn log(&self, outcome: &str, step: Option<(usize, usize)>) {
+        tracing::info!(
+            sender = self.sender,
+            target = self.target,
+            outcome,
+            step = ?step,
+            "session reset attempt"
+        );
+    }
+}
+
 impl Runtime {
     fn omp_usage_command(&self) -> Option<(String, Option<PathBuf>)> {
         self.sessions.snapshot().iter().find_map(|session| {
@@ -188,16 +206,6 @@ impl Runtime {
             .cloned()
     }
 
-    fn reset_audit(sender: &str, target: &str, outcome: &str, step: Option<(usize, usize)>) {
-        tracing::info!(
-            sender,
-            target,
-            outcome,
-            step = ?step,
-            "session reset attempt"
-        );
-    }
-
     fn reset_sender_label(&self, role: &Role) -> String {
         match role {
             Role::Admin => "admin".to_owned(),
@@ -249,21 +257,29 @@ impl Runtime {
     async fn reset_session(&self, role: &Role, reference: String) -> Response {
         let sender = self.reset_sender_label(role);
         let Some(target) = self.reset_target(&reference) else {
-            Self::reset_audit(&sender, &reference, messaging::code::UNKNOWN_SESSION, None);
+            ResetAttempt {
+                sender: &sender,
+                target: &reference,
+            }
+            .log(messaging::code::UNKNOWN_SESSION, None);
             return failed(messaging::code::UNKNOWN_SESSION, "unknown session");
         };
         let target_address = messaging::address(target.name(), &target.id().0, &self.host_name);
+        let attempt = ResetAttempt {
+            sender: &sender,
+            target: &target_address,
+        };
         if let Some((code, message)) = self.reset_refusal(role, &target) {
-            Self::reset_audit(&sender, &target_address, code, None);
+            attempt.log(code, None);
             return failed(code, message);
         }
         match target.reset_sequence().await {
             Ok(steps) => {
-                Self::reset_audit(&sender, &target_address, "ok", None);
+                attempt.log("ok", None);
                 Response::Reset { steps }
             }
             Err(error) => {
-                Self::reset_audit(&sender, &target_address, error.code, error.step);
+                attempt.log(error.code, error.step);
                 failed(error.code, &error.message)
             }
         }

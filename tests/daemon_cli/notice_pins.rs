@@ -64,7 +64,7 @@ async fn wait_for_activity_notice(admin: &mut Client, watcher_id: &str) {
 }
 
 async fn setup_activity_watcher(home: &Path) -> (Client, String) {
-    start_daemon_with_info_log(home);
+    start_daemon_with_info_log(home, &[]);
     assert_ok(run(
         home,
         &[

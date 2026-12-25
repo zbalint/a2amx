@@ -1,15 +1,11 @@
 use super::*;
 
-#[test]
-fn reset_audit_logs_step_one_of_one_on_gate_rejection() {
-    let dir = tempfile::tempdir().unwrap();
-    let home = dir.path().join("state");
-    let _cleanup = Cleanup(&home);
-    start_daemon_with_info_log(&home);
+fn start_daemon_with_unready_worker(home: &Path) {
+    start_daemon_with_info_log(home, &["--host-name", "host-a"]);
 
     // Fixture never enables bracketed paste so the step-1 gate rejects as not_ready.
     let created = run(
-        &home,
+        home,
         &[
             "new",
             "--detach",
@@ -25,6 +21,14 @@ fn reset_audit_logs_step_one_of_one_on_gate_rejection() {
         ],
     );
     assert!(created.status.success(), "stderr: {}", stderr(&created));
+}
+
+#[test]
+fn reset_audit_logs_step_one_of_one_on_gate_rejection() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().join("state");
+    let _cleanup = Cleanup(&home);
+    start_daemon_with_unready_worker(&home);
 
     let reset = run(&home, &["reset", "worker"]);
     assert!(!reset.status.success());
@@ -35,4 +39,42 @@ fn reset_audit_logs_step_one_of_one_on_gate_rejection() {
     );
 
     assert_reset_attempt_logged(&home, None, "Some((1, 1))");
+}
+
+#[test]
+fn reset_audit_names_the_sender_and_the_target() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().join("state");
+    let _cleanup = Cleanup(&home);
+    start_daemon_with_unready_worker(&home);
+
+    let reset = run(&home, &["reset", "worker"]);
+    assert!(!reset.status.success());
+
+    let log = std::fs::read_to_string(home.join("log/daemon.log")).unwrap();
+    assert!(
+        log.lines().any(|line| line.contains(
+            "session reset attempt sender=\"admin\" target=\"worker@host-a\" outcome=\"not_ready\" step=Some((1, 1))"
+        )),
+        "daemon.log:\n{log}"
+    );
+}
+
+#[tokio::test]
+async fn reset_audit_names_an_unknown_reference_as_it_was_given() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().join("state");
+    let _cleanup = Cleanup(&home);
+    start_daemon_with_info_log(&home, &["--host-name", "host-a"]);
+
+    let mut admin = a2amx::client::Client::connect(&home).await.unwrap();
+    assert!(admin.reset("nobody").await.is_err());
+
+    let log = std::fs::read_to_string(home.join("log/daemon.log")).unwrap();
+    assert!(
+        log.lines().any(|line| line.contains(
+            "session reset attempt sender=\"admin\" target=\"nobody\" outcome=\"unknown_session\" step=None"
+        )),
+        "daemon.log:\n{log}"
+    );
 }

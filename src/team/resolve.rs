@@ -20,12 +20,7 @@ pub(super) fn resolve_team_sessions(
         let original_name = session.name.clone();
         session.name = format!("{}-{original_name}", scope.name);
         let mut session_scope = scope.clone();
-        session_scope.agents = resolve_agent_allow(
-            &session.allow_agents,
-            &scope.name,
-            &session.name,
-            scope.private,
-        )?;
+        session_scope.agents = resolve_agent_allow(&session.allow_agents, scope, &session.name)?;
         session.team = Some(session_scope);
         let context = ReferenceContext {
             base_names: &base_names,
@@ -67,14 +62,13 @@ fn resolve_agent_allow_entry(
 
 fn resolve_agent_allow(
     entries: &[String],
-    own_team: &str,
+    scope: &TeamScope,
     session_name: &str,
-    private: bool,
 ) -> anyhow::Result<Vec<String>> {
     if entries.is_empty() {
         return Ok(Vec::new());
     }
-    if !private {
+    if !scope.private {
         bail!("session {session_name}: allow_agents needs a private team");
     }
     if entries.len() > 16 {
@@ -83,7 +77,7 @@ fn resolve_agent_allow(
     let mut seen = HashSet::with_capacity(entries.len());
     let mut agents = Vec::with_capacity(entries.len());
     for entry in entries {
-        let resolved = resolve_agent_allow_entry(entry, own_team, session_name)?;
+        let resolved = resolve_agent_allow_entry(entry, &scope.name, session_name)?;
         if !seen.insert(resolved.clone()) {
             bail!("session {session_name}: allow_agents entry {entry:?} is repeated");
         }

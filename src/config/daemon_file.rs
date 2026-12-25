@@ -264,14 +264,17 @@ fn read_daemon_file(path: &Path) -> anyhow::Result<FileConfig> {
         .map(|file| file.unwrap_or_default())
 }
 
+type KeySource = (&'static str, Source);
+
 fn resolve_counter(
     path: &Path,
     key: &'static str,
     default: u32,
     value: Option<u32>,
-) -> anyhow::Result<(u32, Source)> {
+) -> anyhow::Result<(u32, KeySource)> {
     let value = parse_counter(path, key, value)?;
-    Ok(resolve(default, value, None))
+    let (value, source) = resolve(default, value, None);
+    Ok((value, (key, source)))
 }
 
 fn resolve_seconds(
@@ -279,13 +282,14 @@ fn resolve_seconds(
     key: &'static str,
     default: u64,
     text: Option<&str>,
-) -> anyhow::Result<(u64, Source)> {
+) -> anyhow::Result<(u64, KeySource)> {
     let value = parse_limited_duration(path, key, text, DurationRule::WholeSeconds)?
         .map(|value| value.as_secs());
-    Ok(resolve(default, value, None))
+    let (value, source) = resolve(default, value, None);
+    Ok((value, (key, source)))
 }
 
-fn resolve_limits(path: &Path, file: FileLimits) -> anyhow::Result<(Limits, [Source; 10])> {
+fn resolve_limits(path: &Path, file: FileLimits) -> anyhow::Result<(Limits, [KeySource; 10])> {
     let defaults = Limits::default();
     let (max_pending_per_recipient, pending_source) = resolve_counter(
         path,
@@ -424,15 +428,14 @@ pub fn load_daemon(layout: &Layout, overrides: &Overrides) -> anyhow::Result<Loa
         away_secs,
         ..limits
     };
-    let sources = KEYS
-        .iter()
-        .zip(
-            [listen_source, host_source, away_source]
-                .into_iter()
-                .chain(limit_sources),
-        )
-        .map(|(key, source)| (key.name, source))
-        .collect();
+    let sources = [
+        ("listen", listen_source),
+        ("host_name", host_source),
+        ("owner_away", away_source),
+    ]
+    .into_iter()
+    .chain(limit_sources)
+    .collect();
     Ok(LoadedDaemon {
         settings: DaemonSettings {
             listen,
