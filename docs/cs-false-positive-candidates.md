@@ -155,9 +155,9 @@ still under "Approved exceptions" are the review's false positives, with its rea
 | E53 | `tests/agy_wiring.rs:258` `trusted_workspaces_include_canonical_dot_paths`, Code Duplication | as E52; keep the canonical dot path | open |
 | E54 | `tests/daemon_cli/peer_exit_watch.rs:104` `daemon_ended_peer_does_not_trigger_an_exit_message`, Code Duplication | watcher configuration and peer shared with E55 | open |
 | E55 | `tests/daemon_cli/peer_exit_watch.rs:199` `team_down_peer_does_not_trigger_an_exit_message`, Code Duplication | as E54; explicit team down and no delivery | open |
-| E58 | `tests/common/pty.rs:359` in `drop`, Complex Conditional | unwrap, into_inner, drop chain equals dropping the taken Arc; keep order before the reader join | open |
-| E59 | `tests/daemon_cli/main.rs:66` in `screen_contains_until`, Complex Conditional | share the failed-command, poll, timeout loop with E60 | open |
-| E60 | `tests/daemon_cli/screen.rs:8` in `assert_screen`, Complex Conditional | as E59; keep equality versus contains and the diagnostics | open |
+| E58 | `tests/common/pty.rs:359` in `drop`, Complex Conditional | unwrap, into_inner, drop chain equals dropping the taken Arc; keep order before the reader join | fixed by spec 3j196 |
+| E59 | `tests/daemon_cli/main.rs:66` in `screen_contains_until`, Complex Conditional | share the failed-command, poll, timeout loop with E60 | fixed by spec 3j196 |
+| E60 | `tests/daemon_cli/screen.rs:8` in `assert_screen`, Complex Conditional | as E59; keep equality versus contains and the diagnostics | fixed by spec 3j196 |
 | E63 | `tests/messaging/limits_and_envelopes.rs:40` `message_validation_uses_spec_precedence_and_codes`, Large Assertion Blocks (1) | separate rejected inputs, accepted boundaries and exact envelope text | open |
 | E64 | `tests/messaging/limits_and_envelopes.rs:153` `envelope_rendering_and_paste_are_byte_exact`, Large Assertion Blocks (1) | rendering, paste, escape and origin are independent interfaces; keep byte goldens | open |
 | E67 | `tests/messaging/limits_and_envelopes.rs:259` `bot_origin_and_envelope_are_exact`, Large Assertion Blocks (1) | sender classification does not feed explicit bot rendering; separate tests | open |

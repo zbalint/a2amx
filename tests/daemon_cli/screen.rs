@@ -2,14 +2,9 @@ use super::*;
 
 #[track_caller]
 fn assert_screen(home: &Path, args: &[&str], expected: &str) {
-    let deadline = Instant::now() + Duration::from_secs(10);
-    let output = loop {
-        let output = run(home, args);
-        if !output.status.success() || stdout(&output) == expected || Instant::now() >= deadline {
-            break output;
-        }
-        std::thread::sleep(Duration::from_millis(20));
-    };
+    let output = poll_until(home, args, Duration::from_secs(10), |output| {
+        !output.status.success() || stdout(output) == expected
+    });
     assert!(output.status.success(), "stderr: {}", stderr(&output));
     assert_eq!(stdout(&output), expected);
 }

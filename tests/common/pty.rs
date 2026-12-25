@@ -356,12 +356,8 @@ impl PtyHarness {
 impl Drop for PtyHarness {
     fn drop(&mut self) {
         drop(self.writer.take());
-        if let Some(pty) = self.pty.take()
-            && let Ok(pty) = Arc::try_unwrap(pty)
-            && let Ok(pty) = pty.into_inner()
-        {
-            drop(pty);
-        }
+        // Release the PTY before joining so a live child cannot keep the reader blocked.
+        drop(self.pty.take());
         if let Some(reader) = self.reader.take() {
             let _ = reader.join();
         }

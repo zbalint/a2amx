@@ -60,29 +60,21 @@ fn assert_one_open_message(home: &Path, session: &str, is_notice: impl Fn(&str) 
 }
 
 fn screen_contains_until(home: &Path, args: &[&str], expected: &str) -> Output {
-    let deadline = Instant::now() + Duration::from_secs(10);
-    loop {
-        let output = run(home, args);
-        if !output.status.success()
-            || stdout(&output).contains(expected)
-            || Instant::now() >= deadline
-        {
-            return output;
-        }
-        std::thread::sleep(Duration::from_millis(20));
-    }
+    poll_until(home, args, Duration::from_secs(10), |output| {
+        !output.status.success() || stdout(output).contains(expected)
+    })
 }
 
 fn poll_until(
     home: &Path,
     args: &[&str],
     timeout: Duration,
-    done: impl Fn(&str) -> bool,
+    done: impl Fn(&Output) -> bool,
 ) -> Output {
     let deadline = Instant::now() + timeout;
     loop {
         let output = run(home, args);
-        if done(&stdout(&output)) || Instant::now() >= deadline {
+        if done(&output) || Instant::now() >= deadline {
             return output;
         }
         std::thread::sleep(Duration::from_millis(100));

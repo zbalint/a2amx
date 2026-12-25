@@ -81,3 +81,25 @@ changelog.
 | the reader owns a cloned master and treats a zero read or `EIO` as end of file; a descendant holding the slave can delay that | `tests/common/pty.rs:371-386` | read |
 | the stop and deadline survivors are already recorded | `docs/verification-debt.md:75` | read |
 | the two mutants are caught by the named tests | predicted | not run |
+
+## Review record
+
+Models: architect Claude Sonnet 5.6; consultant Codex harness (model not stated in its report);
+developer planning and working Gemini Helium (Medium), no advisor stated; tester
+opencode-go/deepseek-v4.1-flash (OMP). BLOCKED/amend cycles: 0. Both simplifications are tagged
+`engineering` by the consultant. Final run by the architect: 2387 passed, 0 failed, 3 ignored;
+CodeScene 179 to 176, nothing added.
+
+| stage | who | problem | resolution |
+| --- | --- | --- | --- |
+| draft review | consultant | the draft made `poll_until` stop on every failed command, which the activity tests retry | the caller's predicate decides; one 100 ms interval |
+| draft review | consultant | mutant recipes would have looked green: no compile excluded, no bound under the fixture child's sleep; "one loop" overstated | recipes rewritten, scope of the claim narrowed |
+| draft review, second | consultant | the end-of-file claim for the PTY reader was too strong; a borrow trap in an activity closure | wording and instruction added before lock |
+| implementation | architect | the developer went idle twice without a report and its mutant runs were cancelled by the prompts | mutants handed to the tester |
+| tester pass | tester | §5 expected the no-deadline mutant to survive; it hangs `team_up_forwards_watch_entries`, which never sees the notice it waits for | pre-existing weak test, in `docs/verification-debt.md`; next spec |
+| tester pass | tester | the developer's scratch builds shared `target/`; the tester's shell still pointed at an older spec's target directory | package cleaned in both before the checkout runs |
+
+Survivors: ignoring the deadline is caught only by that hang; dropping either failed-command term,
+`contains` in `assert_screen` and (architect) returning on the first output in `assert_screen`
+survive, one row in `docs/verification-debt.md`. Returning on the first output in
+`screen_contains_until` is caught by the heartbeat tests.

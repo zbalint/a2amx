@@ -110,8 +110,9 @@ fn activity_notices_report_peer_transitions_once_in_order() {
         &daemon.home,
         &["screen", "w"],
         Duration::from_secs(30),
-        |text| {
-            let complete_messages = activity_notices(text);
+        |output| {
+            let text = stdout(output);
+            let complete_messages = activity_notices(&text);
             needles.iter().all(|needle| {
                 complete_messages
                     .iter()
@@ -165,8 +166,9 @@ fn starting_peers_send_no_activity_notice_until_they_work() {
         &daemon.home,
         &["screen", "w"],
         Duration::from_secs(60),
-        |text| {
-            activity_notices(text)
+        |output| {
+            let text = stdout(output);
+            activity_notices(&text)
                 .into_iter()
                 .any(|notice| notice.contains("- b: idle (was working"))
         },
@@ -217,7 +219,7 @@ fn held_activity_delivery_keeps_at_most_one_open_message() {
         &daemon.home,
         &["messages", "--session", "w"],
         Duration::from_secs(30),
-        |text| text.contains("activity"),
+        |output| stdout(output).contains("activity"),
     );
     assert!(messages.status.success(), "stderr: {}", stderr(&messages));
     assert_one_open_message(&daemon.home, "w", |line| {
