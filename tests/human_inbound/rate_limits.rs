@@ -121,6 +121,23 @@ async fn inbound_queue_full_does_not_consume_the_rate_window() {
     fx.shutdown().await;
 }
 
+async fn third_owner_send(
+    limits: Limits,
+    scope: &str,
+    sender_name: &str,
+    third_body: &str,
+) -> Option<Response> {
+    let mut fx = RemoteFixture::start(limits, scope).await?;
+    let (_session, mut sender) = fx.sender(sender_name, RemoteMode::Send).await;
+    let _gateway = fx.pair().await;
+    for body in ["first", "second"] {
+        accepted_id(send_to_owner(&mut sender, "Request", body).await);
+    }
+    let response = send_to_owner(&mut sender, "Request", third_body).await;
+    fx.shutdown().await;
+    Some(response)
+}
+
 #[tokio::test]
 async fn one_agent_outbound_window_refuses_its_third_message() {
     let limits = Limits {
@@ -128,17 +145,12 @@ async fn one_agent_outbound_window_refuses_its_third_message() {
         human_outbound_per_minute: 30,
         ..Limits::default()
     };
-    let Some(mut fx) = RemoteFixture::start(limits, "outbound-rate-team").await else {
+    let Some(response) =
+        third_owner_send(limits, "outbound-rate-team", "outbound-rate-agent", "third").await
+    else {
         return;
     };
-    let (_session, mut sender) = fx.sender("outbound-rate-agent", RemoteMode::Send).await;
-    let _gateway = fx.pair().await;
-    for body in ["first", "second"] {
-        accepted_id(send_to_owner(&mut sender, "Request", body).await);
-    }
-    let response = send_to_owner(&mut sender, "Request", "third").await;
     assert_refused(response, code::RATE_LIMITED, "sender rate limit reached");
-    fx.shutdown().await;
 }
 
 #[tokio::test]
@@ -174,19 +186,17 @@ async fn outbound_refusal_prefers_sender_when_both_windows_are_full() {
         human_outbound_per_minute: 2,
         ..Limits::default()
     };
-    let Some(mut fx) = RemoteFixture::start(limits, "outbound-precedence-team").await else {
+    let Some(response) = third_owner_send(
+        limits,
+        "outbound-precedence-team",
+        "outbound-precedence-agent",
+        "both windows full",
+    )
+    .await
+    else {
         return;
     };
-    let (_session, mut sender) = fx
-        .sender("outbound-precedence-agent", RemoteMode::Send)
-        .await;
-    let _gateway = fx.pair().await;
-    for body in ["first", "second"] {
-        accepted_id(send_to_owner(&mut sender, "Request", body).await);
-    }
-    let response = send_to_owner(&mut sender, "Request", "both windows full").await;
     assert_refused(response, code::RATE_LIMITED, "sender rate limit reached");
-    fx.shutdown().await;
 }
 
 #[tokio::test]

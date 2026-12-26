@@ -67,3 +67,17 @@ Other tests (sibling reconnect tests differ in connection count, hello or config
 | the three reconnect tests share the two-connection script, differing in trigger and envelope | `reconnect.rs` | read (trial diff) |
 | the shape clears the four findings and adds none | `cs check` in scratch | probed by developer |
 | the trial passes `slack` (97) and `human_inbound` (55), fmt and clippy on those targets | scratch trial | probed by developer |
+
+## Review record
+
+Models: architect Claude Sonnet 5.6; consultant Codex harness (model not stated in its report);
+developer planning and working Gemini Helium (Medium), no advisor stated; tester
+opencode-go/deepseek-v4.1-flash (OMP). BLOCKED cycles: 0. Both helpers are tagged `engineering` by
+the consultant. Final run by the architect: 2387 passed, 0 failed, 3 ignored; fmt and clippy clean;
+CodeScene 162 to 158, no new finding. All mutants caught (tester: the four of section 5; architect:
+the window check `>=` made `>`, which failed both rate tests).
+
+| stage | who | problem | resolution |
+| --- | --- | --- | --- |
+| trial | developer | setup-only helpers did not clear the rate or bot-reply findings; a longer bot-reply helper raised Excess Number of Function Arguments | rate tests share the third send too; E167 and E168 left open |
+| draft review | consultant | the mutants lacked expected observations, and the rate tests skip silently without `bwrap` | section 5 names each source line and observation; a skip counts as not run |

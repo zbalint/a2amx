@@ -207,12 +207,12 @@ still under "Approved exceptions" are the review's false positives, with its rea
 | E162 | `tests/quota/daemon_limits.rs:24` `status_line_session_sized`, Excess Number of Function Arguments (5) | one script-plus-geometry screen sample | open |
 | E163 | `tests/daemon/attach_streams.rs:1` file level, Low Cohesion (approved 2026-12-24 at `f5c25c8`) | raw protocol geometry separate from takeover, backpressure, render, exit | open |
 | E164 | `tests/daemon/attach_streams.rs:1` file level, Overall Function Size (approved 2026-12-24 at `f5c25c8`) | share the attach success setup | open |
-| E165 | `tests/slack/watch/reconnect.rs:23` Code Duplication (approved 2026-12-24, line at `17df600`) | share the recovery server script | open |
-| E166 | `tests/slack/watch/reconnect.rs:440` Code Duplication (approved 2026-12-24, line at `17df600`) | as E165; keep the trigger | open |
-| E167 | `tests/human_inbound/bot_reply.rs:156` Code Duplication (approved 2026-12-24, line at `17df600`) | share the send-limit setup with E168 | open |
-| E168 | `tests/human_inbound/bot_reply.rs:231` Code Duplication (approved 2026-12-24, line at `17df600`) | as E167 | open |
-| E169 | `tests/human_inbound/rate_limits.rs:125` Code Duplication (approved 2026-12-24, line at `17df600`) | share the third-owner-send steps | open |
-| E170 | `tests/human_inbound/rate_limits.rs:170` Code Duplication (approved 2026-12-24, line at `17df600`) | as E169; keep both windows and the code | open |
+| E165 | `tests/slack/watch/reconnect.rs:23` Code Duplication (approved 2026-12-24, line at `17df600`) | share the recovery server script | fixed by spec 3j201 |
+| E166 | `tests/slack/watch/reconnect.rs:440` Code Duplication (approved 2026-12-24, line at `17df600`) | as E165; keep the trigger | fixed by spec 3j201 |
+| E167 | `tests/human_inbound/bot_reply.rs:156` Code Duplication (approved 2026-12-24, line at `17df600`) | share the send-limit setup with E168; spec 3j201 trials: four helper shapes left the finding or raised a new one | open |
+| E168 | `tests/human_inbound/bot_reply.rs:231` Code Duplication (approved 2026-12-24, line at `17df600`) | as E167; spec 3j201 trials: four helper shapes left the finding or raised a new one | open |
+| E169 | `tests/human_inbound/rate_limits.rs:125` Code Duplication (approved 2026-12-24, line at `17df600`) | share the third-owner-send steps | fixed by spec 3j201 |
+| E170 | `tests/human_inbound/rate_limits.rs:170` Code Duplication (approved 2026-12-24, line at `17df600`) | as E169; keep both windows and the code | fixed by spec 3j201 |
 | E171 | `tests/slack/bots.rs:89` Code Duplication (approved 2026-12-24, line at `17df600`) | human sentinel repeated; named fixture | open |
 | E172 | `tests/slack/bots.rs:163` Code Duplication (approved 2026-12-24, line at `17df600`) | as E171 | open |
 | E173 | `tests/slack/bots.rs:274` Code Duplication (approved 2026-12-24, line at `17df600`) | repeated actor and envelope construction; keep raw literals | open |

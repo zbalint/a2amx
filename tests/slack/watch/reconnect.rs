@@ -1,6 +1,7 @@
 use std::time::Instant;
 
 use futures_util::SinkExt;
+use tokio_tungstenite::WebSocketStream;
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::tungstenite::protocol::CloseFrame;
 use tokio_tungstenite::tungstenite::protocol::frame::Frame;
@@ -19,33 +20,47 @@ async fn assert_delivers_after_one_reconnect(ws_url: &str, expected_text: &str) 
     assert_eq!(connections_opened(&http), 2);
 }
 
+async fn reconnect_server<F, Fut>(recovery: Value, first_connection: F) -> WsFake
+where
+    F: Fn(WebSocketStream<tokio::net::TcpStream>) -> Fut + Send + Sync + Clone + 'static,
+    Fut: std::future::Future<Output = ()> + Send + 'static,
+{
+    ws_fake(2, move |index, mut socket| {
+        let first_connection = first_connection.clone();
+        let recovery = recovery.clone();
+        async move {
+            send_json(&mut socket, json!({"type": "hello"})).await;
+            if index == 0 {
+                first_connection(socket).await;
+                return;
+            }
+            send_json(&mut socket, recovery).await;
+            let _ = next_json(&mut socket).await;
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+}
+
 #[tokio::test]
 async fn watch_reconnects_after_a_disconnect_envelope_with_a_new_url() {
-    let ws = ws_fake(2, |index, mut socket| async move {
-        send_json(&mut socket, json!({"type": "hello"})).await;
-        if index == 0 {
+    let ws = reconnect_server(
+        message_envelope(
+            "E2",
+            "U12345678",
+            "C12345678",
+            "second",
+            "1503435956.000247",
+        ),
+        |mut socket| async move {
             send_json(
                 &mut socket,
                 json!({"type": "disconnect", "reason": "warning"}),
             )
             .await;
             tokio::time::sleep(Duration::from_secs(2)).await;
-            return;
-        }
-        send_json(
-            &mut socket,
-            message_envelope(
-                "E2",
-                "U12345678",
-                "C12345678",
-                "second",
-                "1503435956.000247",
-            ),
-        )
-        .await;
-        let _ = next_json(&mut socket).await;
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    })
+        },
+    )
     .await;
     assert_delivers_after_one_reconnect(&ws.url, "second").await;
 }
@@ -438,9 +453,15 @@ async fn watch_times_out_connect_plus_hello() {
 
 #[tokio::test]
 async fn watch_reconnects_on_oversized_frame() {
-    let ws = ws_fake(2, |index, mut socket| async move {
-        send_json(&mut socket, json!({"type": "hello"})).await;
-        if index == 0 {
+    let ws = reconnect_server(
+        message_envelope(
+            "E1",
+            "U12345678",
+            "C12345678",
+            "after_oversized",
+            "1503435956.000002",
+        ),
+        |mut socket| async move {
             let huge = "a".repeat(1024 * 1024 + 1024);
             send_json(
                 &mut socket,
@@ -448,31 +469,23 @@ async fn watch_reconnects_on_oversized_frame() {
             )
             .await;
             tokio::time::sleep(Duration::from_secs(1)).await;
-            return;
-        }
-        send_json(
-            &mut socket,
-            message_envelope(
-                "E1",
-                "U12345678",
-                "C12345678",
-                "after_oversized",
-                "1503435956.000002",
-            ),
-        )
-        .await;
-        let _ = next_json(&mut socket).await;
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    })
+        },
+    )
     .await;
     assert_delivers_after_one_reconnect(&ws.url, "after_oversized").await;
 }
 
 #[tokio::test]
 async fn watch_reconnects_on_an_oversized_fragmented_message() {
-    let ws = ws_fake(2, |index, mut socket| async move {
-        send_json(&mut socket, json!({"type": "hello"})).await;
-        if index == 0 {
+    let ws = reconnect_server(
+        message_envelope(
+            "E1",
+            "U12345678",
+            "C12345678",
+            "after_fragmented",
+            "1503435956.000002",
+        ),
+        |mut socket| async move {
             let huge = "a".repeat(1024 * 1024 + 1024);
             let payload =
                 message_envelope("E0", "U12345678", "C12345678", &huge, "1503435956.000001")
@@ -496,22 +509,8 @@ async fn watch_reconnects_on_an_oversized_fragmented_message() {
                 )))
                 .await;
             tokio::time::sleep(Duration::from_secs(1)).await;
-            return;
-        }
-        send_json(
-            &mut socket,
-            message_envelope(
-                "E1",
-                "U12345678",
-                "C12345678",
-                "after_fragmented",
-                "1503435956.000002",
-            ),
-        )
-        .await;
-        let _ = next_json(&mut socket).await;
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    })
+        },
+    )
     .await;
     assert_delivers_after_one_reconnect(&ws.url, "after_fragmented").await;
 }
