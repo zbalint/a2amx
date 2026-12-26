@@ -51,28 +51,38 @@ async fn watch_is_fatal_for_a_rejected_bot_token_at_auth_test() {
     assert_eq!(connections_opened(&http), 0);
 }
 
-#[tokio::test]
-async fn watch_treats_ratelimited_and_server_errors_as_transient() {
+async fn event_text_after_retries(
+    text: &str,
+    auth_failures: Vec<HttpReply>,
+    open_failures: Vec<HttpReply>,
+) -> String {
     let server = acking_server(vec![message_envelope(
         "E1",
         "U12345678",
         "C12345678",
-        "after_outage",
+        text,
         "1503435956.000247",
     )])
     .await;
-    let http = http_fake(vec![
-        HttpReply::text(500, "err"),
-        reply_error("ratelimited"),
-        auth_ok(),
-        reply_error("ratelimited"),
-        HttpReply::text(500, "err"),
-        open_ok(server.ws_url()),
-    ]);
+    let mut replies = auth_failures;
+    replies.push(auth_ok());
+    replies.extend(open_failures);
+    replies.push(open_ok(server.ws_url()));
+    let http = http_fake(replies);
     let slack = slack_for_watch(&http.base);
     let mut watch = slack.watch();
-    let event = next_event(&mut watch).await;
-    assert_eq!(event.text, "after_outage");
+    next_event(&mut watch).await.text
+}
+
+#[tokio::test]
+async fn watch_treats_ratelimited_and_server_errors_as_transient() {
+    let text = event_text_after_retries(
+        "after_outage",
+        vec![HttpReply::text(500, "err"), reply_error("ratelimited")],
+        vec![reply_error("ratelimited"), HttpReply::text(500, "err")],
+    )
+    .await;
+    assert_eq!(text, "after_outage");
 }
 
 #[test]
@@ -247,22 +257,11 @@ async fn watch_is_fatal_for_all_nine_fatal_codes_at_open_connection() {
 
 #[tokio::test]
 async fn watch_retries_a_non_fatal_error_code() {
-    let server = acking_server(vec![message_envelope(
-        "E1",
-        "U12345678",
-        "C12345678",
+    let text = event_text_after_retries(
         "retried",
-        "1503435956.000247",
-    )])
+        vec![reply_error("internal_error")],
+        vec![reply_error("internal_error")],
+    )
     .await;
-    let http = http_fake(vec![
-        reply_error("internal_error"),
-        auth_ok(),
-        reply_error("internal_error"),
-        open_ok(server.ws_url()),
-    ]);
-    let slack = slack_for_watch(&http.base);
-    let mut watch = slack.watch();
-    let event = next_event(&mut watch).await;
-    assert_eq!(event.text, "retried");
+    assert_eq!(text, "retried");
 }

@@ -174,10 +174,10 @@ still under "Approved exceptions" are the review's false positives, with its rea
 | E94 | `tests/delivery.rs:797` `two_rejections_retire_one_message_and_allow_the_next`, Large Assertion Blocks (1) | name the terminal rejection verdict and shared retry prelude | open |
 | E95 | `tests/delivery.rs:873` `three_corruptions_hold_until_release_even_after_human_submit`, Large Assertion Blocks (1) | shared retry and verdict, id parameter instead of string substitution | open |
 | E96 | `tests/discord/rest.rs:125` `rest_rejects_path_injection_and_oversized_text_without_requests`, Large Assertion Blocks (1) | invalid channel, name and text are separate contracts | open |
-| E107 | `tests/slack/watch/credentials.rs:55` `watch_treats_ratelimited_and_server_errors_as_transient`, Code Duplication | share recovery plumbing and error script with E108 | open |
-| E108 | `tests/slack/watch/credentials.rs:249` `watch_retries_a_non_fatal_error_code`, Code Duplication | as E107 | open |
-| E112 | `tests/quota/omp_usage_daemon.rs:332` `failed_omp_usage_poll_is_not_retried_every_check`, Code Duplication | OMP fake-session setup and cleanup repeated; narrow owned fixture | open |
-| E113 | `tests/quota/omp_usage_daemon.rs:492` `omp_wrapper_named_bun_is_not_polled`, Code Duplication | same fixture as E112; keep executable name and zero polls | open |
+| E107 | `tests/slack/watch/credentials.rs:55` `watch_treats_ratelimited_and_server_errors_as_transient`, Code Duplication | share recovery plumbing and error script with E108 | fixed by spec 3j200 |
+| E108 | `tests/slack/watch/credentials.rs:249` `watch_retries_a_non_fatal_error_code`, Code Duplication | as E107 | fixed by spec 3j200 |
+| E112 | `tests/quota/omp_usage_daemon.rs:332` `failed_omp_usage_poll_is_not_retried_every_check`, Code Duplication | OMP fake-session setup and cleanup repeated; narrow owned fixture | fixed by spec 3j200 |
+| E113 | `tests/quota/omp_usage_daemon.rs:492` `omp_wrapper_named_bun_is_not_polled`, Code Duplication | same fixture as E112; keep executable name and zero polls | fixed by spec 3j200 |
 | E116 | `tests/refs_and_list.rs:110` `kill_exited_removes_only_exited_sessions_and_frees_names`, Large Method (76) | named helper for the incidental detached-shell launch | open |
 | E117 | `tests/agy_plugin.rs:75` `Stub::new`, Large Method (98) | embedded fake CLI script and 16 replacements; a script fixture | open |
 | E118 | `tests/privilege.rs:85` `check_root_refusal`, Bumpy Road Ahead (2) | display name controls cleanup; typed case data, keep aggregation | open |

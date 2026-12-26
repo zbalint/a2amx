@@ -67,3 +67,18 @@ ledger, changelog.
 | the shape clears the four rows and adds nothing | scratch trial, `cs check` | probed |
 | a `ratelimited`/`internal_error` mutant at `src/slack/watch.rs:304`, a retried poll at `src/daemon/omp_usage.rs:63`, `bun` at `src/daemon.rs:151-157`, `--redact` at `omp_usage.rs:89`, group kill at `:122` | source | read by consultant, not run |
 | the trial passes `quota` (60) and `slack` (97) | scratch trial | probed |
+
+## Review record
+
+Models: architect Claude Sonnet 5.6; consultant Codex harness (model not stated in its report);
+developer planning and working Gemini Helium (Medium), no advisor stated; tester
+opencode-go/deepseek-v4.1-flash (OMP). BLOCKED cycles: 0. Both helpers are tagged `engineering` by
+the consultant. Final run by the architect: 2387 passed, 0 failed, 3 ignored; fmt and clippy clean;
+CodeScene 166 to 162, no new finding. All mutants caught (tester: the six of section 5; architect:
+an `apps.connections.open` error made fatal, which failed both Slack retry tests).
+
+| stage | who | problem | resolution |
+| --- | --- | --- | --- |
+| trial | developer | the OMP helper with a session-name parameter raised a new String Heavy finding; no test reads the name | parameter dropped before the draft |
+| draft review | consultant | the fixture's field order put the directories ahead of the daemon, reversing cleanup when a test fails | fields ordered `id, admin, daemon, _daemon_dir, fake_dir` in the spec |
+| tester pass | tester | restoring a mutated file with `cp -p` kept the old timestamp and cargo reused the mutant binary, so one clean rerun failed | sources touched, package rebuilt; not a finding in the diff |

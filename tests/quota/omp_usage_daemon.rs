@@ -320,55 +320,54 @@ async fn send_message_uses_recipient_omp_provider_quota() {
     daemon.shutdown().await.unwrap();
 }
 
+struct PolledFakeSession {
+    id: String,
+    admin: Client,
+    daemon: a2amx::daemon::Daemon,
+    _daemon_dir: tempfile::TempDir,
+    fake_dir: tempfile::TempDir,
+}
+
+async fn polled_fake_session(executable_name: &str, usage_body: &str) -> PolledFakeSession {
+    let fake_dir = tempdir().unwrap();
+    let executable = fake_executable(fake_dir.path(), executable_name, usage_body);
+    let (daemon_dir, daemon) = common::start_daemon().await;
+    let mut admin = Client::connect(daemon_dir.path()).await.unwrap();
+    let id = direct_omp_session(&mut admin, "agent-omp-poll", &executable, fake_dir.path()).await;
+    PolledFakeSession {
+        id,
+        admin,
+        daemon,
+        _daemon_dir: daemon_dir,
+        fake_dir,
+    }
+}
+
 #[tokio::test]
 async fn failed_omp_usage_poll_is_not_retried_every_check() {
-    let fake_dir = tempdir().unwrap();
-    let executable = fake_executable(
-        fake_dir.path(),
-        "omp",
-        "printf '%s\\n' attempt >> counter\nexit 7",
-    );
-    let (dir, daemon) = common::start_daemon().await;
-    let mut admin = Client::connect(dir.path()).await.unwrap();
-    let id = direct_omp_session(
-        &mut admin,
-        "agent-omp-failure",
-        &executable,
-        fake_dir.path(),
-    )
-    .await;
+    let mut session = polled_fake_session("omp", "printf '%s\\n' attempt >> counter\nexit 7").await;
 
     tokio::time::sleep(Duration::from_secs(5)).await;
-    assert_eq!(summary(&mut admin, &id).await.quota, None);
+    assert_eq!(summary(&mut session.admin, &session.id).await.quota, None);
     assert_eq!(
-        fs::read_to_string(fake_dir.path().join("counter"))
+        fs::read_to_string(session.fake_dir.path().join("counter"))
             .unwrap()
             .lines()
             .count(),
         1
     );
     assert!(matches!(
-        admin.request(Request::List).await.unwrap(),
+        session.admin.request(Request::List).await.unwrap(),
         Response::Sessions { .. }
     ));
-    daemon.shutdown().await.unwrap();
+    session.daemon.shutdown().await.unwrap();
 }
 
 #[tokio::test]
 async fn omp_usage_poll_keeps_absolute_session_executable() {
-    let fake_dir = tempdir().unwrap();
-    let marker = fake_dir.path().join("usage-ran");
     let usage = format!("printf ran > usage-ran\nprintf '%s\\n' '{OMP_USAGE_FIXTURE}'");
-    let executable = fake_executable(fake_dir.path(), "omp", &usage);
-    let (dir, daemon) = common::start_daemon().await;
-    let mut admin = Client::connect(dir.path()).await.unwrap();
-    let id = direct_omp_session(
-        &mut admin,
-        "agent-omp-absolute",
-        &executable,
-        fake_dir.path(),
-    )
-    .await;
+    let mut session = polled_fake_session("omp", &usage).await;
+    let marker = session.fake_dir.path().join("usage-ran");
 
     tokio::time::timeout(Duration::from_secs(5), async {
         loop {
@@ -380,29 +379,19 @@ async fn omp_usage_poll_keeps_absolute_session_executable() {
     })
     .await
     .expect("absolute executable was polled");
-    assert_eq!(summary(&mut admin, &id).await.quota, None);
-    daemon.shutdown().await.unwrap();
+    assert_eq!(summary(&mut session.admin, &session.id).await.quota, None);
+    session.daemon.shutdown().await.unwrap();
 }
 
 #[tokio::test]
 async fn omp_usage_poll_runs_the_json_probe() {
-    let fake_dir = tempdir().unwrap();
     let usage = format!("printf '%s\\n' \"$*\" > usage-args\nprintf '%s\\n' '{OMP_USAGE_FIXTURE}'");
-    let executable = fake_executable(fake_dir.path(), "omp", &usage);
-    let (dir, daemon) = common::start_daemon().await;
-    let mut admin = Client::connect(dir.path()).await.unwrap();
-    let _id = direct_omp_session(
-        &mut admin,
-        "agent-omp-json-probe",
-        &executable,
-        fake_dir.path(),
-    )
-    .await;
+    let session = polled_fake_session("omp", &usage).await;
 
     let expected = "usage --json --no-extensions --redact\n";
     tokio::time::timeout(Duration::from_secs(5), async {
         loop {
-            if fs::read_to_string(fake_dir.path().join("usage-args"))
+            if fs::read_to_string(session.fake_dir.path().join("usage-args"))
                 .ok()
                 .as_deref()
                 == Some(expected)
@@ -415,23 +404,19 @@ async fn omp_usage_poll_runs_the_json_probe() {
     .await
     .expect("usage probe arguments were recorded");
     assert_eq!(
-        fs::read_to_string(fake_dir.path().join("usage-args")).unwrap(),
+        fs::read_to_string(session.fake_dir.path().join("usage-args")).unwrap(),
         expected
     );
-    daemon.shutdown().await.unwrap();
+    session.daemon.shutdown().await.unwrap();
 }
 
 #[tokio::test]
 async fn slow_omp_usage_poll_does_not_block_list() {
-    let fake_dir = tempdir().unwrap();
-    let executable = fake_executable(fake_dir.path(), "omp", "printf started > started\nsleep 60");
-    let (dir, daemon) = common::start_daemon().await;
-    let mut admin = Client::connect(dir.path()).await.unwrap();
-    let id = direct_omp_session(&mut admin, "agent-omp-slow", &executable, fake_dir.path()).await;
+    let mut session = polled_fake_session("omp", "printf started > started\nsleep 60").await;
 
     tokio::time::timeout(Duration::from_secs(5), async {
         loop {
-            if fake_dir.path().join("started").exists() {
+            if session.fake_dir.path().join("started").exists() {
                 break;
             }
             tokio::time::sleep(Duration::from_millis(20)).await;
@@ -439,36 +424,27 @@ async fn slow_omp_usage_poll_does_not_block_list() {
     })
     .await
     .expect("usage poll started");
-    let response = tokio::time::timeout(Duration::from_secs(1), admin.request(Request::List))
-        .await
-        .unwrap()
-        .unwrap();
+    let response =
+        tokio::time::timeout(Duration::from_secs(1), session.admin.request(Request::List))
+            .await
+            .unwrap()
+            .unwrap();
     assert!(matches!(response, Response::Sessions { .. }));
-    assert_eq!(summary(&mut admin, &id).await.quota, None);
-    daemon.shutdown().await.unwrap();
+    assert_eq!(summary(&mut session.admin, &session.id).await.quota, None);
+    session.daemon.shutdown().await.unwrap();
 }
 
 #[tokio::test]
 async fn omp_usage_timeout_kills_process_group() {
-    let fake_dir = tempdir().unwrap();
-    let executable = fake_executable(
-        fake_dir.path(),
+    let session = polled_fake_session(
         "omp",
         "(sleep 25; printf survived > grandchild_survived) &\nprintf started > started\nsleep 60",
-    );
-    let (dir, daemon) = common::start_daemon().await;
-    let mut admin = Client::connect(dir.path()).await.unwrap();
-    let _id = direct_omp_session(
-        &mut admin,
-        "agent-omp-timeout",
-        &executable,
-        fake_dir.path(),
     )
     .await;
 
     tokio::time::timeout(Duration::from_secs(5), async {
         loop {
-            if fake_dir.path().join("started").exists() {
+            if session.fake_dir.path().join("started").exists() {
                 break;
             }
             tokio::time::sleep(Duration::from_millis(20)).await;
@@ -477,34 +453,20 @@ async fn omp_usage_timeout_kills_process_group() {
     .await
     .expect("usage poll started");
     tokio::time::sleep(Duration::from_secs(27)).await;
-    assert!(!fake_dir.path().join("grandchild_survived").exists());
-    daemon.shutdown().await.unwrap();
+    assert!(!session.fake_dir.path().join("grandchild_survived").exists());
+    session.daemon.shutdown().await.unwrap();
 }
 #[tokio::test]
 async fn omp_wrapper_named_bun_is_not_polled() {
-    let fake_dir = tempdir().unwrap();
-    let executable = fake_executable(
-        fake_dir.path(),
-        "bun",
-        "printf '%s\\n' attempt >> counter\nexit 0",
-    );
-    let (dir, daemon) = common::start_daemon().await;
-    let mut admin = Client::connect(dir.path()).await.unwrap();
-    let id = direct_omp_session(
-        &mut admin,
-        "agent-omp-wrapper",
-        &executable,
-        fake_dir.path(),
-    )
-    .await;
+    let mut session = polled_fake_session("bun", "printf '%s\\n' attempt >> counter\nexit 0").await;
 
     tokio::time::sleep(Duration::from_secs(5)).await;
-    assert_eq!(summary(&mut admin, &id).await.quota, None);
+    assert_eq!(summary(&mut session.admin, &session.id).await.quota, None);
     assert_eq!(
-        fs::read_to_string(fake_dir.path().join("counter")).unwrap_or_default(),
+        fs::read_to_string(session.fake_dir.path().join("counter")).unwrap_or_default(),
         ""
     );
-    daemon.shutdown().await.unwrap();
+    session.daemon.shutdown().await.unwrap();
 }
 
 #[tokio::test]
