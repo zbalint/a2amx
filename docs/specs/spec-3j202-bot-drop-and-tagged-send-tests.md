@@ -73,3 +73,26 @@ Sibling files, `src/`, ledger, changelog.
 | the shape clears the five findings and adds none (file 10.00) | `cs check` in scratch | probed by developer |
 | the trial passes `slack` (97), fmt and clippy | scratch trial | probed by developer |
 | a `send_tagged_text` helper raises String Heavy | ablation | probed by developer |
+
+## Amendment 1
+
+The trial behind section 6 was scanned before `rustfmt`; once formatted, E171 and E172 stay flagged.
+(1st BLOCKED.) Section 1's rejection of an actor type is withdrawn: on the formatted file, with the
+drop check, it is what makes all five findings go, and it replaces the nested
+`from_bot(message_envelope(..), id)` construction E173 names.
+
+- Add `struct Actor { user_id: &'static str, bot_id: Option<&'static str> }` with `const fn human`,
+  `const fn bot` and `fn say(&self, id, text, ts) -> Value` (channel `C12345678`; sets `bot_id` when
+  present).
+- Every envelope in the file is built with `say`, the drop check's sentinel included; `from_bot` is
+  removed. User ids, bot ids, envelope ids, texts and timestamps stay as literals at their use.
+- Sections 2 and 3 are otherwise unchanged. This replaces section 4's first two sentences in full:
+  other tests are edited for this one construction change only, their assertions unchanged, and E173
+  (`bot_raw_mention_of_other_user_is_dropped`) is itself edited, so its row is recorded as fixed by
+  that edit together with the drop check.
+- Section 6's first row describes the unformatted trial and is superseded by the table below.
+- Acceptance adds: the CodeScene result is read from the `rustfmt`-formatted file.
+
+| claim | where | verified |
+| --- | --- | --- |
+| the formatted file with `Actor` scores 10.00, passes `slack` (97), fmt, clippy | `target/scratch/3j202-trial2` | probed by developer |
