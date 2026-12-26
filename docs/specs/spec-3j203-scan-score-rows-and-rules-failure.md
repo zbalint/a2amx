@@ -58,3 +58,17 @@ E30 to E33, every other test, the script, the fixtures, ledger, changelog.
 | the score test checks three substrings | `scan.rs:50-53` | read (trial diff) |
 | `scores.tsv` rows are tab-separated, newline-terminated and sorted by path | `scripts/codescene-count.sh:188,198-203` | read by consultant |
 | the trial passes `codescene_count` (42), fmt, clippy; the line-43 finding clears, no other finding vanishes | scratch trial | probed by developer |
+
+## Review record
+
+Models: architect Claude Sonnet 5.6; consultant Codex harness (model not stated in its report);
+developer planning and working Gemini Helium (Medium), no advisor stated; tester
+opencode-go/deepseek-v4.1-flash (OMP). BLOCKED cycles: 0. Both changes are tagged `engineering` by the
+consultant. Final run by the architect: 2388 passed, 0 failed, 3 ignored; fmt and clippy clean;
+CodeScene 153 to 152, no new finding. All mutants caught (tester: the three of section 5 and one of
+its own; architect: score order reversed, report directory left after a rules failure).
+
+| stage | who | problem | resolution |
+| --- | --- | --- | --- |
+| draft review | consultant | the split dropped the leftover-scratch check after the successful rules scan | kept with `assert_no_scratch` in section 3 before lock |
+| draft review | consultant | the remaining findings and mutant isolation were not stated | sections 5 and 6 corrected before lock |

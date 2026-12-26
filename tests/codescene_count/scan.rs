@@ -47,10 +47,10 @@ fn scan_accepts_a_not_applicable_score_and_keeps_it_in_scores() {
         &[("FAKE_CS_NA", "src/a.rs")],
     );
     assert!(output.status.success(), "{}", stderr(&output));
-    let scores = read_report(&output, "scores.tsv");
-    assert!(scores.contains("src/a.rs\tN/A\n"));
-    assert!(scores.contains("tests/b.rs\t9.50\n"));
-    assert!(scores.contains("tools/c.mjs\t9.50\n"));
+    assert_eq!(
+        read_report(&output, "scores.tsv"),
+        "src/a.rs\tN/A\ntests/b.rs\t9.50\ntools/c.mjs\t9.50\n"
+    );
     assert!(read_report(&output, "summary.txt").contains("files tracked 4 scanned 3 not-code 1\n"));
 }
 
@@ -423,12 +423,19 @@ fn scan_with_a_rules_file_reports_raw_findings_and_what_the_rules_change() {
     let log_text = fs::read_to_string(log).unwrap();
     assert_eq!(log_text.matches("rules=absent").count(), 1);
     assert_eq!(log_text.matches("rules=present").count(), 1);
-    let bad = fixture.run_with_env(
-        &["scan", "--out", "target/bad", &commit],
+    assert_no_scratch(&fixture);
+}
+
+#[test]
+fn scan_fails_when_the_rules_file_is_invalid() {
+    let fixture = populated();
+    fixture.add_file(".codescene/code-health-rules.json", "{}\n");
+    let commit = fixture.commit("rules");
+    let output = fixture.run_with_env(
+        &["scan", "--out", "target/report", &commit],
         &[("FAKE_CS_RULES", "bad")],
     );
-    assert_failure(&bad, 1, "rules");
-    assert_no_scratch(&fixture);
+    assert_failure_cleanup(&fixture, &output, 1, "rules");
 }
 
 #[test]
