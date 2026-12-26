@@ -43,7 +43,8 @@ impl Actor {
     }
 
     fn say(&self, id: &str, text: &str, ts: &str) -> Value {
-        let mut envelope = message_envelope(id, self.user_id, "C12345678", text, ts);
+        let mut envelope = message_envelope(id, text, ts);
+        envelope["payload"]["event"]["user"] = json!(self.user_id);
         if let Some(bot_id) = self.bot_id {
             envelope["payload"]["event"]["bot_id"] = json!(bot_id);
         }

@@ -21,13 +21,27 @@ fn gateway_state(dir: &std::path::Path) -> PathBuf {
     dir.join("gateway-seen.json")
 }
 
-fn bot_event(channel: &str, message_id: u64, author: &str, bot: &str, text: &str) -> Event {
+struct Bot {
+    author: &'static str,
+    name: &'static str,
+}
+
+const ASSISTANT: Bot = Bot {
+    author: "UASSIST99",
+    name: "assistant",
+};
+const OTHER: Bot = Bot {
+    author: "UOTHER111",
+    name: "other",
+};
+
+fn bot_event(channel: &str, message_id: u64, bot: Bot, text: &str) -> Event {
     Event {
         channel: channel.into(),
         message_id,
-        author: author.into(),
+        author: bot.author.into(),
         text: text.into(),
-        bot: Some(bot.into()),
+        bot: Some(bot.name.into()),
     }
 }
 
@@ -98,7 +112,7 @@ async fn bot_event_in_control_channel_is_dropped_and_does_not_redeem_code_or_not
         daemon: stack.client().await,
     };
 
-    let ev = bot_event("CCTRL", 10, "UASSIST99", "assistant", &code);
+    let ev = bot_event("CCTRL", 10, ASSISTANT, &code);
     let now = Instant::now();
     assert_eq!(convo.gateway.bot_notice(&ev, UNREACHABLE_LINE, now), None);
     assert_eq!(
@@ -132,7 +146,7 @@ async fn inbound_ignores_bot_events_without_consuming_id_and_redelivery_does_not
     let mut convo =
         paired_conversation(&mut stack, "dedup-bot-agent", "dedup-bot-team", None).await;
 
-    let ev = bot_event("CCHAN1", 100, "UASSIST99", "assistant", "first");
+    let ev = bot_event("CCHAN1", 100, ASSISTANT, "first");
     // Misrouted Gateway::inbound ignores bot event without recording message_id 100.
     assert_eq!(convo.say(ev.clone()).await, None);
     // Real inbound_bot delivers message_id 100 once.
@@ -179,19 +193,13 @@ async fn bot_unbound_channel_lines_are_tagged_per_channel() {
 
     assert_eq!(
         convo
-            .say_bot(bot_event("CUNBOUND", 1, "UASSIST99", "assistant", "hello"))
+            .say_bot(bot_event("CUNBOUND", 1, ASSISTANT, "hello"))
             .await,
         tagged("UASSIST99", NOT_LINKED)
     );
     assert_eq!(
         convo
-            .say_bot(bot_event(
-                "CUNBOUND2",
-                7,
-                "UASSIST99",
-                "assistant",
-                "elsewhere"
-            ))
+            .say_bot(bot_event("CUNBOUND2", 7, ASSISTANT, "elsewhere"))
             .await,
         tagged("UASSIST99", NOT_LINKED)
     );
@@ -218,19 +226,19 @@ async fn bot_rate_refusals_are_tagged_once_per_interval_per_bot() {
     // Bound channel: first accepted, second refused & tagged, third suppressed by interval.
     assert_eq!(
         convo
-            .say_bot(bot_event("CCHAN1", 2, "UASSIST99", "assistant", "one"))
+            .say_bot(bot_event("CCHAN1", 2, ASSISTANT, "one"))
             .await,
         None
     );
     assert_eq!(
         convo
-            .say_bot(bot_event("CCHAN1", 3, "UASSIST99", "assistant", "two"))
+            .say_bot(bot_event("CCHAN1", 3, ASSISTANT, "two"))
             .await,
         tagged("UASSIST99", LIMIT_REACHED)
     );
     assert_eq!(
         convo
-            .say_bot(bot_event("CCHAN1", 4, "UASSIST99", "assistant", "three"))
+            .say_bot(bot_event("CCHAN1", 4, ASSISTANT, "three"))
             .await,
         None
     );
@@ -238,13 +246,13 @@ async fn bot_rate_refusals_are_tagged_once_per_interval_per_bot() {
     // Another bot in CCHAN1 gets its own notice window.
     assert_eq!(
         convo
-            .say_bot(bot_event("CCHAN1", 5, "UOTHER111", "other", "from other"))
+            .say_bot(bot_event("CCHAN1", 5, OTHER, "from other"))
             .await,
         None
     );
     assert_eq!(
         convo
-            .say_bot(bot_event("CCHAN1", 6, "UOTHER111", "other", "other 2"))
+            .say_bot(bot_event("CCHAN1", 6, OTHER, "other 2"))
             .await,
         tagged("UOTHER111", LIMIT_REACHED)
     );
@@ -253,7 +261,7 @@ async fn bot_rate_refusals_are_tagged_once_per_interval_per_bot() {
     tokio::time::sleep(Duration::from_millis(520)).await;
     assert_eq!(
         convo
-            .say_bot(bot_event("CCHAN1", 8, "UASSIST99", "assistant", "four"))
+            .say_bot(bot_event("CCHAN1", 8, ASSISTANT, "four"))
             .await,
         tagged("UASSIST99", LIMIT_REACHED)
     );
@@ -273,7 +281,7 @@ fn default_notice_interval_suppresses_at_599s_and_allows_at_601s() {
     let dir = tempfile::tempdir().unwrap();
     let mut gateway =
         Gateway::new(gateway_state(dir.path()), "UOWNER".into(), "CCTRL".into()).unwrap();
-    let ev = bot_event("CCHAN1", 1, "UASSIST99", "assistant", "hi");
+    let ev = bot_event("CCHAN1", 1, ASSISTANT, "hi");
     let t0 = Instant::now();
     assert_eq!(
         gateway.bot_notice(&ev, "first", t0),
@@ -311,13 +319,13 @@ async fn bot_non_rate_refusals_use_exact_lines() {
 
     assert_eq!(
         convo
-            .say_bot(bot_event("CMISSING", 1, "UASSIST99", "assistant", "hello"))
+            .say_bot(bot_event("CMISSING", 1, ASSISTANT, "hello"))
             .await,
         tagged("UASSIST99", "that agent is not running")
     );
     assert_eq!(
         convo
-            .say_bot(bot_event("CNOLEASE", 2, "UASSIST99", "assistant", "hello"))
+            .say_bot(bot_event("CNOLEASE", 2, ASSISTANT, "hello"))
             .await,
         tagged("UASSIST99", "that agent is not taking messages from you")
     );
@@ -352,7 +360,7 @@ async fn bot_unexpected_response_uses_the_fallback_line() {
     };
     assert_eq!(
         convo
-            .say_bot(bot_event("CCHAN1", 3, "UASSIST99", "assistant", "hello"))
+            .say_bot(bot_event("CCHAN1", 3, ASSISTANT, "hello"))
             .await,
         tagged("UASSIST99", "the message could not be delivered")
     );

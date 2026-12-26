@@ -104,8 +104,8 @@ function or test names and file size, not every body. Rows marked as parts of ro
 | E100 | `tests/human_inbound/gateway_capability.rs:314` `bot_inbound_wire_shape_is_stable`, Code Duplication | same as E99; review: false positive, distinct bot field | 27 |
 | E101 | `tests/quota/omp_usage_parsing.rs:4` `parses_omp_usage_windows`, Code Duplication | its own literal JSON and expected map (two windows, one window); review: false positive, two typed windows | 34 |
 | E102 | `tests/quota/omp_usage_parsing.rs:121` `omp_usage_may_report_one_window`, Code Duplication | same as E101; review: false positive, distinct one-window fixture | 34 |
-| E103 | `tests/slack/watch/events.rs:41` `watch_converts_ts_to_microseconds`, Code Duplication | one literal timestamp conversion; review: false positive, exact timestamp conversion | 39 |
-| E104 | `tests/slack/watch/events.rs:147` `watch_unescapes_the_three_entities_once`, Code Duplication | one literal single-pass unescape; review: false positive, exact single-pass unescape | 39 |
+| E103 | `tests/slack/watch/events.rs:41` `watch_converts_ts_to_microseconds`, Code Duplication | one literal timestamp conversion; review: false positive, exact timestamp conversion; no longer reported since spec 3j204 (partners got shorter, this test was not redesigned) | 39 |
+| E104 | `tests/slack/watch/events.rs:147` `watch_unescapes_the_three_entities_once`, Code Duplication | one literal single-pass unescape; review: false positive, exact single-pass unescape; no longer reported since spec 3j204 (partners got shorter, this test was not redesigned) | 39 |
 | E105 | `tests/slack/watch/events.rs:225` `watch_accepts_message_without_channel_type`, Code Duplication | an event without `channel_type`, spelled out; review: false positive, payload omits channel_type on purpose | 39 |
 | E106 | `tests/slack/watch/events.rs:245` `watch_accepts_message_when_thread_ts_equals_ts`, Code Duplication | an event with `thread_ts` equal to `ts`, spelled out; review: false positive, equal thread_ts and ts on purpose | 39 |
 | E114 | `tests/confine/harnesses/wrap.rs:77` `codex_wrap_without_a_socket_dir_emits_the_exact_argv`, Large Method (115) | the exact bwrap argv spelled in order is the test; review: false positive, ordered bwrap argv oracle | 20 |
@@ -196,8 +196,8 @@ still under "Approved exceptions" are the review's false positives, with its rea
 | E149 | `tests/table.rs:10` `base_message`, Excess Number of Function Arguments (5) | five positional strings; named fixture defaults | open |
 | E150 | `tests/explain.rs:58` `start_command`, Excess Number of Function Arguments (5) | adjacent optional switches; named launch options | open |
 | E151 | `tests/explain.rs:82` `start_session`, Excess Number of Function Arguments (5) | forward the E150 options | open |
-| E152 | `tests/slack/watch.rs:84` `message_envelope`, Excess Number of Function Arguments (5) | five positional envelope strings; named fields | open |
-| E153 | `tests/gateway_bots.rs:24` `bot_event`, Excess Number of Function Arguments (5) | repeated bot id and name pair; named actors, keep mismatch cases | open |
+| E152 | `tests/slack/watch.rs:84` `message_envelope`, Excess Number of Function Arguments (5) | five positional envelope strings; named fields | fixed by spec 3j204 |
+| E153 | `tests/gateway_bots.rs:24` `bot_event`, Excess Number of Function Arguments (5) | repeated bot id and name pair; named actors, keep mismatch cases | fixed by spec 3j204 |
 | E154 | `tests/claude_channel.rs:1` file level, Low Cohesion | split startup checks from live receipt and delivery | open |
 | E156 | `tests/daemon/status_reporting.rs:1` file level, Low Cohesion | pure timing units separate from daemon cases | open |
 | E157 | `tests/team/lifecycle.rs:1` file level, Low Cohesion | validation and flag selection separate from up/down lifecycle | open |
@@ -218,8 +218,8 @@ still under "Approved exceptions" are the review's false positives, with its rea
 | E173 | `tests/slack/bots.rs:274` Code Duplication (approved 2026-12-24, line at `17df600`) | repeated actor and envelope construction; keep raw literals | fixed by spec 3j202 |
 | E174 | `tests/slack/bots.rs:193` Code Duplication (approved 2026-12-24, line at `17df600`) | split invalid input from valid mention formatting | fixed by spec 3j202 |
 | E175 | `tests/slack/bots.rs:222` Code Duplication (approved 2026-12-24, line at `17df600`) | as E174 | fixed by spec 3j202 |
-| E178 | `tests/messaging/limits_and_envelopes.rs:10` Large Assertion Blocks (approved 2026-12-24, line at `17df600`) | limit constants separate from the MessageState round trip | open |
-| E179 | `tests/messaging/limits_and_envelopes.rs:225` Large Assertion Blocks (approved 2026-12-24, line at `17df600`) | namespace grammar separate from address local part | open |
+| E178 | `tests/messaging/limits_and_envelopes.rs:10` Large Assertion Blocks (approved 2026-12-24, line at `17df600`) | limit constants separate from the MessageState round trip | open; split tried 2026-12-26 and not adopted: the limits half stays flagged |
+| E179 | `tests/messaging/limits_and_envelopes.rs:225` Large Assertion Blocks (approved 2026-12-24, line at `17df600`) | namespace grammar separate from address local part | open; split tried 2026-12-26 and not adopted: the two blocks stay flagged and the new address test is flagged too |
 | E182 | `tests/discord/rest.rs:132` Large Assertion Blocks (approved 2026-12-24, line at `d3d4c43`) | header safety and maximum payload are separate requests | open |
 | E183 | `tests/quota/daemon_limits.rs:185` Code Duplication (approved 2026-12-24, line at `d3d4c43`) | shared post-ready invariant with E184 | open |
 | E184 | `tests/quota/daemon_limits.rs:218` Code Duplication (approved 2026-12-24, line at `d3d4c43`) | as E183 | open |

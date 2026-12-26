@@ -56,14 +56,7 @@ async fn event_text_after_retries(
     auth_failures: Vec<HttpReply>,
     open_failures: Vec<HttpReply>,
 ) -> String {
-    let server = acking_server(vec![message_envelope(
-        "E1",
-        "U12345678",
-        "C12345678",
-        text,
-        "1503435956.000247",
-    )])
-    .await;
+    let server = acking_server(vec![message_envelope("E1", text, "1503435956.000247")]).await;
     let mut replies = auth_failures;
     replies.push(auth_ok());
     replies.extend(open_failures);
@@ -162,14 +155,7 @@ async fn watch_does_not_connect_to_a_url_outside_the_allowlist() {
         }
     })
     .await;
-    let server = acking_server(vec![message_envelope(
-        "E1",
-        "U12345678",
-        "C12345678",
-        "allowed",
-        "1503435956.000247",
-    )])
-    .await;
+    let server = acking_server(vec![message_envelope("E1", "allowed", "1503435956.000247")]).await;
     let bad_url = rejected_ws.url.replace("127.0.0.1", "localhost");
     let http = http_fake(vec![auth_ok(), open_ok(&bad_url), open_ok(server.ws_url())]);
     let slack = slack_for_watch(&http.base);
@@ -182,14 +168,7 @@ async fn watch_does_not_connect_to_a_url_outside_the_allowlist() {
 
 #[tokio::test]
 async fn open_connection_uses_the_app_token_and_no_form_fields() {
-    let server = acking_server(vec![message_envelope(
-        "E1",
-        "U12345678",
-        "C12345678",
-        "ok",
-        "1503435956.000247",
-    )])
-    .await;
+    let server = acking_server(vec![message_envelope("E1", "ok", "1503435956.000247")]).await;
     let http = http_fake(vec![auth_ok(), open_ok(server.ws_url())]);
     let slack = slack_for_watch(&http.base);
     let mut watch = slack.watch();

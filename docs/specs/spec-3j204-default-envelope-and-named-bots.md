@@ -78,3 +78,20 @@ ledger.
 | `watch_forwards_a_channel_message_and_acknowledges_it` pins channel `C12345678` and author `U12345678` | `watch/events.rs:17` | read by developer |
 | the dropped-input tests see `hi` before `ok` if either `E1`/`E2` override is removed | `watch/events.rs:128-143` | read by consultant |
 | the trial passes slack (97), gateway_bots (8), fmt, clippy | scratch trial | probed by developer |
+
+## Review record
+
+Models: architect Claude Sonnet 5.6; consultant Codex harness (model not stated in its report);
+developer planning and working Gemini Helium (Medium), no advisor stated; tester
+opencode-go/deepseek-v4.1-flash (OMP). BLOCKED cycles: 0. Both changes are tagged `engineering` by
+the consultant. Final run by the architect: 2388 passed, 0 failed, 3 ignored; fmt and clippy clean;
+CodeScene 152 to 148, no new finding. Mutants: the tester's seven of section 5 caught; the
+architect's (the reader accepts a `D` channel) caught. The tester's own, `OTHER.name` renamed,
+survived: it changes fixture data that no assertion reads, at HEAD too, and no production
+behaviour (`bot:<name>` rendering is pinned through `ASSISTANT`); classed as equivalent for the
+code under test, no debt row.
+
+| stage | who | problem | resolution |
+| --- | --- | --- | --- |
+| trial | architect | a four-field `MessageEvent` struct added about 130 lines and a Low Cohesion finding | replaced by the default envelope before the draft |
+| draft review | consultant | the input-equality criterion could not be shown by tests, and the mutant values were not stated | section 5 states a direct diff comparison and the values |

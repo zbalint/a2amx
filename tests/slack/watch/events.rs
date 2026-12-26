@@ -15,14 +15,7 @@ async fn first_event(envelopes: Vec<Value>) -> (Event, AckingServer, Watch) {
 
 #[tokio::test]
 async fn watch_forwards_a_channel_message_and_acknowledges_it() {
-    let server = acking_server(vec![message_envelope(
-        "E1",
-        "U12345678",
-        "C12345678",
-        "hello",
-        "1503435956.000247",
-    )])
-    .await;
+    let server = acking_server(vec![message_envelope("E1", "hello", "1503435956.000247")]).await;
     let http = http_fake(vec![auth_ok(), open_ok(server.ws_url())]);
     let slack = slack_for_watch(&http.base);
     let mut watch = slack.watch();
@@ -39,14 +32,8 @@ async fn watch_forwards_a_channel_message_and_acknowledges_it() {
 
 #[tokio::test]
 async fn watch_converts_ts_to_microseconds() {
-    let (event, _server, _watch) = first_event(vec![message_envelope(
-        "E1",
-        "U12345678",
-        "C12345678",
-        "hi",
-        "1503435956.000247",
-    )])
-    .await;
+    let (event, _server, _watch) =
+        first_event(vec![message_envelope("E1", "hi", "1503435956.000247")]).await;
     assert_eq!(event.message_id, 1503435956000247);
 }
 
@@ -67,16 +54,10 @@ async fn ts_parse_rejects_bad_shapes() {
         .enumerate()
         .map(|(idx, ts)| {
             let id = format!("BAD{idx}");
-            message_envelope(&id, "U12345678", "C12345678", "bad", ts)
+            message_envelope(&id, "bad", ts)
         })
         .collect();
-    envelopes.push(message_envelope(
-        "GOOD",
-        "U12345678",
-        "C12345678",
-        "good",
-        "1503435956.000247",
-    ));
+    envelopes.push(message_envelope("GOOD", "good", "1503435956.000247"));
     let (event, server, _watch) = first_event(envelopes).await;
     assert_eq!(event.text, "good");
     server.wait_for_acks(9).await;
@@ -116,7 +97,7 @@ async fn watch_ignores_subtypes_bots_threads_and_own_messages() {
             "type": "events_api",
             "payload": {"event": {"type": "message", "channel": "C12345678", "user": "U12345678", "text": "f", "ts": "1503435956.000006", "channel_type": "im"}}
         }),
-        message_envelope("E7", "U12345678", "C12345678", "valid", "1503435956.000007"),
+        message_envelope("E7", "valid", "1503435956.000007"),
     ])
     .await;
     assert_eq!(event.text, "valid");
@@ -126,16 +107,20 @@ async fn watch_ignores_subtypes_bots_threads_and_own_messages() {
 
 #[tokio::test]
 async fn watch_rejects_bad_ids_and_empty_text() {
+    let mut dm = message_envelope("E1", "hi", "1503435956.000001");
+    dm["payload"]["event"]["channel"] = json!("D12345678");
+    let mut bad_user = message_envelope("E2", "hi", "1503435956.000002");
+    bad_user["payload"]["event"]["user"] = json!("x");
     let (event, server, _watch) = first_event(vec![
-        message_envelope("E1", "U12345678", "D12345678", "hi", "1503435956.000001"),
-        message_envelope("E2", "x", "C12345678", "hi", "1503435956.000002"),
+        dm,
+        bad_user,
         json!({
             "envelope_id": "E3",
             "type": "events_api",
             "payload": {"event": {"type": "message", "channel": "C12345678", "user": "U12345678", "ts": "1503435956.000003"}}
         }),
-        message_envelope("E4", "U12345678", "C12345678", "", "1503435956.000004"),
-        message_envelope("E5", "U12345678", "C12345678", "ok", "1503435956.000005"),
+        message_envelope("E4", "", "1503435956.000004"),
+        message_envelope("E5", "ok", "1503435956.000005"),
     ])
     .await;
     assert_eq!(event.text, "ok");
@@ -147,8 +132,6 @@ async fn watch_rejects_bad_ids_and_empty_text() {
 async fn watch_unescapes_the_three_entities_once() {
     let (event, _server, _watch) = first_event(vec![message_envelope(
         "E1",
-        "U12345678",
-        "C12345678",
         "a &amp;lt; &lt;b&gt; &amp;",
         "1503435956.000247",
     )])
@@ -160,7 +143,7 @@ async fn watch_unescapes_the_three_entities_once() {
 async fn watch_acknowledges_envelopes_of_other_types_and_ignores_them() {
     let (event, server, _watch) = first_event(vec![
         json!({"envelope_id": "CMD1", "type": "slash_commands", "payload": {"command": "/test"}}),
-        message_envelope("E2", "U12345678", "C12345678", "after", "1503435956.000247"),
+        message_envelope("E2", "after", "1503435956.000247"),
     ])
     .await;
     assert_eq!(event.text, "after");
@@ -183,7 +166,7 @@ async fn watch_ignores_non_json_and_envelope_less_frames() {
             .unwrap();
         send_json(
             &mut socket,
-            message_envelope("E1", "U12345678", "C12345678", "ok", "1503435956.000247"),
+            message_envelope("E1", "ok", "1503435956.000247"),
         )
         .await;
         let _ = next_json(&mut socket).await;
@@ -214,7 +197,7 @@ async fn watch_ignores_non_message_event_types() {
                 }
             }
         }),
-        message_envelope("E2", "U12345678", "C12345678", "msg", "1503435956.000002"),
+        message_envelope("E2", "msg", "1503435956.000002"),
     ])
     .await;
     assert_eq!(event.text, "msg");

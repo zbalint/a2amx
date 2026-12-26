@@ -214,14 +214,9 @@ async fn different_team_and_name_pairs_never_share_a_channel() {
 
 #[tokio::test]
 async fn send_and_watch_forward_through_the_provider_trait() {
-    let server = acking_server(vec![message_envelope(
-        "env-1",
-        "U11111111",
-        "C12345678",
-        "hello via trait",
-        "1700000001.000100",
-    )])
-    .await;
+    let mut envelope = message_envelope("env-1", "hello via trait", "1700000001.000100");
+    envelope["payload"]["event"]["user"] = json!("U11111111");
+    let server = acking_server(vec![envelope]).await;
 
     let fake = http_fake(vec![
         HttpReply::json(200, json!({"ok": true})),

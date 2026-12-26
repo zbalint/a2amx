@@ -81,13 +81,8 @@ pub(super) fn open_ok(ws_url: &str) -> HttpReply {
     HttpReply::json(200, json!({"ok": true, "url": ws_url}))
 }
 
-pub(super) fn message_envelope(
-    envelope_id: &str,
-    user: &str,
-    channel: &str,
-    text: &str,
-    ts: &str,
-) -> Value {
+/// Ordinary channel message from `U12345678` in `C12345678`.
+pub(super) fn message_envelope(envelope_id: &str, text: &str, ts: &str) -> Value {
     json!({
         "envelope_id": envelope_id,
         "type": "events_api",
@@ -96,8 +91,8 @@ pub(super) fn message_envelope(
             "type": "event_callback",
             "event": {
                 "type": "message",
-                "channel": channel,
-                "user": user,
+                "channel": "C12345678",
+                "user": "U12345678",
                 "text": text,
                 "ts": ts,
                 "channel_type": "channel"
