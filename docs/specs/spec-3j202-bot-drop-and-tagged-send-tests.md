@@ -96,3 +96,19 @@ drop check, it is what makes all five findings go, and it replaces the nested
 | claim | where | verified |
 | --- | --- | --- |
 | the formatted file with `Actor` scores 10.00, passes `slack` (97), fmt, clippy | `target/scratch/3j202-trial2` | probed by developer |
+
+## Review record
+
+Models: architect Claude Sonnet 5.6; consultant Codex harness (model not stated in its report);
+developer planning and working Gemini Helium (Medium), no advisor stated; tester
+opencode-go/deepseek-v4.1-flash (OMP). BLOCKED cycles: 1; amendments: 1. The final shape is tagged
+`engineering` by the consultant. Final run by the architect: 2387 passed, 0 failed, 3 ignored; fmt
+and clippy clean; CodeScene 158 to 153, no new finding. All mutants caught (tester: the six of
+section 5; architect: dropped events not acknowledged, which failed both drop tests).
+
+| stage | who | problem | resolution |
+| --- | --- | --- | --- |
+| trial | developer | a `send_tagged_text` helper raised a new String Heavy finding | dropped; the two successful sends became a table |
+| draft review | consultant | the trial path in the request was wrong; the draft lacked the existing-code claims and the one merged log check | corrected before lock |
+| implementation | developer | the trial had been scanned before `rustfmt`; formatted, E171 and E172 stayed. Architect and consultant accepted the scan without repeating it | BLOCKED, Amendment 1; CodeScene results are read from formatted files |
+| amendment review | consultant | the amendment left section 4's instruction about E173 standing | superseded in the amendment |

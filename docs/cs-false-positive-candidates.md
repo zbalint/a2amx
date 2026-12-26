@@ -213,11 +213,11 @@ still under "Approved exceptions" are the review's false positives, with its rea
 | E168 | `tests/human_inbound/bot_reply.rs:231` Code Duplication (approved 2026-12-24, line at `17df600`) | as E167; spec 3j201 trials: four helper shapes left the finding or raised a new one | open |
 | E169 | `tests/human_inbound/rate_limits.rs:125` Code Duplication (approved 2026-12-24, line at `17df600`) | share the third-owner-send steps | fixed by spec 3j201 |
 | E170 | `tests/human_inbound/rate_limits.rs:170` Code Duplication (approved 2026-12-24, line at `17df600`) | as E169; keep both windows and the code | fixed by spec 3j201 |
-| E171 | `tests/slack/bots.rs:89` Code Duplication (approved 2026-12-24, line at `17df600`) | human sentinel repeated; named fixture | open |
-| E172 | `tests/slack/bots.rs:163` Code Duplication (approved 2026-12-24, line at `17df600`) | as E171 | open |
-| E173 | `tests/slack/bots.rs:274` Code Duplication (approved 2026-12-24, line at `17df600`) | repeated actor and envelope construction; keep raw literals | open |
-| E174 | `tests/slack/bots.rs:193` Code Duplication (approved 2026-12-24, line at `17df600`) | split invalid input from valid mention formatting | open |
-| E175 | `tests/slack/bots.rs:222` Code Duplication (approved 2026-12-24, line at `17df600`) | as E174 | open |
+| E171 | `tests/slack/bots.rs:89` Code Duplication (approved 2026-12-24, line at `17df600`) | human sentinel repeated; named fixture | fixed by spec 3j202 |
+| E172 | `tests/slack/bots.rs:163` Code Duplication (approved 2026-12-24, line at `17df600`) | as E171 | fixed by spec 3j202 |
+| E173 | `tests/slack/bots.rs:274` Code Duplication (approved 2026-12-24, line at `17df600`) | repeated actor and envelope construction; keep raw literals | fixed by spec 3j202 |
+| E174 | `tests/slack/bots.rs:193` Code Duplication (approved 2026-12-24, line at `17df600`) | split invalid input from valid mention formatting | fixed by spec 3j202 |
+| E175 | `tests/slack/bots.rs:222` Code Duplication (approved 2026-12-24, line at `17df600`) | as E174 | fixed by spec 3j202 |
 | E178 | `tests/messaging/limits_and_envelopes.rs:10` Large Assertion Blocks (approved 2026-12-24, line at `17df600`) | limit constants separate from the MessageState round trip | open |
 | E179 | `tests/messaging/limits_and_envelopes.rs:225` Large Assertion Blocks (approved 2026-12-24, line at `17df600`) | namespace grammar separate from address local part | open |
 | E182 | `tests/discord/rest.rs:132` Large Assertion Blocks (approved 2026-12-24, line at `d3d4c43`) | header safety and maximum payload are separate requests | open |

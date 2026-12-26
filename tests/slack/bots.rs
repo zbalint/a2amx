@@ -1,6 +1,7 @@
+use a2amx::chat::ChatProvider;
 use a2amx::config::AllowedBot;
 use a2amx::gateway::Event;
-use a2amx::slack::Slack;
+use a2amx::slack::{Slack, SlackError};
 use serde_json::{Value, json};
 
 use super::watch::{
@@ -21,9 +22,33 @@ fn slack_with_bots(api_base: &str, allowed: &[(&str, &str)]) -> Slack {
     Slack::new(config)
 }
 
-fn from_bot(mut envelope: Value, bot_id: &str) -> Value {
-    envelope["payload"]["event"]["bot_id"] = json!(bot_id);
-    envelope
+struct Actor {
+    user_id: &'static str,
+    bot_id: Option<&'static str>,
+}
+
+impl Actor {
+    const fn human(user_id: &'static str) -> Self {
+        Self {
+            user_id,
+            bot_id: None,
+        }
+    }
+
+    const fn bot(user_id: &'static str, bot_id: &'static str) -> Self {
+        Self {
+            user_id,
+            bot_id: Some(bot_id),
+        }
+    }
+
+    fn say(&self, id: &str, text: &str, ts: &str) -> Value {
+        let mut envelope = message_envelope(id, self.user_id, "C12345678", text, ts);
+        if let Some(bot_id) = self.bot_id {
+            envelope["payload"]["event"]["bot_id"] = json!(bot_id);
+        }
+        envelope
+    }
 }
 
 /// Keeps the fake HTTP and Socket Mode servers alive for as long as the watch runs.
@@ -52,8 +77,27 @@ async fn assert_acked(server: &AckingServer, ids: &[&str]) {
     assert_eq!(server.acks(), expected);
 }
 
+// The dropped envelope must carry id "e1"; the sentinel uses "e2".
+async fn assert_dropped_before_sentinel(
+    dropped: Value,
+    sentinel_ts: &str,
+    allowed: &[(&str, &str)],
+) {
+    let human = Actor::human("UHUMAN123");
+    let mut fx = bot_watch(
+        vec![dropped, human.say("e2", "sentinel", sentinel_ts)],
+        allowed,
+    )
+    .await;
+    let event = next_event(&mut fx.watch).await;
+    assert_eq!(event.text, "sentinel");
+    assert_eq!(event.bot, None);
+    assert_acked(&fx.server, &["e1", "e2"]).await;
+}
+
 #[tokio::test]
 async fn mention_rule_drops_messages_tagging_only_others() {
+    let human = Actor::human("UHUMAN123");
     let cases = [
         ("e1", "<@UASSIST99> hey", "1700000000.000001"),
         ("e2", "<@UBOT12345> <@UASSIST99> hey", "1700000000.000002"),
@@ -65,7 +109,7 @@ async fn mention_rule_drops_messages_tagging_only_others() {
     ];
     let envelopes = cases
         .iter()
-        .map(|&(id, text, ts)| message_envelope(id, "UHUMAN123", "C12345678", text, ts))
+        .map(|&(id, text, ts)| human.say(id, text, ts))
         .collect();
     let mut fx = bot_watch(envelopes, &[]).await;
 
@@ -87,56 +131,23 @@ async fn mention_rule_drops_messages_tagging_only_others() {
 
 #[tokio::test]
 async fn unlisted_bot_is_dropped_when_only_another_bot_is_allowed() {
-    let mut fx = bot_watch(
-        vec![
-            from_bot(
-                message_envelope(
-                    "e1",
-                    "UOTHER999",
-                    "C12345678",
-                    "from unlisted bot",
-                    "1700000001.000001",
-                ),
-                "B999",
-            ),
-            message_envelope(
-                "e2",
-                "UHUMAN123",
-                "C12345678",
-                "sentinel",
-                "1700000001.000002",
-            ),
-        ],
+    let unlisted = Actor::bot("UOTHER999", "B999");
+    assert_dropped_before_sentinel(
+        unlisted.say("e1", "from unlisted bot", "1700000001.000001"),
+        "1700000001.000002",
         &[("assistant", "UASSIST99")],
     )
     .await;
-    let event = next_event(&mut fx.watch).await;
-    assert_eq!(event.text, "sentinel");
-    assert_eq!(event.bot, None);
-    assert_acked(&fx.server, &["e1", "e2"]).await;
 }
 
 #[tokio::test]
 async fn allowlisted_bot_sets_bot_name_and_human_event_stays_human() {
+    let assistant = Actor::bot("UASSIST99", "BASSIST99");
+    let without_bot_id = Actor::human("UASSIST99");
     let mut fx = bot_watch(
         vec![
-            from_bot(
-                message_envelope(
-                    "e1",
-                    "UASSIST99",
-                    "C12345678",
-                    "hello session",
-                    "1700000002.000001",
-                ),
-                "BASSIST99",
-            ),
-            message_envelope(
-                "e2",
-                "UASSIST99",
-                "C12345678",
-                "without bot_id",
-                "1700000002.000002",
-            ),
+            assistant.say("e1", "hello session", "1700000002.000001"),
+            without_bot_id.say("e2", "without bot_id", "1700000002.000002"),
         ],
         &[("assistant", "UASSIST99")],
     )
@@ -161,106 +172,65 @@ async fn allowlisted_bot_sets_bot_name_and_human_event_stays_human() {
 
 #[tokio::test]
 async fn own_user_id_is_dropped_even_when_listed_in_allowed_bots() {
-    let mut fx = bot_watch(
-        vec![
-            from_bot(
-                message_envelope(
-                    "e1",
-                    "UBOT12345",
-                    "C12345678",
-                    "self echo",
-                    "1700000003.000001",
-                ),
-                "BSELF123",
-            ),
-            message_envelope(
-                "e2",
-                "UHUMAN123",
-                "C12345678",
-                "sentinel",
-                "1700000003.000002",
-            ),
-        ],
+    let self_bot = Actor::bot("UBOT12345", "BSELF123");
+    assert_dropped_before_sentinel(
+        self_bot.say("e1", "self echo", "1700000003.000001"),
+        "1700000003.000002",
         &[("self-bot", "UBOT12345")],
     )
     .await;
-    let event = next_event(&mut fx.watch).await;
-    assert_eq!(event.text, "sentinel");
-    assert_acked(&fx.server, &["e1", "e2"]).await;
 }
 
 #[tokio::test]
-async fn send_tagged_prepends_mention_and_escapes_body_and_rejects_invalid_user_id() {
-    let fake_http = http_fake(vec![HttpReply::json(200, json!({"ok": true}))]);
+async fn send_tagged_rejects_empty_and_invalid_user_ids() {
+    let fake_http = http_fake(vec![]);
     let slack = slack_for_http(&fake_http);
 
-    assert_eq!(
-        slack
-            .send_tagged("C12345678", &["bad-id".into()], "hello")
-            .await,
-        Err(a2amx::slack::SlackError::Invalid("user_id"))
-    );
+    for recipients in [
+        vec!["bad-id".into()],
+        vec![],
+        vec!["UOWNER123".into(), "bad-id".into()],
+    ] {
+        assert_eq!(
+            slack.send_tagged("C12345678", &recipients, "hello").await,
+            Err(SlackError::Invalid("user_id"))
+        );
+    }
     assert!(fake_http.requests.lock().unwrap().is_empty());
-
-    a2amx::chat::ChatProvider::send_tagged(
-        &slack,
-        "C12345678",
-        &["UASSIST99".into()],
-        "hi <@UOTHER111> <!channel> & more",
-    )
-    .await
-    .unwrap();
-    let fields = single_request_fields(&fake_http);
-    assert_eq!(field(&fields, "channel"), Some("C12345678"));
-    assert_eq!(
-        field(&fields, "text"),
-        Some("<@UASSIST99> hi &lt;@UOTHER111&gt; &lt;!channel&gt; &amp; more")
-    );
 }
 
 #[tokio::test]
-async fn send_tagged_formats_multiple_tags_in_order_and_rejects_empty_or_invalid_id() {
-    let fake_http = http_fake(vec![HttpReply::json(200, json!({"ok": true}))]);
-    let slack = slack_for_http(&fake_http);
-
-    assert_eq!(
-        slack.send_tagged("C12345678", &[], "hello").await,
-        Err(a2amx::slack::SlackError::Invalid("user_id"))
-    );
-    assert_eq!(
-        slack
-            .send_tagged("C12345678", &["UOWNER123".into(), "bad-id".into()], "hello")
-            .await,
-        Err(a2amx::slack::SlackError::Invalid("user_id"))
-    );
-    assert!(fake_http.requests.lock().unwrap().is_empty());
-
-    a2amx::chat::ChatProvider::send_tagged(
-        &slack,
-        "C12345678",
-        &["UOWNER123".into(), "UASSIST99".into()],
-        "hi <@UOTHER111> & more",
-    )
-    .await
-    .unwrap();
-    let fields = single_request_fields(&fake_http);
-    assert_eq!(field(&fields, "channel"), Some("C12345678"));
-    assert_eq!(
-        field(&fields, "text"),
-        Some("<@UOWNER123> <@UASSIST99> hi &lt;@UOTHER111&gt; &amp; more")
-    );
+async fn send_tagged_formats_mentions_in_order_and_escapes_body() {
+    let cases: [(&[&str], &str, &str); 2] = [
+        (
+            &["UASSIST99"],
+            "hi <@UOTHER111> <!channel> & more",
+            "<@UASSIST99> hi &lt;@UOTHER111&gt; &lt;!channel&gt; &amp; more",
+        ),
+        (
+            &["UOWNER123", "UASSIST99"],
+            "hi <@UOTHER111> & more",
+            "<@UOWNER123> <@UASSIST99> hi &lt;@UOTHER111&gt; &amp; more",
+        ),
+    ];
+    for (recipients, body, expected_text) in cases {
+        let fake_http = http_fake(vec![HttpReply::json(200, json!({"ok": true}))]);
+        let slack = slack_for_http(&fake_http);
+        let ids: Vec<String> = recipients.iter().map(|&id| id.into()).collect();
+        ChatProvider::send_tagged(&slack, "C12345678", &ids, body)
+            .await
+            .unwrap();
+        let fields = single_request_fields(&fake_http);
+        assert_eq!(field(&fields, "channel"), Some("C12345678"));
+        assert_eq!(field(&fields, "text"), Some(expected_text));
+    }
 }
 
 #[tokio::test]
 async fn human_escaped_mention_is_delivered_with_unescaped_text() {
+    let human = Actor::human("UHUMAN123");
     let mut fx = bot_watch(
-        vec![message_envelope(
-            "e1",
-            "UHUMAN123",
-            "C12345678",
-            "&lt;@UASSIST99&gt; hello",
-            "1700000004.000001",
-        )],
+        vec![human.say("e1", "&lt;@UASSIST99&gt; hello", "1700000004.000001")],
         &[],
     )
     .await;
@@ -272,28 +242,11 @@ async fn human_escaped_mention_is_delivered_with_unescaped_text() {
 
 #[tokio::test]
 async fn bot_raw_mention_of_other_user_is_dropped() {
+    let assistant = Actor::bot("UASSIST99", "BASSIST99");
     let mut fx = bot_watch(
         vec![
-            from_bot(
-                message_envelope(
-                    "e1",
-                    "UASSIST99",
-                    "C12345678",
-                    "<@UOTHER111> hello",
-                    "1700000005.000001",
-                ),
-                "BASSIST99",
-            ),
-            from_bot(
-                message_envelope(
-                    "e2",
-                    "UASSIST99",
-                    "C12345678",
-                    "for everyone",
-                    "1700000005.000002",
-                ),
-                "BASSIST99",
-            ),
+            assistant.say("e1", "<@UOTHER111> hello", "1700000005.000001"),
+            assistant.say("e2", "for everyone", "1700000005.000002"),
         ],
         &[("assistant", "UASSIST99")],
     )
