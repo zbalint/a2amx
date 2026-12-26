@@ -71,3 +71,25 @@ and cross-module visibility change. The exception is the five `wait_explain` cal
 | --- | --- | --- |
 | the only live document that names either file by path is `docs/verification-debt.md:158`; `docs/backlog.md` I19 is history | grep outside specs, ledger and triage | read by architect |
 | trial: team 183 and explain 17 passed, fmt and clippy clean, new files 10.00 | scratch trial | probed by developer |
+
+## Review record
+
+Models: architect Claude Sonnet 5.6; consultant Codex harness (model not stated in its report);
+developer planning and working Gemini Helium (Medium), no advisor stated; tester
+opencode-go/deepseek-v4.1-flash (OMP). BLOCKED cycles: 0. Both splits and the merged poll are
+tagged `engineering` by the consultant. Final run by the architect: 2388 passed, 0 failed, 3
+ignored; fmt and clippy clean. CodeScene 139 to 133, no new finding; four of the six are the
+lifecycle file's per-file Large Assertion Blocks (rows E80 to E83), whose tests are unchanged.
+
+Mutants: predicate always false, killed by all three calling tests (tester). Predicate ignored:
+survived, unobservable. It failed one of five runs on timing, which is not counted as a kill; the
+two removed wait functions had the same property. Architect: the reset gate reason `hold ..`
+reworded in `src/session/reset.rs`, killed by three explain tests.
+
+| stage | who | problem | resolution |
+| --- | --- | --- | --- |
+| draft review | consultant | `conflicts.rs` did not describe two failed launches and a warning test | renamed `failures_and_warnings.rs`, before lock |
+| draft review | consultant | `state.rs` and `holds.rs` did not match what their tests do | renamed `cli.rs` and `control.rs`, before lock |
+| draft review | consultant | section 6 assumed a test kills the ignored-predicate mutant | survivor expected and classified; always-false mutant added, before lock |
+| draft review | consultant | section 4 did not exempt the changed call expressions | exempted, before lock |
+| tester pass | tester | the first full test run hit the tool deadline | rerun to completion, not a product failure |

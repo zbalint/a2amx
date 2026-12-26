@@ -166,7 +166,7 @@ still under "Approved exceptions" are the review's false positives, with its rea
 | E73 | `tests/picker/view.rs:315` `picker_view_backspace_to_empty_uses_reconcile_empty_with_folded_team`, Large Assertion Blocks (1) | capture the initial lines and compare on clear; spec 3j199: still flagged, clearing it needed a variable bound only to break the run | open |
 | E77 | `tests/refs_and_list.rs:395` `list_reports_explicit_omp_and_generated_generic_harnesses`, Large Assertion Blocks (1) | extract the generated-name parser; correlate row name and harness | open |
 | E79 | `tests/refs_and_list.rs:543` `list_as_accepts_session_id_like_its_name`, Large Assertion Blocks (1) | repeats the E78 matrix; compare stable name and id columns | open |
-| E81 | `tests/team/lifecycle.rs:218` `exited_conflicts_prevent_every_spawn_and_down_removes_exited_sessions`, Large Assertion Blocks (1) | separate atomic spawn refusal from exited cleanup | open; 2026-12-26 trial: splitting into two tests shares one daemon setup and the refusal half keeps the finding |
+| E81 | `tests/team/lifecycle.rs:218` `exited_conflicts_prevent_every_spawn_and_down_removes_exited_sessions`, Large Assertion Blocks (1) | separate atomic spawn refusal from exited cleanup | open; spec 3j209 split the file and the finding stopped being reported because the rule counts per file; the test is unchanged |
 | E84 | `tests/confine/plan_basics.rs:11` `plan_skips_missing_and_unhides_existing_home_secrets_read_only`, Large Assertion Blocks (1) | separate default boundaries from missing-path reporting | open |
 | E86 | `tests/daemon/status_reporting.rs:552` `team_attachment_status_lists_sorted_members_and_exited_state`, Large Assertion Blocks (1) | assert sorted name, id, exited triples in one traversal | fixed by spec 3j206; the file's two other blocks (E38, E85) also stop being reported because the rule counts per file, and are not fixed |
 | E90 | `tests/daemon_cli/daemon_lifecycle.rs:388` `config_show_is_read_only_on_fresh_root`, Large Assertion Blocks (1) | equality implies the count, an absent root its descendants; separate output and read-only contracts | open |
@@ -200,7 +200,7 @@ still under "Approved exceptions" are the review's false positives, with its rea
 | E153 | `tests/gateway_bots.rs:24` `bot_event`, Excess Number of Function Arguments (5) | repeated bot id and name pair; named actors, keep mismatch cases | fixed by spec 3j204 |
 | E154 | `tests/claude_channel.rs:1` file level, Low Cohesion | split startup checks from live receipt and delivery | fixed by spec 3j208 |
 | E156 | `tests/daemon/status_reporting.rs:1` file level, Low Cohesion | pure timing units separate from daemon cases | open |
-| E157 | `tests/team/lifecycle.rs:1` file level, Low Cohesion | validation and flag selection separate from up/down lifecycle | open |
+| E157 | `tests/team/lifecycle.rs:1` file level, Low Cohesion | validation and flag selection separate from up/down lifecycle | fixed by spec 3j209 |
 | E158 | `tests/bridge/main.rs:749` `the_bridge_relays_the_three_tools`, Large Method | discovery listing independent of send, ACK, status | open |
 | E159 | `tests/daemon_cli/notice_pins.rs:227` `setup_heartbeat_peers`, Large Method | launch, attach and queue preconditions as named phases, no new sleeps | open |
 | E161 | `tests/codex/main.rs:103` `Case::launch`, Large Method (79) | fake executable install separate from the racing spawn and join | open |
@@ -223,7 +223,7 @@ still under "Approved exceptions" are the review's false positives, with its rea
 | E182 | `tests/discord/rest.rs:132` Large Assertion Blocks (approved 2026-12-24, line at `d3d4c43`) | header safety and maximum payload are separate requests | open; 2026-12-26 trial: splitting the two requests keeps the finding on the headers test, which checks six properties of one request |
 | E183 | `tests/quota/daemon_limits.rs:185` Code Duplication (approved 2026-12-24, line at `d3d4c43`) | shared post-ready invariant with E184 | fixed by spec 3j208 |
 | E184 | `tests/quota/daemon_limits.rs:218` Code Duplication (approved 2026-12-24, line at `d3d4c43`) | as E183 | fixed by spec 3j208 |
-| E186 | `tests/explain.rs:1` file level, Low Cohesion (approved 2026-12-24, line at `d3d4c43`) | command tests group five behaviours; split by behaviour | open |
+| E186 | `tests/explain.rs:1` file level, Low Cohesion (approved 2026-12-24, line at `d3d4c43`) | command tests group five behaviours; split by behaviour | fixed by spec 3j209 |
 | E188 | `tests/gateway_bots.rs:1` file level, String Heavy Function Arguments (approved 2026-12-24, line at `d3d4c43`) | coupled bot id and name fixture | open |
 | E189 | `tests/slack/watch.rs:1` file level, String Heavy Function Arguments (approved 2026-12-24, line at `d3d4c43`) | named fields in the envelope helper; keep raw ability | open |
 
