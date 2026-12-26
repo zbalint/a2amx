@@ -46,3 +46,18 @@ Every other test, `src/`, ledger, changelog. The file's Low Cohesion finding sta
 | --- | --- | --- |
 | the test makes five sessions, two of them outside team `demo` | `tests/daemon/status_reporting.rs:552-605` | read by architect |
 | the trial passes daemon (84), fmt, clippy; lines 9 and 129 stop being reported untouched | scratch trial | probed by developer |
+
+## Review record
+
+Models: architect Claude Sonnet 5.6; consultant Codex harness (model not stated in its report);
+developer planning and working Gemini Helium (Medium), no advisor stated; tester
+opencode-go/deepseek-v4.1-flash (OMP). BLOCKED cycles: 0. The change is tagged `engineering` by the
+consultant. Final run by the architect: 2388 passed, 0 failed, 3 ignored; fmt and clippy clean.
+CodeScene 146 to 143, no new finding; only one of the three is this change, the other two are the
+per-file threshold (rows E38 and E85). All mutants caught (tester: the four of section 4, unsorted
+done as a reversed sort; architect: the attaching session left out of the list).
+
+| stage | who | problem | resolution |
+| --- | --- | --- | --- |
+| draft review | consultant | section 4 named `src/daemon/views.rs`; the member list is built in `src/daemon/attach.rs` | corrected before lock |
+| draft review | consultant | the exclusion of outsiders follows from the exact list only if session ids are distinct | stated in section 2 before lock |

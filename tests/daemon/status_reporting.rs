@@ -557,8 +557,8 @@ async fn team_attachment_status_lists_sorted_members_and_exited_state() {
     let first = generic_team_agent(&mut admin, dir.path(), "zeta", team.clone()).await;
     let second = generic_team_agent(&mut admin, dir.path(), "alpha", team.clone()).await;
     let other_team = team_scope("other");
-    let other = generic_team_agent(&mut admin, dir.path(), "other", other_team).await;
-    let ungrouped = create(&mut admin, &["sh", "-c", "sleep 30"], vec![]).await;
+    generic_team_agent(&mut admin, dir.path(), "other", other_team).await;
+    create(&mut admin, &["sh", "-c", "sleep 30"], vec![]).await;
     let exited = create_session(
         &mut admin,
         NewSession {
@@ -577,31 +577,18 @@ async fn team_attachment_status_lists_sorted_members_and_exited_state() {
     assert_eq!(
         info.members
             .iter()
-            .map(|member| member.name.as_str())
+            .map(|member| (member.name.as_str(), member.id.as_str(), member.exited))
             .collect::<Vec<_>>(),
-        ["alpha", "dead", "zeta"]
+        [
+            ("alpha", second.as_str(), false),
+            ("dead", exited.as_str(), true),
+            ("zeta", first.as_str(), false),
+        ]
     );
     assert!(
         info.members
             .iter()
             .all(|member| member.activity.is_some() || member.exited)
-    );
-    assert!(
-        info.members
-            .iter()
-            .any(|member| member.id == exited && member.exited)
-    );
-    assert!(
-        info.members
-            .iter()
-            .any(|member| member.id == second && !member.exited)
-    );
-
-    assert!(
-        !info
-            .members
-            .iter()
-            .any(|member| member.id == other || member.id == ungrouped)
     );
     daemon.shutdown().await.unwrap();
 }
