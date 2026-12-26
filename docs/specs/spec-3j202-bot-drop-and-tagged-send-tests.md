@@ -1,0 +1,75 @@
+# Spec 3j202: one drop-before-sentinel check and tagged-send tests split by outcome
+
+## 0. Status
+
+LOCKED.
+
+Scope: `tests/slack/bots.rs`. Tests only; no `src/` change. Main checkout, branch `develop`, base
+`b850bf3`. Context: `a2amx-codescene-triage-2026-12-22`.
+
+## 1. Why
+
+Two tests repeat "a dropped event, then a human sentinel, then only the sentinel arrives and both are
+acked" ("only" meaning it is delivered first; nothing asserts that no later event follows). The two `send_tagged` tests each mix refusal of bad recipients with formatting of a good
+send. Ledger E171-E175. Rejected: a `send_tagged_text` helper (raises a new String Heavy finding); an
+actor type (clears nothing on its own); splitting the two formatting cases into two tests (the
+duplication stays without that helper).
+
+## 2. The drop check
+
+`async fn assert_dropped_before_sentinel(dropped: Value, sentinel_ts: &str, allowed: &[(&str,
+&str)])`: watches `dropped` followed by the sentinel `message_envelope("e2", "UHUMAN123",
+"C12345678", "sentinel", sentinel_ts)`; asserts the first event's text is `sentinel`, its `bot` is
+`None`, and acks `["e1", "e2"]`. The dropped envelope therefore carries id `e1`; say so in a comment.
+Used by `unlisted_bot_is_dropped_when_only_another_bot_is_allowed` and
+`own_user_id_is_dropped_even_when_listed_in_allowed_bots`, each keeping its dropped envelope,
+timestamps and allow list. The second test gains the `bot == None` assertion.
+
+## 3. The tagged-send tests
+
+The two `send_tagged_...` tests become:
+
+- `send_tagged_rejects_empty_and_invalid_user_ids`: recipients `["bad-id"]`, `[]`, `["UOWNER123",
+  "bad-id"]`, each with body `hello` in `C12345678`, each `Err(SlackError::Invalid("user_id"))`; no
+  request reaches the fake.
+- `send_tagged_formats_mentions_in_order_and_escapes_body`: a two-row table (recipients, body,
+  expected text) holding the two successful sends and their literals, each with its own fake and
+  client, sent through `ChatProvider::send_tagged`, read with `single_request_fields` (exactly one
+  request), asserting `channel` and `text`.
+
+Every literal of the old tests stays. One empty-request-log check covers the three refusals (the fake
+only appends). No longer covered: a good send on the same client after a refusal; the refusal returns
+before any I/O or state change.
+
+## 4. Out of scope
+
+Every other test in the file. E173 (`bot_raw_mention_of_other_user_is_dropped`) is not edited; its
+finding goes because the tests it was paired with change, and the review record and ledger say so.
+Sibling files, `src/`, ledger, changelog.
+
+## 5. Acceptance
+
+- `cargo test`, `cargo clippy --all-targets -- -D warnings`, `cargo fmt --check`.
+- `cargo test --test slack -- --list` differs from HEAD only in the two replaced names; 97 tests.
+- CodeScene compare: the findings for E171-E175 are gone and none is added.
+- The tester checks every old literal and assertion is kept (the two log checks as one), and runs
+  these mutants, each isolated, one at a time, in `src/` of a scratch copy, bounded and watched as
+  usual; none re-executes the binary.
+  - `src/slack/watch.rs:352`, a miss falls back to the first allow-list entry: the unlisted-bot test
+    sees `from unlisted bot` first.
+  - `src/slack/watch.rs:348`, the own-user comparison removed: the own-user test sees `self echo`.
+  - `src/slack.rs:275`, `any` made `all`: the rejects test fails on the mixed row. Separately, the
+    `is_empty` check removed: it fails on `[]`.
+  - `src/slack.rs:278`, recipients reversed: the formats test fails on row 2's text.
+  - `src/slack.rs:279`, the raw body used: the formats test fails on row 1's text.
+
+## 6. Claims
+
+| claim | where | verified |
+| --- | --- | --- |
+| a drop test sends a bot event then a human sentinel, expects the sentinel first and both acks | `tests/slack/bots.rs:89-116,163-191` | read |
+| each send test mixes refused recipients with one successful send | `tests/slack/bots.rs:193-252` | read |
+| a refusal returns before any I/O | `src/slack.rs:275-277` | read by consultant |
+| the shape clears the five findings and adds none (file 10.00) | `cs check` in scratch | probed by developer |
+| the trial passes `slack` (97), fmt and clippy | scratch trial | probed by developer |
+| a `send_tagged_text` helper raises String Heavy | ablation | probed by developer |
