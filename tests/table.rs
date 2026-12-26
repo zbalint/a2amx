@@ -7,13 +7,13 @@ use a2amx::wire::{
     Activity, ConfineInfo, ExplainInfo, HoldInfo, MessageInfo, ResetVerdict, SessionSummary,
 };
 
-fn base_message(id: &str, from: &str, to: &str, state: &str, subject: &str) -> MessageInfo {
+fn base_message(id: &str) -> MessageInfo {
     MessageInfo {
         id: id.to_owned(),
-        from: from.to_owned(),
-        to: to.to_owned(),
-        subject: subject.to_owned(),
-        state: state.to_owned(),
+        from: "a@h".to_owned(),
+        to: "b@h".to_owned(),
+        subject: "hi".to_owned(),
+        state: "held".to_owned(),
         detail: None,
         hold_reason: None,
         evidence: None,
@@ -51,7 +51,9 @@ fn base_session(id: &str, name: Option<&str>) -> SessionSummary {
 
 #[test]
 fn messages_table_aligns_columns_to_the_widest_cell() {
-    let messages = [base_message("m_1", "a@h", "b@h", "delivered", "hi")];
+    let mut message = base_message("m_1");
+    message.state = "delivered".to_owned();
+    let messages = [message];
     assert_eq!(
         format_messages_table(&messages),
         "ID   FROM  TO   STATE      DETAIL  SUBJECT\nm_1  a@h   b@h  delivered  -       hi\n"
@@ -60,18 +62,22 @@ fn messages_table_aligns_columns_to_the_widest_cell() {
 
 #[test]
 fn message_detail_prefers_detail_then_hold_reason_then_receipt_evidence() {
-    let mut m1 = base_message("m1", "a@h", "b@h", "held", "s");
+    let mut m1 = base_message("m1");
+    m1.subject = "s".to_owned();
     m1.detail = Some("d".to_owned());
     m1.hold_reason = Some("h".to_owned());
 
-    let mut m2 = base_message("m2", "a@h", "b@h", "held", "s");
+    let mut m2 = base_message("m2");
+    m2.subject = "s".to_owned();
     m2.hold_reason = Some("h".to_owned());
     m2.evidence = Some("native_receipt".to_owned());
 
-    let mut m3 = base_message("m3", "a@h", "b@h", "held", "s");
+    let mut m3 = base_message("m3");
+    m3.subject = "s".to_owned();
     m3.evidence = Some("submission_observed".to_owned());
 
-    let m4 = base_message("m4", "a@h", "b@h", "held", "s");
+    let mut m4 = base_message("m4");
+    m4.subject = "s".to_owned();
 
     assert_eq!(
         format_messages_table(&[m1, m2, m3, m4]),
@@ -87,7 +93,7 @@ fn message_detail_prefers_detail_then_hold_reason_then_receipt_evidence() {
 
 #[test]
 fn message_detail_ignores_other_evidence() {
-    let mut message = base_message("m_1", "a@h", "b@h", "held", "hi");
+    let mut message = base_message("m_1");
     message.evidence = Some("other".to_owned());
     assert_eq!(
         format_messages_table(&[message]),
@@ -97,7 +103,7 @@ fn message_detail_ignores_other_evidence() {
 
 #[test]
 fn message_detail_shows_native_receipt_evidence_alone() {
-    let mut message = base_message("m_1", "a@h", "b@h", "held", "hi");
+    let mut message = base_message("m_1");
     message.evidence = Some("native_receipt".to_owned());
     assert_eq!(
         format_messages_table(&[message]),
@@ -107,10 +113,14 @@ fn message_detail_shows_native_receipt_evidence_alone() {
 
 #[test]
 fn a_long_value_widens_its_column_and_shorter_rows_are_padded() {
-    let messages = [
-        base_message("m_1", "very-long-sender@host-a", "b@h", "pending", "one"),
-        base_message("m_2", "a@h", "b@h", "delivered", "two"),
-    ];
+    let mut m1 = base_message("m_1");
+    m1.from = "very-long-sender@host-a".to_owned();
+    m1.state = "pending".to_owned();
+    m1.subject = "one".to_owned();
+    let mut m2 = base_message("m_2");
+    m2.state = "delivered".to_owned();
+    m2.subject = "two".to_owned();
+    let messages = [m1, m2];
     assert_eq!(
         format_messages_table(&messages),
         concat!(

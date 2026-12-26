@@ -193,7 +193,7 @@ still under "Approved exceptions" are the review's false positives, with its rea
 | E141 | `tests/omp_extension/delivery_receipts.test.mjs:1` file level, Overall Code Complexity | second server in the same test; split callback order from FIFO order | open |
 | E145 | `tests/attach_model/main.rs:22` `test_model`, Excess Number of Function Arguments (5) | opaque bool fixture modes; named options | open |
 | E148 | `tests/omp_extension/harness.mjs:172` `teardown`, Complex Method (10) | repeated cleanup collection and unguarded restore; ordered helper (precedence change separate) | open |
-| E149 | `tests/table.rs:10` `base_message`, Excess Number of Function Arguments (5) | five positional strings; named fixture defaults | open |
+| E149 | `tests/table.rs:10` `base_message`, Excess Number of Function Arguments (5) | five positional strings; named fixture defaults | fixed by spec 3j207 |
 | E150 | `tests/explain.rs:58` `start_command`, Excess Number of Function Arguments (5) | adjacent optional switches; named launch options | fixed by spec 3j205 |
 | E151 | `tests/explain.rs:82` `start_session`, Excess Number of Function Arguments (5) | forward the E150 options | fixed by spec 3j205 |
 | E152 | `tests/slack/watch.rs:84` `message_envelope`, Excess Number of Function Arguments (5) | five positional envelope strings; named fields | fixed by spec 3j204 |
@@ -220,7 +220,7 @@ still under "Approved exceptions" are the review's false positives, with its rea
 | E175 | `tests/slack/bots.rs:222` Code Duplication (approved 2026-12-24, line at `17df600`) | as E174 | fixed by spec 3j202 |
 | E178 | `tests/messaging/limits_and_envelopes.rs:10` Large Assertion Blocks (approved 2026-12-24, line at `17df600`) | limit constants separate from the MessageState round trip | open; split tried 2026-12-26 and not adopted: the limits half stays flagged |
 | E179 | `tests/messaging/limits_and_envelopes.rs:225` Large Assertion Blocks (approved 2026-12-24, line at `17df600`) | namespace grammar separate from address local part | open; split tried 2026-12-26 and not adopted: the two blocks stay flagged and the new address test is flagged too |
-| E182 | `tests/discord/rest.rs:132` Large Assertion Blocks (approved 2026-12-24, line at `d3d4c43`) | header safety and maximum payload are separate requests | open |
+| E182 | `tests/discord/rest.rs:132` Large Assertion Blocks (approved 2026-12-24, line at `d3d4c43`) | header safety and maximum payload are separate requests | open; 2026-12-26 trial: splitting the two requests keeps the finding on the headers test, which checks six properties of one request |
 | E183 | `tests/quota/daemon_limits.rs:185` Code Duplication (approved 2026-12-24, line at `d3d4c43`) | shared post-ready invariant with E184 | open |
 | E184 | `tests/quota/daemon_limits.rs:218` Code Duplication (approved 2026-12-24, line at `d3d4c43`) | as E183 | open |
 | E186 | `tests/explain.rs:1` file level, Low Cohesion (approved 2026-12-24, line at `d3d4c43`) | command tests group five behaviours; split by behaviour | open |

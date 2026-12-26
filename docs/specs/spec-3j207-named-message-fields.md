@@ -46,3 +46,17 @@ expression changes: the one-row test keeps a local `messages = [message]` and st
 | --- | --- | --- |
 | `base_message` has nine call sites, all in `tests/table.rs` | `grep -rn base_message tests/` | read by architect |
 | trial: table 13 passed, fmt and clippy clean, score 9.68 to 10.00 | scratch trial | probed by developer |
+
+## Review record
+
+Models: architect Claude Sonnet 5.6; consultant Codex harness (model not stated in its report);
+developer planning and working Gemini Helium (Medium), no advisor stated; tester
+opencode-go/deepseek-v4.1-flash (OMP). BLOCKED cycles: 0. The change is tagged `engineering` by the
+consultant. Final run by the architect: 2388 passed, 0 failed, 3 ignored; fmt and clippy clean.
+CodeScene 143 to 142, no new finding. All mutants caught (tester: the four helper defaults;
+architect: the TO column printing the sender in `src/table.rs`).
+
+| stage | who | problem | resolution |
+| --- | --- | --- | --- |
+| draft review | consultant | the trial changed one assertion expression, which section 3 excludes | section 2 keeps the local `messages` array; corrected before lock |
+| tester pass | tester | the first full test run hit the tool deadline at 53 of 75 suites | rerun to completion, not a product failure |
