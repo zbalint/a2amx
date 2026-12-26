@@ -68,3 +68,19 @@ tests. Every test function and every helper keeps its name and body; only the mo
 | the two quota tests differ in setup, addresses and the expected literal only, apart from the sender name | `tests/quota/daemon_limits.rs:184-260` | read by architect |
 | no file, config or workflow names the channel test file by path except documents | `grep -rn claude_channel` outside `target` | read by architect |
 | trial: quota 60 passed, claude_channel 16 passed, fmt and clippy clean, the three findings cleared, new files 10.00 | scratch trial | probed by developer |
+
+## Review record
+
+Models: architect Claude Sonnet 5.6; consultant Codex harness (model not stated in its report);
+developer planning and working Gemini Helium (Medium), no advisor stated; tester
+opencode-go/deepseek-v4.1-flash (OMP). BLOCKED cycles: 0. Both changes are tagged `engineering`
+by the consultant, although rows 34 and 36 of the ledger had judged these findings false
+positives. Final run by the architect: 2388 passed, 0 failed, 3 ignored; fmt and clippy clean.
+CodeScene 142 to 139, no new finding. All mutants caught by both refactored tests (tester: the
+three of section 5; architect: an acceptance hold set only for an exhausted recipient).
+
+| stage | who | problem | resolution |
+| --- | --- | --- | --- |
+| draft review | consultant | section 5 let any quota test count as a kill, so lost coverage could be masked | a kill required in both refactored tests, before lock |
+| draft review | consultant | section 5 did not say which `hold_reason` the third mutant changes | session summary named, before lock |
+| draft review | consultant | the OMP test must not wait for quota on its healthy session | stated in section 2, before lock |

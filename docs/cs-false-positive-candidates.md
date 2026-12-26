@@ -198,7 +198,7 @@ still under "Approved exceptions" are the review's false positives, with its rea
 | E151 | `tests/explain.rs:82` `start_session`, Excess Number of Function Arguments (5) | forward the E150 options | fixed by spec 3j205 |
 | E152 | `tests/slack/watch.rs:84` `message_envelope`, Excess Number of Function Arguments (5) | five positional envelope strings; named fields | fixed by spec 3j204 |
 | E153 | `tests/gateway_bots.rs:24` `bot_event`, Excess Number of Function Arguments (5) | repeated bot id and name pair; named actors, keep mismatch cases | fixed by spec 3j204 |
-| E154 | `tests/claude_channel.rs:1` file level, Low Cohesion | split startup checks from live receipt and delivery | open |
+| E154 | `tests/claude_channel.rs:1` file level, Low Cohesion | split startup checks from live receipt and delivery | fixed by spec 3j208 |
 | E156 | `tests/daemon/status_reporting.rs:1` file level, Low Cohesion | pure timing units separate from daemon cases | open |
 | E157 | `tests/team/lifecycle.rs:1` file level, Low Cohesion | validation and flag selection separate from up/down lifecycle | open |
 | E158 | `tests/bridge/main.rs:749` `the_bridge_relays_the_three_tools`, Large Method | discovery listing independent of send, ACK, status | open |
@@ -221,8 +221,8 @@ still under "Approved exceptions" are the review's false positives, with its rea
 | E178 | `tests/messaging/limits_and_envelopes.rs:10` Large Assertion Blocks (approved 2026-12-24, line at `17df600`) | limit constants separate from the MessageState round trip | open; split tried 2026-12-26 and not adopted: the limits half stays flagged |
 | E179 | `tests/messaging/limits_and_envelopes.rs:225` Large Assertion Blocks (approved 2026-12-24, line at `17df600`) | namespace grammar separate from address local part | open; split tried 2026-12-26 and not adopted: the two blocks stay flagged and the new address test is flagged too |
 | E182 | `tests/discord/rest.rs:132` Large Assertion Blocks (approved 2026-12-24, line at `d3d4c43`) | header safety and maximum payload are separate requests | open; 2026-12-26 trial: splitting the two requests keeps the finding on the headers test, which checks six properties of one request |
-| E183 | `tests/quota/daemon_limits.rs:185` Code Duplication (approved 2026-12-24, line at `d3d4c43`) | shared post-ready invariant with E184 | open |
-| E184 | `tests/quota/daemon_limits.rs:218` Code Duplication (approved 2026-12-24, line at `d3d4c43`) | as E183 | open |
+| E183 | `tests/quota/daemon_limits.rs:185` Code Duplication (approved 2026-12-24, line at `d3d4c43`) | shared post-ready invariant with E184 | fixed by spec 3j208 |
+| E184 | `tests/quota/daemon_limits.rs:218` Code Duplication (approved 2026-12-24, line at `d3d4c43`) | as E183 | fixed by spec 3j208 |
 | E186 | `tests/explain.rs:1` file level, Low Cohesion (approved 2026-12-24, line at `d3d4c43`) | command tests group five behaviours; split by behaviour | open |
 | E188 | `tests/gateway_bots.rs:1` file level, String Heavy Function Arguments (approved 2026-12-24, line at `d3d4c43`) | coupled bot id and name fixture | open |
 | E189 | `tests/slack/watch.rs:1` file level, String Heavy Function Arguments (approved 2026-12-24, line at `d3d4c43`) | named fields in the envelope helper; keep raw ability | open |

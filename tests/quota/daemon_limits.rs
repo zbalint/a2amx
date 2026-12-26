@@ -181,6 +181,39 @@ async fn generic_sessions_report_no_quota() {
     daemon.shutdown().await.unwrap();
 }
 
+/// Sends one message to an exhausted recipient and one to a healthy peer from a
+/// fresh holding sender, checks that the healthy peer has no notice and that
+/// acceptance and session holds match, and returns the exhausted peer's notice.
+async fn notice_without_hold_change(
+    admin: &mut Client,
+    root: &Path,
+    exhausted: (&str, &str),
+    healthy: (&str, &str),
+) -> Option<String> {
+    let (exhausted_id, exhausted_address) = exhausted;
+    let (healthy_id, healthy_address) = healthy;
+    let (_, token, address) = common::new_agent(
+        admin,
+        root,
+        Some("agent-sender"),
+        Harness::Generic,
+        Deliver::Hold,
+    )
+    .await;
+    let mut sender = Client::connect_addr(address, &token).await.unwrap();
+
+    let (exhausted_hold, exhausted_quota) = send_to(&mut sender, exhausted_address).await;
+    let (healthy_hold, healthy_quota) = send_to(&mut sender, healthy_address).await;
+
+    assert_eq!(healthy_quota, None);
+    assert_eq!(exhausted_hold, healthy_hold);
+    assert_eq!(
+        summary(admin, exhausted_id).await.hold_reason,
+        summary(admin, healthy_id).await.hold_reason
+    );
+    exhausted_quota
+}
+
 #[tokio::test]
 async fn send_message_reports_an_exhausted_recipient_and_delivery_is_unchanged() {
     let (dir, daemon) = common::start_daemon().await;
@@ -191,26 +224,16 @@ async fn send_message_reports_an_exhausted_recipient_and_delivery_is_unchanged()
         status_line_session(&mut admin, "agent-ok", Harness::Claude, HEALTHY_SCRIPT).await;
     quota_of(&mut admin, &exhausted).await;
     quota_of(&mut admin, &healthy).await;
-    let (_, token, address) = common::new_agent(
+
+    let notice = notice_without_hold_change(
         &mut admin,
         dir.path(),
-        Some("agent-sender"),
-        Harness::Generic,
-        Deliver::Hold,
+        (&exhausted, "agent-out@host-a"),
+        (&healthy, "agent-ok@host-a"),
     )
     .await;
-    let mut sender = Client::connect_addr(address, &token).await.unwrap();
 
-    let (exhausted_hold, exhausted_quota) = send_to(&mut sender, "agent-out@host-a").await;
-    let (healthy_hold, healthy_quota) = send_to(&mut sender, "agent-ok@host-a").await;
-
-    assert_eq!(exhausted_quota.as_deref(), Some("5h quota exhausted"));
-    assert_eq!(healthy_quota, None);
-    assert_eq!(exhausted_hold, healthy_hold);
-    assert_eq!(
-        summary(&mut admin, &exhausted).await.hold_reason,
-        summary(&mut admin, &healthy).await.hold_reason
-    );
+    assert_eq!(notice.as_deref(), Some("5h quota exhausted"));
     daemon.shutdown().await.unwrap();
 }
 
@@ -236,26 +259,15 @@ async fn send_message_reports_omp_limit_without_changing_delivery() {
     .await;
     quota_of(&mut admin, &exhausted).await;
 
-    let (_, token, address) = common::new_agent(
+    let notice = notice_without_hold_change(
         &mut admin,
         dir.path(),
-        Some("agent-omp-sender"),
-        Harness::Generic,
-        Deliver::Hold,
+        (&exhausted, "agent-omp-out@host-a"),
+        (&healthy, "agent-omp-ok@host-a"),
     )
     .await;
-    let mut sender = Client::connect_addr(address, &token).await.unwrap();
 
-    let (exhausted_hold, exhausted_quota) = send_to(&mut sender, "agent-omp-out@host-a").await;
-    let (healthy_hold, healthy_quota) = send_to(&mut sender, "agent-omp-ok@host-a").await;
-
-    assert_eq!(exhausted_quota.as_deref(), Some("usage quota exhausted"));
-    assert_eq!(healthy_quota, None);
-    assert_eq!(exhausted_hold, healthy_hold);
-    assert_eq!(
-        summary(&mut admin, &exhausted).await.hold_reason,
-        summary(&mut admin, &healthy).await.hold_reason
-    );
+    assert_eq!(notice.as_deref(), Some("usage quota exhausted"));
     daemon.shutdown().await.unwrap();
 }
 
