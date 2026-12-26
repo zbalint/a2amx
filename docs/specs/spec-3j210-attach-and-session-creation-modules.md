@@ -80,3 +80,18 @@ needed across the new modules change.
 | trial: daemon 84 passed, clippy and fmt clean, 14 and 21 bodies unchanged, all new files without findings | scratch trial | probed by developer |
 
 ## Review record
+
+Models: architect Claude Sonnet 5.6; consultant Codex harness (model not stated in its report);
+developer Gemini Helium (Medium), no advisor stated; tester openai-codex/gpt-6.1-terra (OMP).
+BLOCKED cycles: 0. Both splits are tagged `engineering` by the consultant. Final run by the
+architect: 2388 passed, 0 failed, 3 ignored; fmt and clippy clean. CodeScene 133 to 130, no new
+finding. The architect's mutant (a session request refusal message reworded in
+`src/daemon/session_request.rs`) was killed by four moved tests.
+
+| stage | who | problem | resolution |
+| --- | --- | --- | --- |
+| draft review | consultant | `ids_and_names` and `exit_and_scroll` did not describe all their tests | renamed `registry` and `lifecycle_and_scroll`, before lock |
+| draft review | consultant | the new debt row's class contradicted the 3j209 record without saying so | section 5 states the reclassification, before lock |
+| draft review | consultant | the claim about documents naming the old paths was too broad | narrowed, before lock |
+| implementation | architect | the developer was reported idle during an 18 minute test run, before its report | asked once; the report followed |
+| tester pass | tester | its report said the full run ran the daemon target twice | corrected by the tester |

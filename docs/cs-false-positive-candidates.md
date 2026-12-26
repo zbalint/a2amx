@@ -184,7 +184,7 @@ still under "Approved exceptions" are the review's false positives, with its rea
 | E120 | `tests/team/parse_sessions.rs:1` file level, Low Cohesion | CLI flag grammar and confinement parsing are independent modules | open |
 | E121 | `tests/config/gateway_file.rs:1` file level, Low Cohesion | file IO, provider identity and bot policy are separate modules | open |
 | E122 | `tests/confine/harness_config.rs:1` file level, Low Cohesion | separate real bwrap write tests from plan-only tests | open |
-| E123 | `tests/daemon/session_creation.rs:1` file level, Low Cohesion | validation, lifecycle, harness permissions and launch grouped by subject | open |
+| E123 | `tests/daemon/session_creation.rs:1` file level, Low Cohesion | validation, lifecycle, harness permissions and launch grouped by subject | fixed by spec 3j210 |
 | E125 | `tests/relay/pairing.rs:1` file level, Low Cohesion | CLI pairing process tests separate from state callbacks | open |
 | E130 | `src/discord.rs:1` file level, String Heavy Function Arguments | token and guild id share a type; named or typed constructor inputs | open |
 | E131 | `src/slack.rs:1` file level, String Heavy Function Arguments | bot token, app token and workspace can be swapped; typed inputs | open |
@@ -205,8 +205,8 @@ still under "Approved exceptions" are the review's false positives, with its rea
 | E159 | `tests/daemon_cli/notice_pins.rs:227` `setup_heartbeat_peers`, Large Method | launch, attach and queue preconditions as named phases, no new sleeps | open |
 | E161 | `tests/codex/main.rs:103` `Case::launch`, Large Method (79) | fake executable install separate from the racing spawn and join | open |
 | E162 | `tests/quota/daemon_limits.rs:24` `status_line_session_sized`, Excess Number of Function Arguments (5) | one script-plus-geometry screen sample | open |
-| E163 | `tests/daemon/attach_streams.rs:1` file level, Low Cohesion (approved 2026-12-24 at `f5c25c8`) | raw protocol geometry separate from takeover, backpressure, render, exit | open |
-| E164 | `tests/daemon/attach_streams.rs:1` file level, Overall Function Size (approved 2026-12-24 at `f5c25c8`) | share the attach success setup | open |
+| E163 | `tests/daemon/attach_streams.rs:1` file level, Low Cohesion (approved 2026-12-24 at `f5c25c8`) | raw protocol geometry separate from takeover, backpressure, render, exit | fixed by spec 3j210 |
+| E164 | `tests/daemon/attach_streams.rs:1` file level, Overall Function Size (approved 2026-12-24 at `f5c25c8`) | share the attach success setup | fixed by spec 3j210 |
 | E165 | `tests/slack/watch/reconnect.rs:23` Code Duplication (approved 2026-12-24, line at `17df600`) | share the recovery server script | fixed by spec 3j201 |
 | E166 | `tests/slack/watch/reconnect.rs:440` Code Duplication (approved 2026-12-24, line at `17df600`) | as E165; keep the trigger | fixed by spec 3j201 |
 | E167 | `tests/human_inbound/bot_reply.rs:156` Code Duplication (approved 2026-12-24, line at `17df600`) | share the send-limit setup with E168; spec 3j201 trials: four helper shapes left the finding or raised a new one | open |
