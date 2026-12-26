@@ -55,3 +55,16 @@ changelog.
 | --- | --- | --- |
 | two callers of `start_command`, two of `start_session` | `tests/explain.rs:87,91,103,267` | read by architect (`grep`) |
 | the trial passes explain (17), fmt, clippy | scratch trial | probed by developer |
+
+## Review record
+
+Models: architect Claude Sonnet 5.6; consultant Codex harness (model not stated in its report);
+developer planning and working Gemini Helium (Medium), no advisor stated; tester
+opencode-go/deepseek-v4.1-flash (OMP). BLOCKED cycles: 0. The change is tagged `engineering` by the
+consultant. Final run by the architect: 2388 passed, 0 failed, 3 ignored; fmt and clippy clean;
+CodeScene 148 to 146, no new finding. All mutants caught (tester: both of section 4 and a swap of
+the two flag values; architect: `start_inferred_claude` given an explicit `generic` harness).
+
+| stage | who | problem | resolution |
+| --- | --- | --- | --- |
+| draft review | consultant | section 2 counted four call sites spelling all fields; three construct the struct and one forwards it | corrected before lock |

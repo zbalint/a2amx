@@ -53,18 +53,18 @@ fn start_process_daemon() -> (TempDir, TempDir, TempDir, common::DaemonProcess) 
     (state, user_home, runtime, daemon)
 }
 
-fn start_command(
-    home: &Path,
-    name: &str,
-    harness: Option<&str>,
-    deliver: Option<&str>,
-    command: &[&str],
-) {
-    let mut args = vec!["new", "--detach", "--name", name];
-    if let Some(harness) = harness {
+struct LaunchOptions<'a> {
+    name: &'a str,
+    harness: Option<&'a str>,
+    deliver: Option<&'a str>,
+}
+
+fn start_command(home: &Path, options: LaunchOptions<'_>, command: &[&str]) {
+    let mut args = vec!["new", "--detach", "--name", options.name];
+    if let Some(harness) = options.harness {
         args.extend(["--harness", harness]);
     }
-    if let Some(deliver) = deliver {
+    if let Some(deliver) = options.deliver {
         args.extend(["--deliver", deliver]);
     }
     args.push("--");
@@ -77,18 +77,20 @@ fn start_command(
     );
 }
 
-fn start_session(
-    home: &Path,
-    name: &str,
-    harness: Option<&str>,
-    deliver: Option<&str>,
-    command: &str,
-) {
-    start_command(home, name, harness, deliver, &["sh", "-c", command]);
+fn start_session(home: &Path, options: LaunchOptions<'_>, command: &str) {
+    start_command(home, options, &["sh", "-c", command]);
 }
 
 fn start_generic(home: &Path, name: &str, deliver: Option<&str>, command: &str) {
-    start_session(home, name, Some("generic"), deliver, command);
+    start_session(
+        home,
+        LaunchOptions {
+            name,
+            harness: Some("generic"),
+            deliver,
+        },
+        command,
+    );
 }
 
 fn start_inferred_claude(home: &Path, name: &str) -> PathBuf {
@@ -100,7 +102,15 @@ fn start_inferred_claude(home: &Path, name: &str) -> PathBuf {
     permissions.set_mode(0o755);
     std::fs::set_permissions(&command, permissions).expect("make Claude stub executable");
     let command_arg = command.to_string_lossy().into_owned();
-    start_command(home, name, None, None, &[&command_arg]);
+    start_command(
+        home,
+        LaunchOptions {
+            name,
+            harness: None,
+            deliver: None,
+        },
+        &[&command_arg],
+    );
     command
 }
 
@@ -266,9 +276,11 @@ fn claude_explain_reports_needs_input_reason() {
     let (state, _user_home, _runtime, _daemon) = start_process_daemon();
     start_session(
         state.path(),
-        "input",
-        Some("claude"),
-        Some("auto"),
+        LaunchOptions {
+            name: "input",
+            harness: Some("claude"),
+            deliver: Some("auto"),
+        },
         r#"printf '\033[2J\033[H Enter to confirm · Esc to cancel'; exec sleep 30"#,
     );
 

@@ -140,7 +140,7 @@ still under "Approved exceptions" are the review's false positives, with its rea
 | --- | --- | --- | --- |
 | E5 | `src/store.rs:804` `open_system_message`, Code Duplication | open-state predicate (pending/delivering) duplicated; name it, keep both queries and plans | predicate defined once (spec 3j195); the finding still reports: the two queries differ and stay separate; awaiting owner |
 | E6 | `src/store.rs:839` `has_earlier_open`, Code Duplication | same predicate as E5; keep earlier-seq order | as E5 (spec 3j195); awaiting owner |
-| E7 | `src/client.rs:155` `Client::attach`, Excess Number of Function Arguments (5) | bare `force` bool at call sites; named takeover option, wire and public API unchanged | open |
+| E7 | `src/client.rs:155` `Client::attach`, Excess Number of Function Arguments (5) | bare `force` bool at call sites; named takeover option, wire and public API unchanged | open; 2026-12-26 trial: folding takeover into `AttachMode` mixes two independent choices and was rejected; a `Takeover` parameter keeps five arguments and changes the public `Client::attach` signature, a proposal for the owner |
 | E17 | `tests/status/styling_and_edges.rs:1` file level, Duplicated Assertion Blocks | same bar construction for three geometries; small labelled table | open |
 | E25 | `tests/prefix.rs:38` `formats_prefixes_and_round_trips`, Large Assertion Blocks (1) | split the round-trip property from the canonical and fallback format table | open; no longer reported since `1162e60`, the design point still stands |
 | E27 | `tests/prefix.rs:238` `status_line_command_survives_split_reads_and_flushes_input`, Large Assertion Blocks (1) | split prior-byte forwarding order from split prefix and resume | open; no longer reported since `1162e60`, the design point still stands |
@@ -194,8 +194,8 @@ still under "Approved exceptions" are the review's false positives, with its rea
 | E145 | `tests/attach_model/main.rs:22` `test_model`, Excess Number of Function Arguments (5) | opaque bool fixture modes; named options | open |
 | E148 | `tests/omp_extension/harness.mjs:172` `teardown`, Complex Method (10) | repeated cleanup collection and unguarded restore; ordered helper (precedence change separate) | open |
 | E149 | `tests/table.rs:10` `base_message`, Excess Number of Function Arguments (5) | five positional strings; named fixture defaults | open |
-| E150 | `tests/explain.rs:58` `start_command`, Excess Number of Function Arguments (5) | adjacent optional switches; named launch options | open |
-| E151 | `tests/explain.rs:82` `start_session`, Excess Number of Function Arguments (5) | forward the E150 options | open |
+| E150 | `tests/explain.rs:58` `start_command`, Excess Number of Function Arguments (5) | adjacent optional switches; named launch options | fixed by spec 3j205 |
+| E151 | `tests/explain.rs:82` `start_session`, Excess Number of Function Arguments (5) | forward the E150 options | fixed by spec 3j205 |
 | E152 | `tests/slack/watch.rs:84` `message_envelope`, Excess Number of Function Arguments (5) | five positional envelope strings; named fields | fixed by spec 3j204 |
 | E153 | `tests/gateway_bots.rs:24` `bot_event`, Excess Number of Function Arguments (5) | repeated bot id and name pair; named actors, keep mismatch cases | fixed by spec 3j204 |
 | E154 | `tests/claude_channel.rs:1` file level, Low Cohesion | split startup checks from live receipt and delivery | open |
