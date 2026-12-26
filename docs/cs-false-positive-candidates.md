@@ -182,10 +182,10 @@ still under "Approved exceptions" are the review's false positives, with its rea
 | E117 | `tests/agy_plugin.rs:75` `Stub::new`, Large Method (98) | embedded fake CLI script and 16 replacements; a script fixture | open |
 | E118 | `tests/privilege.rs:85` `check_root_refusal`, Bumpy Road Ahead (2) | display name controls cleanup; typed case data, keep aggregation | open |
 | E120 | `tests/team/parse_sessions.rs:1` file level, Low Cohesion | CLI flag grammar and confinement parsing are independent modules | open |
-| E121 | `tests/config/gateway_file.rs:1` file level, Low Cohesion | file IO, provider identity and bot policy are separate modules | open |
-| E122 | `tests/confine/harness_config.rs:1` file level, Low Cohesion | separate real bwrap write tests from plan-only tests | open |
+| E121 | `tests/config/gateway_file.rs:1` file level, Low Cohesion | file IO, provider identity and bot policy are separate modules | fixed by spec 3j211 |
+| E122 | `tests/confine/harness_config.rs:1` file level, Low Cohesion | separate real bwrap write tests from plan-only tests | fixed by spec 3j211 |
 | E123 | `tests/daemon/session_creation.rs:1` file level, Low Cohesion | validation, lifecycle, harness permissions and launch grouped by subject | fixed by spec 3j210 |
-| E125 | `tests/relay/pairing.rs:1` file level, Low Cohesion | CLI pairing process tests separate from state callbacks | open |
+| E125 | `tests/relay/pairing.rs:1` file level, Low Cohesion | CLI pairing process tests separate from state callbacks | fixed by spec 3j211 |
 | E130 | `src/discord.rs:1` file level, String Heavy Function Arguments | token and guild id share a type; named or typed constructor inputs | open |
 | E131 | `src/slack.rs:1` file level, String Heavy Function Arguments | bot token, app token and workspace can be swapped; typed inputs | open |
 | E139 | `src/relay_files.rs:1` file level, Overall Code Complexity | token slot, prefix and optional pairing mixed; named credential loader | open |
@@ -199,7 +199,7 @@ still under "Approved exceptions" are the review's false positives, with its rea
 | E152 | `tests/slack/watch.rs:84` `message_envelope`, Excess Number of Function Arguments (5) | five positional envelope strings; named fields | fixed by spec 3j204 |
 | E153 | `tests/gateway_bots.rs:24` `bot_event`, Excess Number of Function Arguments (5) | repeated bot id and name pair; named actors, keep mismatch cases | fixed by spec 3j204 |
 | E154 | `tests/claude_channel.rs:1` file level, Low Cohesion | split startup checks from live receipt and delivery | fixed by spec 3j208 |
-| E156 | `tests/daemon/status_reporting.rs:1` file level, Low Cohesion | pure timing units separate from daemon cases | open |
+| E156 | `tests/daemon/status_reporting.rs:1` file level, Low Cohesion | pure timing units separate from daemon cases | fixed by spec 3j211 |
 | E157 | `tests/team/lifecycle.rs:1` file level, Low Cohesion | validation and flag selection separate from up/down lifecycle | fixed by spec 3j209 |
 | E158 | `tests/bridge/main.rs:749` `the_bridge_relays_the_three_tools`, Large Method | discovery listing independent of send, ACK, status | open |
 | E159 | `tests/daemon_cli/notice_pins.rs:227` `setup_heartbeat_peers`, Large Method | launch, attach and queue preconditions as named phases, no new sleeps | open |

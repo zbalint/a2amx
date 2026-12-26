@@ -77,3 +77,16 @@ near-identical template preservation tests.
 | trial: 505 tests in the four targets passed, clippy and fmt clean, 100 items unchanged, new files without findings | scratch trial | probed by developer |
 
 ## Review record
+
+Models: architect Claude Sonnet 5.6; consultant Codex harness (model not stated in its report);
+developer Gemini Helium (Medium), no advisor stated; tester opencode-go/deepseek-v4.1-flash
+(OMP). BLOCKED cycles: 0. The splits are engineering. Final run by the architect: 2388 passed,
+0 failed, 3 ignored; fmt and clippy clean. CodeScene 130 to 126, no new finding. The architect's
+mutant (the allowed bot limit raised from 16 to 17) was killed by two moved tests.
+
+| stage | who | problem | resolution |
+| --- | --- | --- | --- |
+| draft review | consultant | `callbacks.rs` did not describe all eleven in-process pairing tests | renamed `in_process.rs`, before lock |
+| draft review | consultant | `--list` parity proves discovery only and duplicates were not counted | section 6 reworded, before lock |
+| implementation | developer | the baseline test listing was cancelled partway | parity taken from the old sources; the tester redid it against a HEAD snapshot |
+| tester pass | tester | an inherited `CARGO_TARGET_DIR` sent early builds into an older scratch directory | evidence rebuilt under its own directory; the architect removed the 15 GB build copy |
