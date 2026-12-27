@@ -459,3 +459,70 @@ fn merged_write_list_of_exactly_sixty_four_entries_is_accepted() {
         64
     );
 }
+
+#[test]
+fn confinement_team_defaults_and_validation_are_explicit() {
+    let sessions = team::parse(
+        r#"
+    [confine]
+    enabled = true
+    [[session]]
+    name = "worker"
+    command = ["cat"]
+    [session.confine]
+    write = ["./data"]
+    hide = ["./secrets"]
+    unhide = ["./public"]
+    grants = ["docker"]
+    "#,
+        std::path::Path::new("/work/demo"),
+        false,
+    )
+    .unwrap();
+    let request = sessions[0].confine.as_ref().expect("confined");
+    assert_eq!(request.write, ["./data"]);
+    assert!(request.grants.contains(&"docker".to_owned()));
+    let sessions = team::parse(
+        r#"
+    [[session]]
+    name = "worker"
+    command = ["cat"]
+    [session.confine]
+    hide = ["./secrets"]
+    "#,
+        std::path::Path::new("/work/demo"),
+        false,
+    )
+    .expect("options without enabled");
+    assert!(sessions[0].confine.is_some());
+    let sessions = team::parse(
+        r#"
+    [[session]]
+    name = "worker"
+    command = ["codex"]
+    [session.confine]
+    enabled = true
+    "#,
+        std::path::Path::new("/work/demo"),
+        false,
+    )
+    .expect("codex confinement");
+    assert!(sessions[0].confine.is_some());
+}
+
+#[test]
+fn confined_claude_prompt_file_after_separator_is_ignored() {
+    let sessions = team::parse(
+        r#"
+    [confine]
+    enabled = true
+    [[session]]
+    name = "worker"
+    command = ["claude", "--", "--append-system-prompt-file=prompt.txt"]
+    "#,
+        std::path::Path::new("/work/demo"),
+        false,
+    )
+    .expect("post-separator prompt option is not part of the command");
+    assert!(sessions[0].confine.is_some());
+}

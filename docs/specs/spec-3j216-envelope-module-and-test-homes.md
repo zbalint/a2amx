@@ -103,3 +103,18 @@ public item, error text or log line changes. No new tests.
   | remove the whole `&amp;` branch | a test at `tests/slack/watch/events.rs:132` |
   | accept a bot absent from the allowlist | a test at `tests/slack/bots.rs:134` |
   | `rows < 2` in the `status::render` guard (`src/status/bar.rs:162`, not `clear_status`) | the two tests of §3 |
+
+## Review record
+
+Models: architect Claude Sonnet 5.6; consultant Codex GPT-6 (as it stated); developer Gemini
+Helium (Medium), no advisor stated; tester opencode-go/deepseek-v4.1-flash (OMP). BLOCKED
+cycles: 0. CodeScene 102 to 99, no new finding (E17, E120, E140). The changes are engineering;
+the consultant judged the module split so.
+
+| stage | who | problem | resolution |
+| --- | --- | --- | --- |
+| draft review | consultant | byte-identity contradicted `rustfmt`: the wider visibility wraps one signature | bodies and signature checked separately |
+| draft review | consultant | the scope excluded the architecture paragraph and the debt row the move makes stale | both added to scope |
+| draft review | consultant | the mutant list named no pins or line anchors | table of mutant and failing test |
+| tester pass | tester | the `parse_ts` debt row claimed `> 12` survives; a 12-digit test kills it (older error) | row corrected |
+| tester pass | tester | zero columns with a full-height terminal is unpinned (older gap, confirmed by the architect) | debt row |

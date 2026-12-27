@@ -141,7 +141,7 @@ still under "Approved exceptions" are the review's false positives, with its rea
 | E5 | `src/store.rs:804` `open_system_message`, Code Duplication | open-state predicate (pending/delivering) duplicated; name it, keep both queries and plans | predicate defined once (spec 3j195); the finding still reports: the two queries differ and stay separate; awaiting owner |
 | E6 | `src/store.rs:839` `has_earlier_open`, Code Duplication | same predicate as E5; keep earlier-seq order | as E5 (spec 3j195); awaiting owner |
 | E7 | `src/client.rs:155` `Client::attach`, Excess Number of Function Arguments (5) | bare `force` bool at call sites; named takeover option, wire and public API unchanged | open; 2026-12-26 trial: folding takeover into `AttachMode` mixes two independent choices and was rejected; a `Takeover` parameter keeps five arguments and changes the public `Client::attach` signature, a proposal for the owner |
-| E17 | `tests/status/styling_and_edges.rs:1` file level, Duplicated Assertion Blocks | same bar construction for three geometries; small labelled table | open |
+| E17 | `tests/status/styling_and_edges.rs:1` file level, Duplicated Assertion Blocks | same bar construction for three geometries; small labelled table | fixed by spec 3j216 |
 | E25 | `tests/prefix.rs:38` `formats_prefixes_and_round_trips`, Large Assertion Blocks (1) | split the round-trip property from the canonical and fallback format table | open; no longer reported since `1162e60`, the design point still stands |
 | E27 | `tests/prefix.rs:238` `status_line_command_survives_split_reads_and_flushes_input`, Large Assertion Blocks (1) | split prior-byte forwarding order from split prefix and resume | open; no longer reported since `1162e60`, the design point still stands |
 | E28 | `tests/prefix.rs:259` `feed_until_command_stops_right_after_first_command`, Large Assertion Blocks (1) | split consumed tail, buffered split read and bracketed paste | open; no longer reported since `1162e60`, the design point still stands |
@@ -181,15 +181,15 @@ still under "Approved exceptions" are the review's false positives, with its rea
 | E116 | `tests/refs_and_list.rs:110` `kill_exited_removes_only_exited_sessions_and_frees_names`, Large Method (76) | named helper for the incidental detached-shell launch | fixed by spec 3j214 |
 | E117 | `tests/agy_plugin.rs:75` `Stub::new`, Large Method (98) | embedded fake CLI script and 16 replacements; a script fixture | fixed by spec 3j214 |
 | E118 | `tests/privilege.rs:85` `check_root_refusal`, Bumpy Road Ahead (2) | display name controls cleanup; typed case data, keep aggregation | open; spec 3j214 trial: a typed case struct stops the display name from controlling cleanup but leaves the finding |
-| E120 | `tests/team/parse_sessions.rs:1` file level, Low Cohesion | CLI flag grammar and confinement parsing are independent modules | open |
+| E120 | `tests/team/parse_sessions.rs:1` file level, Low Cohesion | CLI flag grammar and confinement parsing are independent modules | fixed by spec 3j216 |
 | E121 | `tests/config/gateway_file.rs:1` file level, Low Cohesion | file IO, provider identity and bot policy are separate modules | fixed by spec 3j211 |
 | E122 | `tests/confine/harness_config.rs:1` file level, Low Cohesion | separate real bwrap write tests from plan-only tests | fixed by spec 3j211 |
 | E123 | `tests/daemon/session_creation.rs:1` file level, Low Cohesion | validation, lifecycle, harness permissions and launch grouped by subject | fixed by spec 3j210 |
 | E125 | `tests/relay/pairing.rs:1` file level, Low Cohesion | CLI pairing process tests separate from state callbacks | fixed by spec 3j211 |
 | E130 | `src/discord.rs:1` file level, String Heavy Function Arguments | token and guild id share a type; named or typed constructor inputs | open |
 | E131 | `src/slack.rs:1` file level, String Heavy Function Arguments | bot token, app token and workspace can be swapped; typed inputs | open |
-| E139 | `src/relay_files.rs:1` file level, Overall Code Complexity | token slot, prefix and optional pairing mixed; named credential loader | open |
-| E140 | `src/slack/watch.rs:1` file level, Overall Code Complexity | envelope decoding separate from reconnect and ACK lifecycle | open |
+| E139 | `src/relay_files.rs:1` file level, Overall Code Complexity | token slot, prefix and optional pairing mixed; named credential loader | open; spec 3j216 trial: a token-slot type leaves the finding unless an error message changes or a method exists only to remove a four-line match |
+| E140 | `src/slack/watch.rs:1` file level, Overall Code Complexity | envelope decoding separate from reconnect and ACK lifecycle | fixed by spec 3j216 |
 | E141 | `tests/omp_extension/delivery_receipts.test.mjs:1` file level, Overall Code Complexity | second server in the same test; split callback order from FIFO order | fixed by spec 3j213 |
 | E145 | `tests/attach_model/main.rs:22` `test_model`, Excess Number of Function Arguments (5) | opaque bool fixture modes; named options | fixed by spec 3j212 |
 | E148 | `tests/omp_extension/harness.mjs:172` `teardown`, Complex Method (10) | repeated cleanup collection and unguarded restore; ordered helper (precedence change separate) | fixed by spec 3j213 |

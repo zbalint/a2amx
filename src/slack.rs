@@ -6,6 +6,7 @@ use serde_json::Value;
 
 use crate::chat_http::{self, Call, Failure};
 
+mod envelope;
 mod watch;
 pub use watch::{Watch, valid_socket_url};
 

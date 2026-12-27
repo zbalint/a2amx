@@ -98,32 +98,34 @@ fn daemon_text_controls_are_replaced_before_layout() {
 
 #[test]
 fn tiny_terminals_do_not_draw_a_bar() {
-    assert_eq!(
-        status::render(&status::StatusBar::new("s1", None, 2), 40, 2),
-        Vec::<u8>::new()
-    );
-    assert_eq!(
-        status::render(&status::StatusBar::new("s1", None, 2), 1, 24),
-        Vec::<u8>::new()
-    );
-    assert_eq!(
-        status::render(&status::StatusBar::new("s1", None, 2), 0, 0),
-        Vec::<u8>::new()
-    );
+    for (cols, rows) in [(40, 2), (1, 24), (0, 0)] {
+        assert_eq!(
+            status::render(&status::StatusBar::new("s1", None, 2), cols, rows),
+            Vec::<u8>::new(),
+            "{cols}x{rows}"
+        );
+    }
 }
 
 #[test]
 fn separator_reserves_a_row_only_above_three_rows() {
-    assert_eq!(
-        status::render(&status::StatusBar::new("s1", None, 2), 4, 4),
-        "\x1b7\x1b[3;1H\x1b[0m\x1b[2K\x1b[38;5;240m───\x1b[0m\x1b[4;1H\x1b[0m\x1b[38;5;252;48;5;236m \x1b[1ms1\x1b[22m\x1b[0m\x1b8".as_bytes()
-    );
-    assert_eq!(
-        status::render(&status::StatusBar::new("s1", None, 2), 4, 3),
-        "\x1b7\x1b[3;1H\x1b[0m\x1b[38;5;252;48;5;236m \x1b[1ms1\x1b[22m\x1b[0m\x1b8".as_bytes()
-    );
-    assert_eq!(
-        status::render(&status::StatusBar::new("s1", None, 2), 4, 2),
-        Vec::<u8>::new()
-    );
+    for (cols, rows, expected) in [
+        (
+            4,
+            4,
+            "\x1b7\x1b[3;1H\x1b[0m\x1b[2K\x1b[38;5;240m───\x1b[0m\x1b[4;1H\x1b[0m\x1b[38;5;252;48;5;236m \x1b[1ms1\x1b[22m\x1b[0m\x1b8".as_bytes(),
+        ),
+        (
+            4,
+            3,
+            "\x1b7\x1b[3;1H\x1b[0m\x1b[38;5;252;48;5;236m \x1b[1ms1\x1b[22m\x1b[0m\x1b8".as_bytes(),
+        ),
+        (4, 2, &[]),
+    ] {
+        assert_eq!(
+            status::render(&status::StatusBar::new("s1", None, 2), cols, rows),
+            expected,
+            "{cols}x{rows}"
+        );
+    }
 }

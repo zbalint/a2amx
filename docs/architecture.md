@@ -506,8 +506,8 @@ machine; there is no central-versus-host split yet.
   exposes `admin.token` there. The relay (`gateway run`) relays between the daemon and a chat
   provider (Discord or Slack): the `relay` module drives the `gateway` core (author check,
   channel mapping, message splitting) through the `chat` seam (`ChatProvider` / `ChatWatch`),
-  implemented by the `discord` and `slack` clients (the Slack watch owns the `<@ID>` mention
-  filter and `allowed_bots` matching, and `send_tagged` writes `<@user_id>` prefixes only from
+  implemented by the `discord` and `slack` clients (Slack's envelope decoding owns the `<@ID>`
+  mention filter and `allowed_bots` matching, and `send_tagged` writes `<@user_id>` prefixes only from
   allowlist/paired IDs), resolves outbound `bot:<name>` replies through `allowed_bots` and away-tag
   messages (`away_tag` / `away_tag_bots`, owner-away at fetch time, bot tags gated on `both` mode)
   to tag every split piece (or drops unknown bot names with `sent = false`), with config under `<root>/config/gateway.toml`,
