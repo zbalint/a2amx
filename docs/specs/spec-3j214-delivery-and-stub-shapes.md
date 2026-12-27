@@ -125,3 +125,24 @@ per-file threshold and are not counted as fixed). Developer and tester mutants: 
 | draft review | consultant | `dirname` added an external lookup; snapshot placement and mutant victims unstated | `${0%/*}`, both stated, before lock |
 | implementation | developer | the spec claimed `refs_and_list.rs` scores 10.00; it scores 9.09. The architect probed a copy outside `tests/`, where test-only rules do not apply | Amendment 1 |
 | architect review | architect | deleting the fake script's `agy-env:` line fails no test: the environment-stripping assertion is `.all(..)` over an empty set (present before this change) | spec 3j215 |
+
+## Amendment 2
+
+Two changes on top of the implementation commit `de2a36f`, which is not pushed.
+
+1. `tests/fixtures/fake_agy.sh`: the outer `case "$1 $2" in` gets a last branch
+   `*) ;; # any other command succeeds silently, as it always has`. The Sonar pre-push gate
+   refuses a `case` without a default (`shell:S131`); the old inline script was not analysed.
+   Exit status and output for every command are unchanged.
+2. `tests/agy_plugin.rs`, `agy_commands_strip_session_environment_and_probe_is_exact`: keep the
+   `.all(|line| line == "agy-env:||")` assertion and add, before it, a check that every `agy`
+   call logged a clean environment: at least one log line starts with `plugin `, and each such
+   line is immediately followed by `agy-env:||` (`log.get(i + 1)`), with the log in the failure
+   message. No call count or order is hardcoded. Today the `.all` passes on an empty set, so
+   deleting the script's `agy-env:` line fails no test.
+
+Acceptance: `cargo fmt --check`, `clippy`, `cargo test` pass; `--list` of `agy_plugin`
+unchanged; deleting the `agy-env:` `printf` line in a scratch copy, and in another copy skipping
+it for `plugin install` only, each fail
+`agy_commands_strip_session_environment_and_probe_is_exact`; the Sonar pre-push gate passes.
+No other file changes.
