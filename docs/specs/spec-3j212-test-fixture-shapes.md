@@ -2,7 +2,7 @@
 
 ## 0. Status
 
-LOCKED.
+LOCKED. Amendment 1 applies.
 
 Scope: `tests/attach_model/` (files that call `test_model`, and `main.rs`),
 `tests/codex/main.rs` and `tests/quota/daemon_limits.rs`. Main checkout, branch `develop`, base `d5ad8d7`. Context:
@@ -82,3 +82,11 @@ changelog.
 | trial: its targets passed, clippy clean; fixture mutants killed, `in_team` survived | scratch trial | probed by developer |
 
 ## Review record
+
+## Amendment 1
+
+§5 is withdrawn: `tests/quota/daemon_limits.rs` is not edited, and E162 stays open. With the
+screen constants of §5 two similar tests are reported as Code Duplication, which §8 forbids. The
+trial's inline `Screen { .. }` at four call sites avoids that, but choosing it over the constants
+would be for the report only. So §8 expects E145 and E161 gone, `quota` unchanged, and the
+`OMP_EXHAUSTED` mutant is dropped. §0 scope no longer includes the quota file.
