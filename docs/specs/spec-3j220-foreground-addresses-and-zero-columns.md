@@ -65,3 +65,20 @@ Both tests pass on the current code (contract tests; there is no red phase).
    M2 `for addr in daemon.addrs().iter().rev()`: the new test fails on the line comparison.
    M3 `cols < 2` becomes `cols == 1` in `render`: `tiny_terminals_do_not_draw_a_bar` fails (subtraction
    overflow at `0x24`).
+
+## Review record
+
+Models: architect Claude Sonnet 5.6; consultant Codex harness (model not stated in its report);
+developer Gemini Helium (Medium), single model slot, no advisor; tester
+opencode-go/deepseek-v4.1-flash (OMP), advisor model not exposed. BLOCKED cycles: 0.
+Tests only; engineering. CodeScene 98 to 98. Tester: 2394 passed, 0 failed, 3 ignored; M1-M3
+and four of its own mutants killed. Architect mutants (bounded, scratch snapshot): printing the
+first address twice and printing only the first, both killed. No survivors. The two ledger rows
+this spec closes are removed.
+
+| stage | who | problem | resolution |
+| --- | --- | --- | --- |
+| draft review | consultant | the draft left the `BufRead` import, reader-error handling and the no-join rule unsaid, and named no exact repeat command | clarified before lock |
+| implementation | developer | an `env` listing printed the developer's session token into its own tool output | owner told, to replace it by restarting that session |
+| tester pass | tester | an early pipe close is reported as a timeout by the new test's message | accepted: the test still fails closed |
+

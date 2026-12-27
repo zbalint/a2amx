@@ -98,7 +98,7 @@ fn daemon_text_controls_are_replaced_before_layout() {
 
 #[test]
 fn tiny_terminals_do_not_draw_a_bar() {
-    for (cols, rows) in [(40, 2), (1, 24), (0, 0)] {
+    for (cols, rows) in [(40, 2), (1, 24), (0, 24), (0, 0)] {
         assert_eq!(
             status::render(&status::StatusBar::new("s1", None, 2), cols, rows),
             Vec::<u8>::new(),

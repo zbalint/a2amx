@@ -1,6 +1,6 @@
 use super::*;
 use std::fs::File;
-use std::io::{ErrorKind, Read, Write};
+use std::io::{BufRead, ErrorKind, Read, Write};
 use std::os::fd::{AsRawFd, FromRawFd};
 use std::process::ExitStatus;
 
@@ -71,12 +71,13 @@ fn full_stdout_pipe() -> (File, File, Vec<u8>) {
     (read_end, write_end, filler)
 }
 
-fn spawn_foreground_with_stdout(home: &Path, stdout: Stdio) -> ChildGuard {
+fn spawn_foreground_with_stdout(home: &Path, stdout: Stdio, extra_args: &[&str]) -> ChildGuard {
     let mut command = a2amx(
         home,
         &["daemon", "start", "--foreground", "--listen", "127.0.0.1:0"],
     );
     command
+        .args(extra_args)
         .stdin(Stdio::null())
         .stdout(stdout)
         .stderr(Stdio::piped());
@@ -187,7 +188,7 @@ fn signal_while_readiness_line_blocked(signal: libc::c_int) {
     let home = dir.path().join("state");
     let addr_path = home.join("run/addr");
     let (read_end, write_end, filler) = full_stdout_pipe();
-    let mut child = spawn_foreground_with_stdout(&home, Stdio::from(write_end));
+    let mut child = spawn_foreground_with_stdout(&home, Stdio::from(write_end), &[]);
 
     wait_for_pipe_write(child.id(), TEST_DEADLINE);
     assert!(
@@ -223,6 +224,56 @@ fn signal_while_readiness_line_blocked(signal: libc::c_int) {
 }
 
 #[test]
+fn a_foreground_daemon_announces_every_listening_address() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().join("state");
+    let addr_path = home.join("run/addr");
+    let (read_end, write_end) = pipe_cloexec();
+    let mut child =
+        spawn_foreground_with_stdout(&home, Stdio::from(write_end), &["--listen", "127.0.0.1:0"]);
+
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        for line in std::io::BufReader::new(read_end).lines() {
+            if tx.send(line).is_err() {
+                break;
+            }
+        }
+    });
+
+    let first = rx
+        .recv_timeout(TEST_DEADLINE)
+        .expect("timed out waiting for first listening address")
+        .expect("failed reading first listening address");
+    let second = rx
+        .recv_timeout(TEST_DEADLINE)
+        .expect("timed out waiting for second listening address")
+        .expect("failed reading second listening address");
+
+    let addr_text = std::fs::read_to_string(&addr_path).unwrap();
+    let addrs: Vec<&str> = addr_text.lines().collect();
+    assert_eq!(addrs.len(), 2, "run/addr: {addr_text:?}");
+    assert_eq!(
+        vec![first, second],
+        addrs
+            .iter()
+            .map(|addr| format!("listening on {addr}"))
+            .collect::<Vec<_>>()
+    );
+
+    // SAFETY: `child` owns the spawned foreground daemon pid.
+    let rc = unsafe { libc::kill(child.id() as i32, libc::SIGTERM) };
+    assert_eq!(
+        rc,
+        0,
+        "kill(SIGTERM) failed: {}",
+        std::io::Error::last_os_error()
+    );
+    let status = child.wait_exit(TEST_DEADLINE);
+    assert!(status.success(), "expected clean exit, got {status}");
+}
+
+#[test]
 fn sigterm_while_the_readiness_line_is_blocked_shuts_the_daemon_down() {
     signal_while_readiness_line_blocked(libc::SIGTERM);
 }
@@ -239,7 +290,7 @@ fn a_closed_stdout_makes_the_foreground_daemon_fail() {
     let addr_path = home.join("run/addr");
     let (read_end, write_end) = pipe_cloexec();
     drop(read_end);
-    let mut child = spawn_foreground_with_stdout(&home, Stdio::from(write_end));
+    let mut child = spawn_foreground_with_stdout(&home, Stdio::from(write_end), &[]);
     let stderr_pipe = child.take_stderr();
 
     let status = child.wait_exit(TEST_DEADLINE);
