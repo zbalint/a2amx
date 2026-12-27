@@ -354,10 +354,8 @@ async fn list_reports_explicit_omp_and_generated_generic_harnesses() -> anyhow::
         .trim();
     a2amx::messaging::validate_name(omp_name)?;
     a2amx::messaging::validate_name(generic_name)?;
-    assert_eq!(&cells[0][..2], ["s1", omp_name]);
-    assert_eq!(&cells[1][..2], ["s2", generic_name]);
-    assert_eq!(&cells[0][2..3], ["omp"]);
-    assert_eq!(&cells[1][2..3], ["generic"]);
+    assert_eq!(&cells[0][..3], ["s1", omp_name, "omp"]);
+    assert_eq!(&cells[1][..3], ["s2", generic_name, "generic"]);
     Ok(())
 }
 
@@ -485,9 +483,12 @@ async fn list_as_accepts_session_id_like_its_name() -> anyhow::Result<()> {
     let by_name_out = String::from_utf8(by_name.stdout)?;
     let by_id_out = String::from_utf8(by_id.stdout)?;
     assert_eq!(by_id_out, by_name_out);
-    assert!(by_id_out.contains("a-architect"));
-    assert!(by_id_out.contains("a-developer"));
-    assert!(by_id_out.contains("b-architect"));
+    let names: Vec<&str> = by_id_out
+        .lines()
+        .skip(1)
+        .map(|line| line.split_whitespace().nth(1).expect("NAME column"))
+        .collect();
+    assert_eq!(names, ["a-architect", "a-developer", "b-architect"]);
     assert!(!by_id_out.contains("b-developer"));
     Ok(())
 }

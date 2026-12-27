@@ -431,13 +431,7 @@ viewer_after = \"5m\"  (default)\n",
         home.join("config/gateway.toml").display(),
         home.join("config/client.toml").display(),
     );
-    let text = stdout(&output);
-    assert_eq!(text, expected);
-    assert_eq!(text.lines().count(), 32);
-    assert!(!home.join("config/daemon.toml").exists());
-    assert!(!home.join("config/gateway.toml").exists());
-    assert!(!home.join("config/client.toml").exists());
-    assert!(!home.join("config").exists());
+    assert_eq!(stdout(&output), expected);
     assert!(!home.exists());
 }
 

@@ -88,3 +88,20 @@ assertions (implied by the root not existing).
   permitted session or includes `b-developer`, in the rendering both calls share so the
   equality check cannot be what kills it (2.2); the planner makes the state directory
   writable (3.2); `config show` creates the root directory (4).
+
+## Review record
+
+Models: architect Claude Sonnet 5.6; consultant Codex GPT-6 (as it stated); developer Gemini
+Helium (Medium), no advisor stated; tester opencode-go/deepseek-v4.1-flash (OMP). BLOCKED
+cycles: 0. CodeScene 115 to 102, no new finding; four rows fixed, the other nine blocks in the
+three files stop being reported through the per-file threshold and are not counted as fixed.
+The changes are engineering (exact values, one test per contract, redundant checks removed).
+
+| stage | who | problem | resolution |
+| --- | --- | --- | --- |
+| design trial | developer, architect | a `generated_name` helper added a String Heavy finding and was not needed; the discord split added five duplication findings | helper dropped; E96 left open |
+| draft review | consultant | the new test's name and prose claimed runtime was checked against protected paths | exact three checks stated and the test renamed |
+| draft review | consultant | replacing `!contains("b-developer")` would drop the whole-output exclusion | assertion kept |
+| draft review | consultant | the line count follows from equality only if the temp paths hold no newline | assumption stated |
+| tester pass | tester | a known flaky test was missing from `docs/verification-debt.md` | row added |
+| architect review | architect | the architect's own duplicate-row mutant was equivalent (rows are zipped with the sessions) | replaced by one that reaches the output; killed |

@@ -7,10 +7,8 @@ fn assert_one_unresolved(plan: &confine::Plan, option: &str, path: &Path, reason
     assert_eq!(plan.unresolved[0].reason, reason);
 }
 
-#[test]
-fn plan_skips_missing_and_unhides_existing_home_secrets_read_only() {
-    let fixture = Fixture::new();
-    let request = ConfineRequest {
+fn unhide_and_missing_request(fixture: &Fixture) -> ConfineRequest {
+    ConfineRequest {
         unhide: vec![
             "~/.aws".into(),
             "~/.ssh/config".into(),
@@ -28,8 +26,13 @@ fn plan_skips_missing_and_unhides_existing_home_secrets_read_only() {
                 .into_owned(),
         ),
         ..ConfineRequest::default()
-    };
-    let plan = plan_ok(&fixture, request, "plan");
+    }
+}
+
+#[test]
+fn plan_keeps_state_and_runtime_out_of_the_writable_set() {
+    let fixture = Fixture::new();
+    let plan = plan_ok(&fixture, unhide_and_missing_request(&fixture), "plan");
 
     assert!(plan.writable.iter().any(|path| path == &fixture.cwd));
     assert!(
@@ -42,6 +45,13 @@ fn plan_skips_missing_and_unhides_existing_home_secrets_read_only() {
             .iter()
             .all(|path| !path.starts_with(&fixture.state))
     );
+}
+
+#[test]
+fn plan_skips_missing_and_unhides_existing_home_secrets_read_only() {
+    let fixture = Fixture::new();
+    let plan = plan_ok(&fixture, unhide_and_missing_request(&fixture), "plan");
+
     assert!(
         plan.skipped_paths()
             .iter()
