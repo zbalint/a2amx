@@ -95,3 +95,24 @@ killed by the new synchronous test. Surviving mutants: the two teardown mutants 
 | draft review | consultant | the scratch probe could pass with later steps skipped | probe requires real work and completed cleanup |
 | implementation, architect review | developer, architect | `delivering_message_is_marked_daemon_stopped_on_graceful_shutdown` failed twice under load (`submitted` for `undeliverable`), outside this scope | a timing race in that test: a 600 ms delay before its shutdown request reproduces it (the paste gap is 400 ms); recorded in `docs/verification-debt.md`, gate rerun |
 | tester pass | tester | the tester's four Node mutants ran under `timeout` without the process limit and count guard AGENTS.md requires | accepted: no mutant touches a re-exec path; the architect's mutant runs used the limit |
+| after the push | Majel, the owner's assistant | the architect accepted the unbounded tester runs because no mutant touched a re-exec path; the AGENTS.md bound is mandatory regardless, and no compliant independent evidence existed | bounded tester replay of those four only, below |
+
+### Bounded replay of the four tester mutants (after the push)
+
+Tester opencode-go/deepseek-v4.1-flash (OMP), reset first; old code `608524a`, new code `e476bcd`
+(the two files are unchanged since). Every run: scratch snapshot, a subshell with `ulimit -S -u` at
+the thread count plus 300, `timeout --kill-after=5s 120s node --test --test-reporter=tap`, and
+`pgrep -c -x a2amx` before, about once a second during and after, with the run's own process group
+killed past the starting count plus 40. The guard never fired.
+
+| mutant | run against | `ulimit -S -u` | a2amx before/peak/after | exit | tests passed/failed | outcome (as recorded) |
+| --- | --- | --- | --- | --- | --- | --- |
+| the extension sends `nack` while a receipt is deferred | old `delivery_receipts.test.mjs` | 371 | 1/1/1 | 0 | 7/0 | survives |
+| the same | new `delivery_receipts.test.mjs` | 375 | 1/1/1 | 1 | 7/1 (the synchronous test) | killed |
+| harness `failure ??= error` becomes `failure = error` | scratch teardown probe | 376 | 1/1/1 | 1 | 0/1 | probe fails |
+| harness skips `server.shutdown` after an earlier failure | scratch teardown probe | 374 | 1/1/1 | 1 | 0/1 | probe fails |
+
+The probe passed on the unmutated harness first (ulimit 376, exit 0, 1/0). One attempt was stopped
+by the runner's own process-group check before any test ran and is not counted; the probe was
+revised once and its baseline and third mutant repeated with the same results. The last two are
+probe observations, not kills by a committed test: the debt row for the teardown stays open.
