@@ -175,16 +175,19 @@ export async function startExtension({ server, env = {}, tools = true, pi, ctx }
     },
     async teardown() {
       let failure;
-      try {
-        await actualPi.emit("session_shutdown", {}, actualCtx);
-      } catch (error) {
-        failure = error;
-      }
+      const runCleanup = async (step) => {
+        try {
+          await step();
+        } catch (error) {
+          failure ??= error;
+        }
+      };
+      await runCleanup(() => actualPi.emit("session_shutdown", {}, actualCtx));
       if (server.connections.length) {
-        try { await this.waitForBridgeExit(server.connections.length); } catch (error) { failure ??= error; }
+        await runCleanup(() => this.waitForBridgeExit(server.connections.length));
       }
-      try { mockTimersReset(); } catch (error) { failure ??= error; }
-      try { await server.shutdown(); } catch (error) { failure ??= error; }
+      await runCleanup(() => mockTimersReset());
+      await runCleanup(() => server.shutdown());
       for (const [name, value] of previous) {
         if (value === undefined) delete process.env[name]; else process.env[name] = value;
       }

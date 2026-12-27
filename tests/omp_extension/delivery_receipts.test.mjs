@@ -79,7 +79,7 @@ test("8 message_end accepts string and text-part receipts and rejects mismatches
   assert.ok(connection.frames.indexOf(pendingReceiptFrame) < connection.frames.indexOf(pendingStateFrame));
 });
 
-test("9 receipts are FIFO, out-of-order events are forgotten, and sync events defer", async (t) => {
+test("9 receipts are FIFO and out-of-order events are forgotten", async (t) => {
   const server = await startServer();
   const { h, connection } = await ready(server);
   t.after(async () => h.teardown());
@@ -101,7 +101,9 @@ test("9 receipts are FIFO, out-of-order events are forgotten, and sync events de
   const secondReceipt = server.waitForNewFrame(connection, (frame) => frame.type === "receipt" && frame.id === "m2", secondStart);
   await h.pi.emit("message_end", { message: { role: "user", attribution: "agent", content: two } }, h.ctx);
   await secondReceipt;
+});
 
+test("synchronous message_end during delivery defers receipt until after ack", async (t) => {
   const syncServer = await startServer();
   const pi = makePi();
   const sync = await ready(syncServer, { pi });
@@ -112,7 +114,7 @@ test("9 receipts are FIFO, out-of-order events are forgotten, and sync events de
     sync.h.pi.emit("message_end", { message: { role: "user", attribution: "agent", content: text } }, sync.h.ctx);
   };
   const syncReceipt = syncServer.waitForFrame(sync.connection, (frame) => frame.type === "receipt" && frame.id === "sync");
-  await deliver(syncServer, sync.connection, "sync", syncEnvelope);
+  assert.deepEqual(await deliver(syncServer, sync.connection, "sync", syncEnvelope), { type: "ack", id: "sync" });
   await syncReceipt;
   assert.ok(sync.connection.frames.findIndex((frame) => frame.type === "ack") < sync.connection.frames.findIndex((frame) => frame.type === "receipt"));
 });

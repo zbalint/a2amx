@@ -78,3 +78,20 @@ duplication in the harness.
 | the split and the `runCleanup` shape clear both findings and add none | `target/scratch/3j213-trial/diffs/` | probed (developer, `cs check`) |
 | 28 Node tests pass after the change | same trial | probed |
 | `teardown` order and first-error rule | `harness.mjs:176-193` | read |
+
+## Review record
+
+Models: architect Claude Sonnet 5.6; consultant Codex harness (model not stated in its report);
+developer Gemini Helium (Medium), no advisor stated; tester opencode-go/deepseek-v4.1-flash
+(OMP). BLOCKED cycles: 0. Both changes are tagged `engineering` by the consultant. CodeScene 124
+to 122, no new finding. Architect mutant: the extension no longer defers a synchronous receipt,
+killed by the new synchronous test. Surviving mutants: the two teardown mutants in
+`docs/verification-debt.md` (gap).
+
+| stage | who | problem | resolution |
+| --- | --- | --- | --- |
+| draft review | consultant | the synchronous test's ordering assertion also passed with no `ack` frame | one strengthened assertion, before lock |
+| draft review | consultant | "one microtask later" was false; the claim line range overran the test | wording and range corrected before lock |
+| draft review | consultant | the scratch probe could pass with later steps skipped | probe requires real work and completed cleanup |
+| implementation, architect review | developer, architect | `delivering_message_is_marked_daemon_stopped_on_graceful_shutdown` failed twice under load (`submitted` for `undeliverable`), outside this scope | a timing race in that test: a 600 ms delay before its shutdown request reproduces it (the paste gap is 400 ms); recorded in `docs/verification-debt.md`, gate rerun |
+| tester pass | tester | the tester's four Node mutants ran under `timeout` without the process limit and count guard AGENTS.md requires | accepted: no mutant touches a re-exec path; the architect's mutant runs used the limit |

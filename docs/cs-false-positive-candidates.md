@@ -190,9 +190,9 @@ still under "Approved exceptions" are the review's false positives, with its rea
 | E131 | `src/slack.rs:1` file level, String Heavy Function Arguments | bot token, app token and workspace can be swapped; typed inputs | open |
 | E139 | `src/relay_files.rs:1` file level, Overall Code Complexity | token slot, prefix and optional pairing mixed; named credential loader | open |
 | E140 | `src/slack/watch.rs:1` file level, Overall Code Complexity | envelope decoding separate from reconnect and ACK lifecycle | open |
-| E141 | `tests/omp_extension/delivery_receipts.test.mjs:1` file level, Overall Code Complexity | second server in the same test; split callback order from FIFO order | open |
+| E141 | `tests/omp_extension/delivery_receipts.test.mjs:1` file level, Overall Code Complexity | second server in the same test; split callback order from FIFO order | fixed by spec 3j213 |
 | E145 | `tests/attach_model/main.rs:22` `test_model`, Excess Number of Function Arguments (5) | opaque bool fixture modes; named options | fixed by spec 3j212 |
-| E148 | `tests/omp_extension/harness.mjs:172` `teardown`, Complex Method (10) | repeated cleanup collection and unguarded restore; ordered helper (precedence change separate) | open |
+| E148 | `tests/omp_extension/harness.mjs:172` `teardown`, Complex Method (10) | repeated cleanup collection and unguarded restore; ordered helper (precedence change separate) | fixed by spec 3j213 |
 | E149 | `tests/table.rs:10` `base_message`, Excess Number of Function Arguments (5) | five positional strings; named fixture defaults | fixed by spec 3j207 |
 | E150 | `tests/explain.rs:58` `start_command`, Excess Number of Function Arguments (5) | adjacent optional switches; named launch options | fixed by spec 3j205 |
 | E151 | `tests/explain.rs:82` `start_session`, Excess Number of Function Arguments (5) | forward the E150 options | fixed by spec 3j205 |
@@ -224,8 +224,8 @@ still under "Approved exceptions" are the review's false positives, with its rea
 | E183 | `tests/quota/daemon_limits.rs:185` Code Duplication (approved 2026-12-24, line at `d3d4c43`) | shared post-ready invariant with E184 | fixed by spec 3j208 |
 | E184 | `tests/quota/daemon_limits.rs:218` Code Duplication (approved 2026-12-24, line at `d3d4c43`) | as E183 | fixed by spec 3j208 |
 | E186 | `tests/explain.rs:1` file level, Low Cohesion (approved 2026-12-24, line at `d3d4c43`) | command tests group five behaviours; split by behaviour | fixed by spec 3j209 |
-| E188 | `tests/gateway_bots.rs:1` file level, String Heavy Function Arguments (approved 2026-12-24, line at `d3d4c43`) | coupled bot id and name fixture | open |
-| E189 | `tests/slack/watch.rs:1` file level, String Heavy Function Arguments (approved 2026-12-24, line at `d3d4c43`) | named fields in the envelope helper; keep raw ability | open |
+| E188 | `tests/gateway_bots.rs:1` file level, String Heavy Function Arguments (approved 2026-12-24, line at `d3d4c43`) | coupled bot id and name fixture | open; spec 3j213 trial: the fixture pairing named here was done in spec 3j204; the remaining strings are inputs and expected literals |
+| E189 | `tests/slack/watch.rs:1` file level, String Heavy Function Arguments (approved 2026-12-24, line at `d3d4c43`) | named fields in the envelope helper; keep raw ability | open; spec 3j213 trial: the envelope helper takes three arguments since spec 3j204; the rest are JSON fixtures and `SlackConfig::new` |
 
 ### Uncertain
 
