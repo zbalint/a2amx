@@ -101,3 +101,11 @@ this spec wins and the developer reports it.
 | the delivery target clears E91, E94, E95 and adds nothing | `delivery.rs.target` | probed (architect, `cs check`: only String Heavy left) |
 | the `refs_and_list` target scores 10.00 | `refs_and_list.rs.target` | probed (architect, `cs check`; compile and tests not run) |
 | the fixture script clears E117 and adds nothing | trial diffs (`dirname` form) | probed (developer) |
+
+## Amendment 1
+
+The §6 sentence "The Large Assertion Blocks findings in `refs_and_list.rs` also stop being
+reported (the file scores 10.00 with the helper everywhere)" and the matching §8 row are false.
+The architect's probe copy was not under a `tests/` directory, so CodeScene did not apply its
+test-only rules. The file scores 9.09: E116 is gone, five Large Assertion Blocks findings remain
+and none is new. Code and acceptance are unchanged.
