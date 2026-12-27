@@ -3,7 +3,7 @@ use super::*;
 #[test]
 fn attached_forgets_the_sessions_mouse_reporting() {
     let t0 = Instant::now();
-    let mut model = test_model(false, 0, false, None, t0);
+    let mut model = test_model(ModelOptions::default(), t0);
     let _ = model.on_output(b"\x1b[?1000h".to_vec(), t0);
     assert_step(
         &mut model,
@@ -49,7 +49,7 @@ fn attached_forgets_the_previous_team_status() {
 #[test]
 fn attached_takes_the_new_granted_top_rows() {
     let t0 = Instant::now();
-    let mut model = test_model(true, 2, false, None, t0);
+    let mut model = test_model(ModelOptions::team(), t0);
     let _ = model.attached(
         "s1".to_owned(),
         Attached {
@@ -100,7 +100,7 @@ fn picker_opened_clears_the_team_regions() {
 #[test]
 fn next_member_skips_exited_members() {
     let t0 = Instant::now();
-    let mut model = test_model(true, 2, false, None, t0);
+    let mut model = test_model(ModelOptions::team(), t0);
     let mut status = team_status("t", &["s1", "s2", "s3"]);
     status.members[1].exited = true;
     let _ = model.on_status(status, t0);
@@ -142,7 +142,7 @@ fn prev_member_moves_backward_and_wraps_to_last() {
         t0,
     );
 
-    let mut model_s1 = test_model(true, 2, false, None, t0);
+    let mut model_s1 = test_model(ModelOptions::team(), t0);
     let _ = model_s1.on_status(team_status("t", &["s1", "s2", "s3"]), t0);
     assert_step(
         &mut model_s1,
@@ -175,13 +175,13 @@ fn team_click_column_bounds_are_inclusive() {
     };
 
     for col in [picker_region.first_col, picker_region.last_col] {
-        let mut model = test_model(true, 2, false, None, t0);
+        let mut model = test_model(ModelOptions::team(), t0);
         let _ = model.on_status(status.clone(), t0);
         assert_eq!(click_at(&mut model, col), vec![Intent::OpenPicker]);
     }
 
     for col in [picker_region.first_col - 1, picker_region.last_col + 1] {
-        let mut model = test_model(true, 2, false, None, t0);
+        let mut model = test_model(ModelOptions::team(), t0);
         let _ = model.on_status(status.clone(), t0);
         assert_eq!(click_at(&mut model, col), vec![]);
     }
@@ -208,7 +208,7 @@ fn switch_failed_preserves_team_regions() {
 #[test]
 fn picker_footer_shows_on_switch_failed_and_clears_on_next_byte() {
     let t0 = Instant::now();
-    let mut model = test_model(false, 0, false, None, t0);
+    let mut model = test_model(ModelOptions::default(), t0);
     assert_step(&mut model, &[0x02, b'w'], vec![Intent::OpenPicker], t0);
     let sessions = vec![summary("s1"), summary("s2")];
     let opened = model.picker_opened(sessions.clone());
@@ -265,12 +265,12 @@ fn select_member_clears_press_and_picker_attach_own_vs_other() {
     assert_step(&mut model, b"\x1b[<0;1;1m", vec![], t0);
 
     // Viewer decorations: nothing when not live (scroll mode) or status hidden.
-    let mut viewer = test_model(false, 0, true, None, t0);
+    let mut viewer = test_model(ModelOptions::viewer(), t0);
     assert_step(&mut viewer, &[0x02, b'['], vec![Intent::Redraw], t0);
     assert_eq!(viewer.on_tick(t0 + Duration::from_secs(1)), vec![]);
 
     // Picker Attach(own session) -> Redraw and back to Live; Attach(other) -> Switch.
-    let mut picker = test_model(false, 0, false, None, t0);
+    let mut picker = test_model(ModelOptions::default(), t0);
     let _ = picker.step(&[0x02, b'w'], 0, t0);
     let _ = picker.picker_opened(vec![summary("s1"), summary("s2")]);
     assert_step(&mut picker, b"\r", vec![Intent::Redraw], t0);

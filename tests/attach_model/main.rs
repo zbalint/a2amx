@@ -19,24 +19,43 @@ fn visible_viewport(cols: u16, rows: u16) -> Viewport {
     }
 }
 
-fn test_model(
+#[derive(Default)]
+struct ModelOptions {
     in_team: bool,
     granted_top: u16,
     viewer: bool,
     viewer_after: Option<Duration>,
-    t0: Instant,
-) -> Model {
+}
+
+impl ModelOptions {
+    fn team() -> Self {
+        Self {
+            in_team: true,
+            granted_top: 2,
+            ..Self::default()
+        }
+    }
+
+    fn viewer() -> Self {
+        Self {
+            viewer: true,
+            ..Self::default()
+        }
+    }
+}
+
+fn test_model(options: ModelOptions, t0: Instant) -> Model {
     Model::new(
         ModelConfig {
             session: "s1".to_owned(),
             geometry: Geometry {
                 viewport: visible_viewport(80, 24),
-                in_team,
-                granted_top,
+                in_team: options.in_team,
+                granted_top: options.granted_top,
             },
             prefix: 0x02,
-            viewer,
-            viewer_after,
+            viewer: options.viewer,
+            viewer_after: options.viewer_after,
         },
         t0,
     )
@@ -112,7 +131,7 @@ fn assert_step(model: &mut Model, input: &[u8], intents: Vec<Intent>, t0: Instan
 }
 
 fn team_model(t0: Instant) -> Model {
-    let mut model = test_model(true, 2, false, None, t0);
+    let mut model = test_model(ModelOptions::team(), t0);
     let _ = model.on_status(team_status("t", &["s1", "s2"]), t0);
     model
 }

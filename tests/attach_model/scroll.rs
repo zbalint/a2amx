@@ -3,7 +3,7 @@ use super::*;
 #[test]
 fn step_scroll_mode_wheel_down_and_quit() {
     let t0 = Instant::now();
-    let mut model = test_model(false, 0, false, None, t0);
+    let mut model = test_model(ModelOptions::default(), t0);
     let read = b"\x02[\x1b[<65;10;5M";
     assert_eq!(
         model.step(read, 0, t0),
@@ -42,7 +42,7 @@ fn step_scroll_mode_wheel_down_and_quit() {
 #[test]
 fn step_wheel_up_with_session_mouse_off_enters_scroll_mode() {
     let t0 = Instant::now();
-    let mut model = test_model(false, 0, false, None, t0);
+    let mut model = test_model(ModelOptions::default(), t0);
     assert_eq!(
         model.step(b"\x1b[<64;10;5M", 0, t0),
         Step {
@@ -60,7 +60,7 @@ fn step_wheel_up_with_session_mouse_off_enters_scroll_mode() {
 #[test]
 fn survivor_scroll_entry_keeps_parser_while_already_scrolling() {
     let t0 = Instant::now();
-    let mut model = test_model(false, 0, false, None, t0);
+    let mut model = test_model(ModelOptions::default(), t0);
     assert_eq!(
         model.step(&[0x02, b'['], 0, t0),
         Step {

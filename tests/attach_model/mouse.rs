@@ -21,7 +21,7 @@ fn status_output(bytes: &[u8]) -> Vec<Intent> {
 #[test]
 fn step_session_mouse_pass_through_and_row_shifting() {
     let t0 = Instant::now();
-    let mut model = test_model(false, 0, false, None, t0);
+    let mut model = test_model(ModelOptions::default(), t0);
     let _ = model.on_output(b"\x1b[?1000h".to_vec(), t0);
     assert_step(
         &mut model,
@@ -30,7 +30,7 @@ fn step_session_mouse_pass_through_and_row_shifting() {
         t0,
     );
 
-    let mut team_model = test_model(true, 2, false, None, t0);
+    let mut team_model = test_model(ModelOptions::team(), t0);
     let _ = team_model.on_output(b"\x1b[?1000h".to_vec(), t0);
     assert_step(
         &mut team_model,
@@ -65,7 +65,7 @@ fn survivor_shift_uses_granted_top_not_desired_top() {
 #[test]
 fn on_output_reemits_mouse_capture_only_after_disable() {
     let t0 = Instant::now();
-    let mut model = test_model(false, 0, false, None, t0);
+    let mut model = test_model(ModelOptions::default(), t0);
     let enable = model.on_output(b"\x1b[?1000h".to_vec(), t0);
     assert_eq!(enable, status_output(b"\x1b[?1000h"));
 
@@ -83,7 +83,7 @@ fn on_output_reemits_mouse_capture_only_after_disable() {
 #[test]
 fn a_press_on_the_rule_row_makes_a_team_row_release_do_nothing() {
     let t0 = Instant::now();
-    let mut model = test_model(true, 2, false, None, t0);
+    let mut model = test_model(ModelOptions::team(), t0);
     let _ = model.on_status(team_status("t", &["s1", "s2"]), t0);
     let _ = model.on_output(b"\x1b[?1000h".to_vec(), t0);
 
@@ -97,7 +97,7 @@ fn a_press_on_the_rule_row_makes_a_team_row_release_do_nothing() {
 #[test]
 fn claimed_presses_of_other_buttons_do_nothing_and_a_grid_press_replaces_a_team_press() {
     let t0 = Instant::now();
-    let mut model = test_model(true, 2, false, None, t0);
+    let mut model = test_model(ModelOptions::team(), t0);
     let _ = model.on_status(team_status("t", &["s1", "s2"]), t0);
     let _ = model.on_output(b"\x1b[?1000h".to_vec(), t0);
 
@@ -126,7 +126,7 @@ fn claimed_presses_of_other_buttons_do_nothing_and_a_grid_press_replaces_a_team_
 #[test]
 fn a_grid_release_discards_a_team_press_without_forwarding() {
     let t0 = Instant::now();
-    let mut model = test_model(true, 2, false, None, t0);
+    let mut model = test_model(ModelOptions::team(), t0);
     let _ = model.on_status(team_status("t", &["s1", "s2"]), t0);
     let _ = model.on_output(b"\x1b[?1000h".to_vec(), t0);
 
@@ -139,7 +139,7 @@ fn a_grid_release_discards_a_team_press_without_forwarding() {
 #[test]
 fn a_grid_release_without_a_press_is_forwarded_only_with_session_mouse() {
     let t0 = Instant::now();
-    let mut model = test_model(true, 2, false, None, t0);
+    let mut model = test_model(ModelOptions::team(), t0);
     let _ = model.on_status(team_status("t", &["s1", "s2"]), t0);
     let _ = model.on_output(b"\x1b[?1000h".to_vec(), t0);
 
@@ -150,14 +150,14 @@ fn a_grid_release_without_a_press_is_forwarded_only_with_session_mouse() {
         vec![Intent::Forward(b"\x1b[<0;5;1m".to_vec())],
         t0,
     );
-    let mut no_mouse = test_model(true, 2, false, None, t0);
+    let mut no_mouse = test_model(ModelOptions::team(), t0);
     assert_step(&mut no_mouse, b"\x1b[<0;5;3m", vec![], t0);
 }
 
 #[test]
 fn without_session_mouse_the_wheel_scrolls_up_from_live_and_down_only_in_scroll_mode() {
     let t0 = Instant::now();
-    let mut no_mouse = test_model(true, 2, false, None, t0);
+    let mut no_mouse = test_model(ModelOptions::team(), t0);
 
     // Without session_mouse, wheel 65 in Live mode does nothing; wheel 64 enters Scroll + 3 LineUp;
     // wheel 64 again pushes 3 LineUp without Redraw; wheel 65 in Scroll pushes 3 LineDown; button 0 nothing.
@@ -186,7 +186,7 @@ fn without_session_mouse_the_wheel_scrolls_up_from_live_and_down_only_in_scroll_
 #[test]
 fn scan_session_mouse_modes_and_picker_update() {
     let t0 = Instant::now();
-    let mut model = test_model(false, 0, false, None, t0);
+    let mut model = test_model(ModelOptions::default(), t0);
 
     // Modes 1002 and 1003 enable/disable, 1001/1006/25 ignored, truncated ESC[?1000 safe.
     for enable in [b"\x1b[?1002h".as_slice(), b"\x1b[?1003h".as_slice()] {
@@ -232,7 +232,7 @@ fn wheel_in_scroll_mode_with_team_rows_scrolls_instead_of_claiming_the_row() {
     let t0 = Instant::now();
 
     // granted_top > 0 && live: in Scroll mode with granted_top == 2, wheel press 64 uses handle_mouse_button.
-    let mut scroll_team = test_model(true, 2, false, None, t0);
+    let mut scroll_team = test_model(ModelOptions::team(), t0);
     assert_step(&mut scroll_team, &[0x02, b'['], vec![Intent::Redraw], t0);
     assert_step(
         &mut scroll_team,
@@ -247,7 +247,7 @@ fn wheel_release_in_live_mode_without_team_rows_enters_scroll_mode() {
     let t0 = Instant::now();
 
     // with granted_top == 0 in Live mode, wheel release 64 also uses handle_mouse_button.
-    let mut top0_live = test_model(false, 0, false, None, t0);
+    let mut top0_live = test_model(ModelOptions::default(), t0);
     assert_step(
         &mut top0_live,
         b"\x1b[<64;1;1m",
@@ -261,7 +261,7 @@ fn a_team_click_release_clears_the_press_so_a_second_release_does_nothing() {
     let t0 = Instant::now();
 
     // claimed_release take() clears press so second release gives [].
-    let mut team_click_twice = test_model(true, 2, false, None, t0);
+    let mut team_click_twice = test_model(ModelOptions::team(), t0);
     let _ = team_click_twice.on_status(team_status("t", &["s1", "s2"]), t0);
     assert_step(&mut team_click_twice, b"\x1b[<0;1;1M", vec![], t0);
     assert_step(
@@ -278,7 +278,15 @@ fn a_viewer_does_not_forward_a_claimed_release_with_session_mouse_on() {
     let t0 = Instant::now();
 
     // claimed_release session_mouse requires !viewer.
-    let mut viewer_team = test_model(true, 2, true, None, t0);
+    let mut viewer_team = test_model(
+        ModelOptions {
+            in_team: true,
+            granted_top: 2,
+            viewer: true,
+            ..Default::default()
+        },
+        t0,
+    );
     let _ = viewer_team.on_output(b"\x1b[?1000h".to_vec(), t0);
     assert_step(&mut viewer_team, b"\x1b[<0;5;3M", vec![], t0);
     assert_step(&mut viewer_team, b"\x1b[<0;5;1m", vec![], t0);
@@ -289,7 +297,7 @@ fn a_mouse_mode_toggle_needs_the_escape_bracket_question_prefix() {
     let t0 = Instant::now();
 
     // mouse_mode_toggle requires ESC [ ? prefix.
-    let mut prefix_check = test_model(false, 0, false, None, t0);
+    let mut prefix_check = test_model(ModelOptions::default(), t0);
     assert_eq!(
         prefix_check.on_output(b"abc1000h".to_vec(), t0),
         status_output(b"abc1000h")
@@ -302,7 +310,7 @@ fn a_mouse_mode_toggle_at_an_odd_offset_is_recognized() {
     let t0 = Instant::now();
 
     // scan_session_mouse stride is 1 (odd offset toggle still recognized).
-    let mut odd_offset = test_model(false, 0, false, None, t0);
+    let mut odd_offset = test_model(ModelOptions::default(), t0);
     assert_eq!(
         odd_offset.on_output(b"x\x1b[?1000h".to_vec(), t0),
         status_output(b"x\x1b[?1000h")
@@ -321,7 +329,7 @@ fn modes_next_to_the_mouse_modes_are_not_mouse_modes() {
 
     for mode in [25, 999, 1001, 1004, 1005, 1006] {
         let enable = format!("\x1b[?{mode}h").into_bytes();
-        let mut enable_model = test_model(false, 0, false, None, t0);
+        let mut enable_model = test_model(ModelOptions::default(), t0);
         assert_eq!(
             enable_model.on_output(enable.clone(), t0),
             status_output(&enable)
@@ -329,7 +337,7 @@ fn modes_next_to_the_mouse_modes_are_not_mouse_modes() {
         assert_step(&mut enable_model, b"\x1b[<0;5;3M", vec![], t0);
 
         let disable = format!("\x1b[?{mode}l").into_bytes();
-        let mut disable_model = test_model(false, 0, false, None, t0);
+        let mut disable_model = test_model(ModelOptions::default(), t0);
         let _ = disable_model.on_output(b"\x1b[?1000h".to_vec(), t0);
         assert_eq!(
             disable_model.on_output(disable.clone(), t0),
@@ -349,7 +357,7 @@ fn only_button_zero_presses_are_remembered() {
     let t0 = Instant::now();
 
     // Grid press and claimed press require button == 0.
-    let mut btn_guard = test_model(true, 2, false, None, t0);
+    let mut btn_guard = test_model(ModelOptions::team(), t0);
     let _ = btn_guard.on_status(team_status("t", &["s1", "s2"]), t0);
     let _ = btn_guard.on_output(b"\x1b[?1000h".to_vec(), t0);
     assert_step(

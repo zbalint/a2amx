@@ -96,7 +96,7 @@ fn geometry_uses_the_granted_top_not_the_desired_one() {
 #[test]
 fn resize_sends_pty_rows() {
     let t0 = Instant::now();
-    let mut model = test_model(false, 0, false, None, t0);
+    let mut model = test_model(ModelOptions::default(), t0);
     assert_eq!(
         model.resize(100, 30, t0),
         vec![Intent::Resize {
@@ -109,7 +109,7 @@ fn resize_sends_pty_rows() {
 #[test]
 fn status_toggle_with_and_without_team_rows() {
     let t0 = Instant::now();
-    let mut team_model = test_model(true, 2, false, None, t0);
+    let mut team_model = test_model(ModelOptions::team(), t0);
     assert_eq!(
         team_model.step(&[0x02, b's'], 0, t0),
         Step {
@@ -125,7 +125,7 @@ fn status_toggle_with_and_without_team_rows() {
         }
     );
 
-    let mut plain_model = test_model(false, 0, false, None, t0);
+    let mut plain_model = test_model(ModelOptions::default(), t0);
     assert_eq!(
         plain_model.step(&[0x02, b's'], 0, t0),
         Step {
@@ -134,6 +134,20 @@ fn status_toggle_with_and_without_team_rows() {
                 Intent::Output(clear_status(80, 24)),
                 Intent::Resize { cols: 80, rows: 24 },
             ],
+        }
+    );
+}
+
+#[test]
+fn team_status_toggle_back_before_reattach_resizes_without_switching() {
+    let t0 = Instant::now();
+    let mut model = test_model(ModelOptions::team(), t0);
+    let _ = model.step(&[0x02, b's'], 0, t0);
+    assert_eq!(
+        model.step(&[0x02, b's'], 0, t0),
+        Step {
+            consumed: 2,
+            intents: vec![Intent::Resize { cols: 80, rows: 20 }],
         }
     );
 }

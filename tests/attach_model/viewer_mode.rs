@@ -10,7 +10,7 @@ fn viewer_decorations() -> Vec<Intent> {
 #[test]
 fn viewer_blocks_input_batches_and_ignores_a_focus_report() {
     let t0 = Instant::now();
-    let mut model = test_model(false, 0, true, None, t0);
+    let mut model = test_model(ModelOptions::viewer(), t0);
     assert_step(&mut model, b"a", viewer_decorations(), t0);
 
     let read = b"a\x1b[<0;10;5Mb";
@@ -41,7 +41,13 @@ fn viewer_blocks_input_batches_and_ignores_a_focus_report() {
 #[test]
 fn a_focus_report_does_not_restart_the_idle_clock() {
     let t0 = Instant::now();
-    let mut idle_model = test_model(false, 0, false, Some(Duration::from_secs(1)), t0);
+    let mut idle_model = test_model(
+        ModelOptions {
+            viewer_after: Some(Duration::from_secs(1)),
+            ..Default::default()
+        },
+        t0,
+    );
     assert_eq!(
         idle_model.step(b"\x1b[I", 0, t0 + Duration::from_millis(900)),
         Step {
@@ -62,7 +68,13 @@ fn a_focus_report_does_not_restart_the_idle_clock() {
 #[test]
 fn input_restarts_the_idle_clock() {
     let t0 = Instant::now();
-    let mut active_model = test_model(false, 0, false, Some(Duration::from_secs(1)), t0);
+    let mut active_model = test_model(
+        ModelOptions {
+            viewer_after: Some(Duration::from_secs(1)),
+            ..Default::default()
+        },
+        t0,
+    );
     assert_eq!(
         active_model.step(b"a", 0, t0 + Duration::from_millis(900)),
         Step {
@@ -107,7 +119,13 @@ fn viewer_idle_while_the_picker_is_open_draws_no_decorations() {
     let t0 = Instant::now();
 
     // viewer_decorations_visible without live (picker open): on_tick emits only SetViewer.
-    let mut picker_viewer = test_model(false, 0, false, Some(Duration::from_secs(1)), t0);
+    let mut picker_viewer = test_model(
+        ModelOptions {
+            viewer_after: Some(Duration::from_secs(1)),
+            ..Default::default()
+        },
+        t0,
+    );
     assert_eq!(
         picker_viewer.step(&[0x02, b'w'], 0, t0),
         Step {

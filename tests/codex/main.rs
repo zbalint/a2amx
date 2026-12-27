@@ -74,6 +74,25 @@ struct Case {
     _bin: TempDir,
 }
 
+async fn wait_for_listen_socket(
+    args_file: &std::path::Path,
+    created: &mut tokio::task::JoinHandle<Response>,
+) -> PathBuf {
+    // The daemon removes a stale socket before it starts the server, so bind after
+    // the fake server process has run. A creation error would otherwise just hang.
+    let listen = tokio::select! {
+        listen = common::eventually(|| async { complete(args_file) }) => listen,
+        early = created => panic!("session creation ended first: {:?}", early.unwrap()),
+    };
+    PathBuf::from(
+        listen
+            .lines()
+            .nth(2)
+            .and_then(|line| line.strip_prefix("unix://"))
+            .expect("--listen unix://PATH"),
+    )
+}
+
 impl Case {
     async fn start() -> Self {
         Self::launch(false, &[], None, |_| {}).await
@@ -147,20 +166,7 @@ impl Case {
             async move { admin.request(request).await.unwrap() }
         };
         let mut created = tokio::spawn(create);
-        // The daemon removes a stale socket before it starts the server, so bind after
-        // the fake server process has run. A creation error would otherwise just hang.
-        let args_file = state.join("server.args");
-        let listen = tokio::select! {
-            listen = common::eventually(|| async { complete(&args_file) }) => listen,
-            early = &mut created => panic!("session creation ended first: {:?}", early.unwrap()),
-        };
-        let socket = PathBuf::from(
-            listen
-                .lines()
-                .nth(2)
-                .and_then(|line| line.strip_prefix("unix://"))
-                .expect("--listen unix://PATH"),
-        );
+        let socket = wait_for_listen_socket(&state.join("server.args"), &mut created).await;
         let fake = FakeCodex::bind(&if deep {
             bin.path().join("s.sock")
         } else {

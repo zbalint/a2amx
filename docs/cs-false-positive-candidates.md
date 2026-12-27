@@ -191,7 +191,7 @@ still under "Approved exceptions" are the review's false positives, with its rea
 | E139 | `src/relay_files.rs:1` file level, Overall Code Complexity | token slot, prefix and optional pairing mixed; named credential loader | open |
 | E140 | `src/slack/watch.rs:1` file level, Overall Code Complexity | envelope decoding separate from reconnect and ACK lifecycle | open |
 | E141 | `tests/omp_extension/delivery_receipts.test.mjs:1` file level, Overall Code Complexity | second server in the same test; split callback order from FIFO order | open |
-| E145 | `tests/attach_model/main.rs:22` `test_model`, Excess Number of Function Arguments (5) | opaque bool fixture modes; named options | open |
+| E145 | `tests/attach_model/main.rs:22` `test_model`, Excess Number of Function Arguments (5) | opaque bool fixture modes; named options | fixed by spec 3j212 |
 | E148 | `tests/omp_extension/harness.mjs:172` `teardown`, Complex Method (10) | repeated cleanup collection and unguarded restore; ordered helper (precedence change separate) | open |
 | E149 | `tests/table.rs:10` `base_message`, Excess Number of Function Arguments (5) | five positional strings; named fixture defaults | fixed by spec 3j207 |
 | E150 | `tests/explain.rs:58` `start_command`, Excess Number of Function Arguments (5) | adjacent optional switches; named launch options | fixed by spec 3j205 |
@@ -201,10 +201,10 @@ still under "Approved exceptions" are the review's false positives, with its rea
 | E154 | `tests/claude_channel.rs:1` file level, Low Cohesion | split startup checks from live receipt and delivery | fixed by spec 3j208 |
 | E156 | `tests/daemon/status_reporting.rs:1` file level, Low Cohesion | pure timing units separate from daemon cases | fixed by spec 3j211 |
 | E157 | `tests/team/lifecycle.rs:1` file level, Low Cohesion | validation and flag selection separate from up/down lifecycle | fixed by spec 3j209 |
-| E158 | `tests/bridge/main.rs:749` `the_bridge_relays_the_three_tools`, Large Method | discovery listing independent of send, ACK, status | open |
-| E159 | `tests/daemon_cli/notice_pins.rs:227` `setup_heartbeat_peers`, Large Method | launch, attach and queue preconditions as named phases, no new sleeps | open |
-| E161 | `tests/codex/main.rs:103` `Case::launch`, Large Method (79) | fake executable install separate from the racing spawn and join | open |
-| E162 | `tests/quota/daemon_limits.rs:24` `status_line_session_sized`, Excess Number of Function Arguments (5) | one script-plus-geometry screen sample | open |
+| E158 | `tests/bridge/main.rs:749` `the_bridge_relays_the_three_tools`, Large Method | discovery listing independent of send, ACK, status | open; spec 3j212: splitting the test loses the check that four tool calls work in sequence on one bridge connection |
+| E159 | `tests/daemon_cli/notice_pins.rs:227` `setup_heartbeat_peers`, Large Method | launch, attach and queue preconditions as named phases, no new sleeps | open; spec 3j212 trial: the only shape that clears it is a single-caller helper that exists for the line count |
+| E161 | `tests/codex/main.rs:103` `Case::launch`, Large Method (79) | fake executable install separate from the racing spawn and join | fixed by spec 3j212 |
+| E162 | `tests/quota/daemon_limits.rs:24` `status_line_session_sized`, Excess Number of Function Arguments (5) | one script-plus-geometry screen sample | open; spec 3j212: a screen struct with named constants clears it but reports two Code Duplication findings; the inline form clears it and was not chosen |
 | E163 | `tests/daemon/attach_streams.rs:1` file level, Low Cohesion (approved 2026-12-24 at `f5c25c8`) | raw protocol geometry separate from takeover, backpressure, render, exit | fixed by spec 3j210 |
 | E164 | `tests/daemon/attach_streams.rs:1` file level, Overall Function Size (approved 2026-12-24 at `f5c25c8`) | share the attach success setup | fixed by spec 3j210 |
 | E165 | `tests/slack/watch/reconnect.rs:23` Code Duplication (approved 2026-12-24, line at `17df600`) | share the recovery server script | fixed by spec 3j201 |

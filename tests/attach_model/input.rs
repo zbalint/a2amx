@@ -3,7 +3,7 @@ use super::*;
 #[test]
 fn step_plain_bytes_forwards_verbatim() {
     let t0 = Instant::now();
-    let mut model = test_model(false, 0, false, None, t0);
+    let mut model = test_model(ModelOptions::default(), t0);
     assert_eq!(
         model.step(b"abc", 0, t0),
         Step {
@@ -16,7 +16,7 @@ fn step_plain_bytes_forwards_verbatim() {
 #[test]
 fn step_detach_command_alone_and_with_leading_bytes() {
     let t0 = Instant::now();
-    let mut model = test_model(false, 0, false, None, t0);
+    let mut model = test_model(ModelOptions::default(), t0);
     assert_eq!(
         model.step(&[0x02, b'd'], 0, t0),
         Step {
@@ -25,7 +25,7 @@ fn step_detach_command_alone_and_with_leading_bytes() {
         }
     );
 
-    let mut model = test_model(false, 0, false, None, t0);
+    let mut model = test_model(ModelOptions::default(), t0);
     assert_eq!(
         model.step(b"ab\x02dxyz", 0, t0),
         Step {
@@ -38,7 +38,7 @@ fn step_detach_command_alone_and_with_leading_bytes() {
 #[test]
 fn step_open_picker_then_filter_key_in_same_read() {
     let t0 = Instant::now();
-    let mut model = test_model(false, 0, false, None, t0);
+    let mut model = test_model(ModelOptions::default(), t0);
     let read = b"\x02w/";
     assert_eq!(
         model.step(read, 0, t0),
@@ -76,7 +76,13 @@ fn an_empty_read_or_an_offset_at_the_end_consumes_nothing_and_keeps_the_viewer_i
     let after = Some(Duration::from_secs(10));
 
     // Empty read or offset >= read.len() returns consumed=0 and does not reset viewer_after.
-    let mut model = test_model(false, 0, false, after, t0);
+    let mut model = test_model(
+        ModelOptions {
+            viewer_after: after,
+            ..Default::default()
+        },
+        t0,
+    );
     assert_eq!(
         model.step(b"", 0, t0 + Duration::from_secs(5)),
         Step {
@@ -100,7 +106,13 @@ fn a_focus_report_or_a_later_segment_does_not_reset_the_viewer_idle_timer() {
     let after = Some(Duration::from_secs(10));
 
     // Focus report at offset 0 and non-zero offset do NOT call viewer.own_input.
-    let mut model = test_model(false, 0, false, after, t0);
+    let mut model = test_model(
+        ModelOptions {
+            viewer_after: after,
+            ..Default::default()
+        },
+        t0,
+    );
     assert_eq!(
         model.step(b"\x1b[I", 0, t0 + Duration::from_secs(5)),
         Step {
@@ -124,7 +136,13 @@ fn other_input_at_offset_zero_resets_the_viewer_idle_timer() {
     let after = Some(Duration::from_secs(10));
 
     // Non-focus input at offset 0 resets viewer_after timer.
-    let mut model = test_model(false, 0, false, after, t0);
+    let mut model = test_model(
+        ModelOptions {
+            viewer_after: after,
+            ..Default::default()
+        },
+        t0,
+    );
     assert_eq!(
         model.step(b"a", 0, t0 + Duration::from_secs(5)),
         Step {
@@ -140,7 +158,7 @@ fn a_live_mouse_report_is_forwarded_raw_when_the_session_has_mouse_mode_and_no_t
     let t0 = Instant::now();
 
     // pass_through: live + session_mouse + !viewer + granted_top == 0 forwards raw mouse report.
-    let mut model = test_model(false, 0, false, None, t0);
+    let mut model = test_model(ModelOptions::default(), t0);
     let _ = model.on_output(b"\x1b[?1000h".to_vec(), t0);
     assert_eq!(
         model.step(b"\x1b[<64;1;1M", 0, t0),
@@ -156,7 +174,7 @@ fn a_viewer_does_not_pass_mouse_reports_through_and_the_wheel_scrolls() {
     let t0 = Instant::now();
 
     // With viewer=true and granted_top=0, pass_through is false: wheel 64 enters scroll mode.
-    let mut viewer_model = test_model(false, 0, true, None, t0);
+    let mut viewer_model = test_model(ModelOptions::viewer(), t0);
     let _ = viewer_model.on_output(b"\x1b[?1000h".to_vec(), t0);
     assert_eq!(
         viewer_model.step(b"\x1b[<64;1;1M", 0, t0),
@@ -177,7 +195,7 @@ fn a_segment_ends_at_a_later_mouse_report_and_scroll_mode_takes_one_byte_a_step(
     let t0 = Instant::now();
 
     // segment_end stops at a later mouse report (start > offset).
-    let mut seg_model = test_model(false, 0, false, None, t0);
+    let mut seg_model = test_model(ModelOptions::default(), t0);
     assert_eq!(
         seg_model.step(b"ab\x1b[<64;1;1M", 0, t0),
         Step {
@@ -214,7 +232,7 @@ fn in_the_picker_a_mouse_report_is_swallowed_and_only_a_lone_escape_cancels() {
 
     // Picker mode: mouse report at offset is consumed whole with no intents;
     // escape_alone uses full read == [0x1b] (so b"x\x1b" at offset 1 does NOT cancel).
-    let mut picker_model = test_model(false, 0, false, None, t0);
+    let mut picker_model = test_model(ModelOptions::default(), t0);
     assert_eq!(
         picker_model.step(&[0x02, b'w'], 0, t0),
         Step {
