@@ -90,62 +90,10 @@ impl Stub {
         let install_sleep = dir.path().join("install-sleep");
         let install_noop = dir.path().join("install-noop");
         let relist_fail = dir.path().join("relist-fail");
-        let relist_seen = dir.path().join("relist-seen");
         let plugins = dir.path().join("plugins");
         fs::create_dir(&plugins).unwrap();
         fs::write(&state, "[]").unwrap();
-        let script = r#"#!/bin/sh
-set -eu
-printf '%s\n' "$*" >> '@LOG@'
-printf 'agy-env:%s|%s|%s\n' "${A2AMX_ADDR-}" "${A2AMX_TOKEN-}" "${A2AMX_SESSION-}" >> '@LOG@'
-case "$1 $2" in
-  'plugin validate')
-    if test -f '@INVALID@'; then echo 'Error: validation failed: 1 error' >&2; exit 1; fi
-    if test -f '@PIPE_HOLDER@'; then python3 -c 'import subprocess; subprocess.Popen(["sleep","5"])'; exit 0; fi
-    if test -f '@STDERR_LARGE@'; then python3 -c 'import sys; sys.stderr.write("x"*3000)' >&2; exit 1; fi
-    if test -f '@STDOUT_LOOP@'; then python3 -c 'import sys; [sys.stdout.write("x"*8192) for _ in range(512)]; sys.stdout.flush()' || exit $?; fi
-    python3 - "$3" <<'PY'
-import json,sys
-with open(sys.argv[1]+'/mcp_config.json') as f: json.load(f)
-PY
-    ;;
-  'plugin list')
-    if test -f '@RELIST_FAIL@' && test -f '@RELIST_SEEN@'; then printf 'relist boom' >&2; exit 1; fi
-    : > '@RELIST_SEEN@'
-    if test -f '@LIST_FAIL_LARGE@'; then python3 -c 'import sys; [sys.stdout.write("x"*8192) for _ in range(16)]; sys.stdout.flush(); sys.stderr.write("boom"); sys.exit(1)'; fi
-    cat '@STATE@' ;;
-  'plugin install')
-    if test -f '@INSTALL_SLEEP@'; then sleep 0.5; fi
-    if test -f '@INSTALL_FAIL@'; then echo 'install boom' >&2; exit 1; fi
-    if test -f '@INSTALL_NOOP@'; then printf '[]' > '@STATE@'; exit 0; fi
-    if test -f '@INSTALL_STDOUT_LOOP@'; then python3 -c 'import sys; [sys.stdout.write("x"*8192) for _ in range(512)]; sys.stdout.flush()' || exit $?; fi
-    rm -rf '@PLUGINS@/a2amx'
-    cp -R "$3" '@PLUGINS@/a2amx'
-    if test -f '@WRONG_CONTENT@'; then printf '{}\n' > '@PLUGINS@/a2amx/mcp_config.json'; fi
-    version=$(sed -n 's/.*"version":"\([^"]*\)".*/\1/p' "$3/plugin.json")
-    if test -f '@WRONG_AFTER@'; then version=0.0.0; fi
-    enabled=true
-    if grep -q '"enabled":false' '@STATE@'; then enabled=false; fi
-    printf '[{"name":"a2amx","enabled":%s,"version":"%s","source":"stub","path":"@PLUGINS@/a2amx","mcpServers":{"tools":{}}}]' "$enabled" "$version" > '@STATE@'
-    ;;
-esac
-"#
-            .replace("@INVALID@", &invalid.to_string_lossy())
-            .replace("@PIPE_HOLDER@", &pipe_holder.to_string_lossy())
-            .replace("@STDERR_LARGE@", &stderr_large.to_string_lossy())
-            .replace("@STDOUT_LOOP@", &stdout_loop.to_string_lossy())
-            .replace("@INSTALL_STDOUT_LOOP@", &install_stdout_loop.to_string_lossy())
-            .replace("@LIST_FAIL_LARGE@", &list_fail_large.to_string_lossy())
-            .replace("@INSTALL_FAIL@", &install_fail.to_string_lossy())
-            .replace("@INSTALL_SLEEP@", &install_sleep.to_string_lossy())
-            .replace("@INSTALL_NOOP@", &install_noop.to_string_lossy())
-            .replace("@RELIST_FAIL@", &relist_fail.to_string_lossy())
-            .replace("@RELIST_SEEN@", &relist_seen.to_string_lossy())
-            .replace("@WRONG_CONTENT@", &wrong_content.to_string_lossy())
-            .replace("@LOG@", &log.to_string_lossy())
-            .replace("@WRONG_AFTER@", &wrong_after.to_string_lossy())
-            .replace("@STATE@", &state.to_string_lossy())
-            .replace("@PLUGINS@", &plugins.to_string_lossy());
+        let script = include_str!("fixtures/fake_agy.sh");
         fs::write(&program, script).unwrap();
         let mut permissions = fs::metadata(&program).unwrap().permissions();
         permissions.set_mode(0o700);

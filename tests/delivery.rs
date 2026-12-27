@@ -266,6 +266,16 @@ impl Case {
             self.diagnostics().await
         );
     }
+
+    async fn send_and_corrupt_once(&mut self) -> (String, Vec<u8>) {
+        let id = self.send("Parser issue").await;
+        self.wait_state(&id, "submitted").await;
+        let delivery = delivery_for("m_1");
+        assert_eq!(self.report(interleaved()).await, block());
+        self.wait_rest(&delivery).await;
+        self.wait_state(&id, "submitted").await;
+        (id, delivery)
+    }
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -346,14 +356,9 @@ async fn human_draft_survives_detach_and_release_resumes_delivery() {
             "A person typed in the recipient session. Delivery resumes when they submit or release it (prefix, then r)."
         )
     );
-    assert_eq!(
-        case.recipient_summary().await.hold_reason.as_deref(),
-        Some("human_draft")
-    );
-    assert_eq!(
-        case.recipient_summary().await.activity,
-        Some(Activity::Busy)
-    );
+    let summary = case.recipient_summary().await;
+    assert_eq!(summary.hold_reason.as_deref(), Some("human_draft"));
+    assert_eq!(summary.activity, Some(Activity::Busy));
     assert!(!case.out.with_extension("cr").exists());
     attachment.send(ClientFrame::Detach).await.unwrap();
     assert!(attachment.recv().await.unwrap().is_none());
@@ -557,8 +562,30 @@ fn block() -> Response {
     }
 }
 
+fn block_final() -> Response {
+    Response::PromptVerdict {
+        verdict: "block".into(),
+        reason: Some(
+            "A2AMX blocked this prompt because it did not match the message it delivered. The message will not be retried."
+                .into(),
+        ),
+    }
+}
+
+fn envelope_text(id: &str) -> String {
+    ENVELOPE_TEXT.replace("m_1", id)
+}
+
+fn delivery_for(id: &str) -> Vec<u8> {
+    format!("\x1b[200~{}\x1b[201~\r", envelope_text(id)).into_bytes()
+}
+
 fn interleaved() -> String {
-    ENVELOPE_TEXT.replace(
+    interleaved_for("m_1")
+}
+
+fn interleaved_for(id: &str) -> String {
+    envelope_text(id).replace(
         "send_message(to=\"agent-plan@host-a\"",
         "send_message(to=\"agent-plan@host-aX\"",
     )
@@ -761,19 +788,8 @@ async fn interleaved_corruption_redelivers_without_a_draft_hold() {
 async fn two_rejections_retire_one_message_and_allow_the_next() {
     let mut case = Case::start("ready", Deliver::Auto).await;
     let _attachment = case.attach_ready().await;
-    let id = case.send("Parser issue").await;
-    case.wait_state(&id, "submitted").await;
-    assert_eq!(case.report(interleaved()).await, block());
-    let delivery = [ENVELOPE, b"\r"].concat();
-    case.wait_rest(&delivery).await;
-    case.wait_state(&id, "submitted").await;
-    assert_eq!(
-        case.report(interleaved()).await,
-        Response::PromptVerdict {
-            verdict: "block".into(),
-            reason: Some("A2AMX blocked this prompt because it did not match the message it delivered. The message will not be retried.".into()),
-        }
-    );
+    let (id, _) = case.send_and_corrupt_once().await;
+    assert_eq!(case.report(interleaved()).await, block_final());
     let message = case.status(&id).await;
     assert_eq!(message.state, "undeliverable");
     assert_eq!(message.detail.as_deref(), Some("unmatchable_submission"));
@@ -782,11 +798,7 @@ async fn two_rejections_retire_one_message_and_allow_the_next() {
     let next = case.send("Parser issue").await;
     assert_eq!(next, "m_2");
     case.wait_state(&next, "submitted").await;
-    assert_eq!(
-        case.report(wrapped(&ENVELOPE_TEXT.replace("m_1", "m_2")))
-            .await,
-        allow()
-    );
+    assert_eq!(case.report(wrapped(&envelope_text("m_2"))).await, allow());
     assert_eq!(
         case.status(&next).await.evidence.as_deref(),
         Some("submission_observed")
@@ -798,12 +810,7 @@ async fn two_rejections_retire_one_message_and_allow_the_next() {
 async fn exact_retry_resets_corruption_count_for_the_next_message() {
     let mut case = Case::start("ready", Deliver::Auto).await;
     let _attachment = case.attach_ready().await;
-    let id = case.send("Parser issue").await;
-    case.wait_state(&id, "submitted").await;
-    assert_eq!(case.report(interleaved()).await, block());
-    let delivery = [ENVELOPE, b"\r"].concat();
-    case.wait_rest(&delivery).await;
-    case.wait_state(&id, "submitted").await;
+    let (id, delivery) = case.send_and_corrupt_once().await;
     assert_eq!(case.report(wrapped(ENVELOPE_TEXT)).await, allow());
     assert_eq!(
         case.status(&id).await.evidence.as_deref(),
@@ -811,24 +818,12 @@ async fn exact_retry_resets_corruption_count_for_the_next_message() {
     );
     let next = case.send("Parser issue").await;
     case.wait_state(&next, "submitted").await;
-    assert_eq!(
-        case.report(interleaved().replace("m_1", "m_2")).await,
-        block()
-    );
-    let second = String::from_utf8(delivery.clone())
-        .unwrap()
-        .replace("m_1", "m_2")
-        .into_bytes();
+    assert_eq!(case.report(interleaved_for("m_2")).await, block());
+    let second = delivery_for("m_2");
     case.wait_rest(&[delivery.as_slice(), second.as_slice(), second.as_slice()].concat())
         .await;
     case.wait_state(&next, "submitted").await;
-    assert_eq!(
-        case.report(interleaved().replace("m_1", "m_2")).await,
-        Response::PromptVerdict {
-            verdict: "block".into(),
-            reason: Some("A2AMX blocked this prompt because it did not match the message it delivered. The message will not be retried.".into()),
-        }
-    );
+    assert_eq!(case.report(interleaved_for("m_2")).await, block_final());
     assert_eq!(case.status(&next).await.state, "undeliverable");
     assert!(!case.recipient_summary().await.held);
 }
@@ -837,30 +832,13 @@ async fn exact_retry_resets_corruption_count_for_the_next_message() {
 async fn three_corruptions_hold_until_release_even_after_human_submit() {
     let mut case = Case::start("ready", Deliver::Auto).await;
     let mut attachment = case.attach_ready().await;
-    let id = case.send("Parser issue").await;
-    case.wait_state(&id, "submitted").await;
-    let delivery = [ENVELOPE, b"\r"].concat();
-    assert_eq!(case.report(interleaved()).await, block());
-    case.wait_rest(&delivery).await;
-    case.wait_state(&id, "submitted").await;
-    assert_eq!(
-        case.report(interleaved()).await,
-        Response::PromptVerdict {
-            verdict: "block".into(),
-            reason: Some("A2AMX blocked this prompt because it did not match the message it delivered. The message will not be retried.".into()),
-        }
-    );
+    let (id, delivery) = case.send_and_corrupt_once().await;
+    assert_eq!(case.report(interleaved()).await, block_final());
     assert_eq!(case.status(&id).await.state, "undeliverable");
     let id = case.send("Parser issue").await;
     case.wait_state(&id, "submitted").await;
-    let second = String::from_utf8(delivery.clone())
-        .unwrap()
-        .replace("m_1", "m_2")
-        .into_bytes();
-    assert_eq!(
-        case.report(interleaved().replace("m_1", "m_2")).await,
-        block()
-    );
+    let second = delivery_for("m_2");
+    assert_eq!(case.report(interleaved_for("m_2")).await, block());
     let message = case.status(&id).await;
     assert_eq!(message.state, "pending");
     assert_eq!(
@@ -873,11 +851,12 @@ async fn three_corruptions_hold_until_release_even_after_human_submit() {
             "Three submissions in a row were blocked. A person must release the recipient session (prefix, then r)."
         )
     );
+    let summary = case.recipient_summary().await;
     assert_eq!(
-        case.recipient_summary().await.hold_reason.as_deref(),
+        summary.hold_reason.as_deref(),
         Some("corrupted_submissions")
     );
-    assert!(case.recipient_summary().await.held);
+    assert!(summary.held);
     case.wait_rest(&[delivery.as_slice(), second.as_slice()].concat())
         .await;
     assert_eq!(case.report("hello".into()).await, allow());
@@ -887,13 +866,7 @@ async fn three_corruptions_hold_until_release_even_after_human_submit() {
     case.wait_rest(&[delivery.as_slice(), second.as_slice(), second.as_slice()].concat())
         .await;
     case.wait_state(&id, "submitted").await;
-    assert_eq!(
-        case.report(interleaved().replace("m_1", "m_2")).await,
-        Response::PromptVerdict {
-            verdict: "block".into(),
-            reason: Some("A2AMX blocked this prompt because it did not match the message it delivered. The message will not be retried.".into()),
-        }
-    );
+    assert_eq!(case.report(interleaved_for("m_2")).await, block_final());
     assert_eq!(case.status(&id).await.state, "undeliverable");
 }
 

@@ -75,23 +75,23 @@ async fn new_generates_distinct_registered_names_and_preserves_explicit_names() 
     Ok(())
 }
 
+fn launch_named_shell(home: &Path, name: &str, command: &str) -> anyhow::Result<Output> {
+    let output = run_binary(
+        home,
+        &["new", "--detach", "--name", name, "--", "sh", "-c", command],
+    )?;
+    assert!(
+        output.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    Ok(output)
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn kill_by_name_removes_the_named_session() -> anyhow::Result<()> {
     let (dir, _daemon) = common::start_daemon().await;
-    let created = run_binary(
-        dir.path(),
-        &[
-            "new",
-            "--detach",
-            "--name",
-            "agent-plan",
-            "--",
-            "sh",
-            "-c",
-            "sleep 30",
-        ],
-    )?;
-    assert!(created.status.success());
+    let created = launch_named_shell(dir.path(), "agent-plan", "sleep 30")?;
     assert_eq!(created.stdout, b"s1\n");
 
     let killed = run_binary(dir.path(), &["kill", "agent-plan", "--yes"])?;
@@ -114,15 +114,7 @@ async fn kill_exited_removes_only_exited_sessions_and_frees_names() -> anyhow::R
         ("agent-review", "exit 7"),
         ("agent-live", "sleep 30"),
     ] {
-        let created = run_binary(
-            dir.path(),
-            &["new", "--detach", "--name", name, "--", "sh", "-c", command],
-        )?;
-        assert!(
-            created.status.success(),
-            "stderr: {}",
-            String::from_utf8_lossy(&created.stderr)
-        );
+        launch_named_shell(dir.path(), name, command)?;
     }
     common::eventually(|| async {
         let listed = run_binary(dir.path(), &["list"]).ok()?;
@@ -164,24 +156,7 @@ async fn kill_exited_removes_only_exited_sessions_and_frees_names() -> anyhow::R
         .map(|line| line.split_whitespace().take(5).collect())
         .collect();
     assert_eq!(rows, [["s3", "agent-live", "generic", "off", "running"]]);
-    let reused = run_binary(
-        dir.path(),
-        &[
-            "new",
-            "--detach",
-            "--name",
-            "agent-plan",
-            "--",
-            "sh",
-            "-c",
-            "sleep 30",
-        ],
-    )?;
-    assert!(
-        reused.status.success(),
-        "stderr: {}",
-        String::from_utf8_lossy(&reused.stderr)
-    );
+    let reused = launch_named_shell(dir.path(), "agent-plan", "sleep 30")?;
     assert_eq!(reused.stdout, b"s4\n");
     Ok(())
 }
@@ -217,20 +192,7 @@ async fn kill_exited_reports_ids_and_handles_empty_selection() -> anyhow::Result
     );
     assert!(removed.stderr.is_empty());
 
-    let running = run_binary(
-        dir.path(),
-        &[
-            "new",
-            "--detach",
-            "--name",
-            "agent-live",
-            "--",
-            "sh",
-            "-c",
-            "sleep 30",
-        ],
-    )?;
-    assert!(running.status.success());
+    launch_named_shell(dir.path(), "agent-live", "sleep 30")?;
     let empty = run_binary(dir.path(), &["kill", "--exited"])?;
     assert!(empty.status.success());
     assert_eq!(empty.stdout, b"no exited sessions\n");
@@ -256,20 +218,7 @@ fn kill_exited_selector_validation() -> anyhow::Result<()> {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn attach_by_name_uses_the_session_id_for_detachment() -> anyhow::Result<()> {
     let (dir, _daemon) = common::start_daemon().await;
-    let created = run_binary(
-        dir.path(),
-        &[
-            "new",
-            "--detach",
-            "--name",
-            "agent-plan",
-            "--",
-            "sh",
-            "-c",
-            "printf ready; cat",
-        ],
-    )?;
-    assert!(created.status.success());
+    let created = launch_named_shell(dir.path(), "agent-plan", "printf ready; cat")?;
     assert_eq!(created.stdout, b"s1\n");
     for reference in ["agent-plan", "s1"] {
         let mut attached =
@@ -341,23 +290,7 @@ async fn unknown_reference_keeps_the_daemon_error() -> anyhow::Result<()> {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn default_list_is_lean_and_details_show_cwd_and_command() -> anyhow::Result<()> {
     let (dir, _daemon) = common::start_daemon().await;
-    assert!(
-        run_binary(
-            dir.path(),
-            &[
-                "new",
-                "--detach",
-                "--name",
-                "agent-plan",
-                "--",
-                "sh",
-                "-c",
-                "sleep 30"
-            ],
-        )?
-        .status
-        .success()
-    );
+    launch_named_shell(dir.path(), "agent-plan", "sleep 30")?;
     let plain = run_binary(dir.path(), &["list"])?;
     assert!(plain.status.success());
     let plain = String::from_utf8(plain.stdout)?;
@@ -448,13 +381,7 @@ command = ["sh", "-c", "sleep 30"]
         "{}",
         String::from_utf8_lossy(&started.stderr)
     );
-    let plain = run_binary(
-        dir.path(),
-        &[
-            "new", "--detach", "--name", "plain", "--", "sh", "-c", "sleep 30",
-        ],
-    )?;
-    assert!(plain.status.success());
+    launch_named_shell(dir.path(), "plain", "sleep 30")?;
 
     let listing = String::from_utf8(run_binary(dir.path(), &["list"])?.stdout)?;
     assert!(

@@ -170,17 +170,17 @@ still under "Approved exceptions" are the review's false positives, with its rea
 | E84 | `tests/confine/plan_basics.rs:11` `plan_skips_missing_and_unhides_existing_home_secrets_read_only`, Large Assertion Blocks (1) | separate default boundaries from missing-path reporting | open |
 | E86 | `tests/daemon/status_reporting.rs:552` `team_attachment_status_lists_sorted_members_and_exited_state`, Large Assertion Blocks (1) | assert sorted name, id, exited triples in one traversal | fixed by spec 3j206; the file's two other blocks (E38, E85) also stop being reported because the rule counts per file, and are not fixed |
 | E90 | `tests/daemon_cli/daemon_lifecycle.rs:388` `config_show_is_read_only_on_fresh_root`, Large Assertion Blocks (1) | equality implies the count, an absent root its descendants; separate output and read-only contracts | open |
-| E91 | `tests/delivery.rs:366` `human_draft_survives_detach_and_release_resumes_delivery`, Large Assertion Blocks (1) | one summary snapshot before detach | open |
-| E94 | `tests/delivery.rs:797` `two_rejections_retire_one_message_and_allow_the_next`, Large Assertion Blocks (1) | name the terminal rejection verdict and shared retry prelude | open |
-| E95 | `tests/delivery.rs:873` `three_corruptions_hold_until_release_even_after_human_submit`, Large Assertion Blocks (1) | shared retry and verdict, id parameter instead of string substitution | open |
+| E91 | `tests/delivery.rs:366` `human_draft_survives_detach_and_release_resumes_delivery`, Large Assertion Blocks (1) | one summary snapshot before detach | fixed by spec 3j214 |
+| E94 | `tests/delivery.rs:797` `two_rejections_retire_one_message_and_allow_the_next`, Large Assertion Blocks (1) | name the terminal rejection verdict and shared retry prelude | fixed by spec 3j214 |
+| E95 | `tests/delivery.rs:873` `three_corruptions_hold_until_release_even_after_human_submit`, Large Assertion Blocks (1) | shared retry and verdict, id parameter instead of string substitution | fixed by spec 3j214 |
 | E96 | `tests/discord/rest.rs:125` `rest_rejects_path_injection_and_oversized_text_without_requests`, Large Assertion Blocks (1) | invalid channel, name and text are separate contracts | open |
 | E107 | `tests/slack/watch/credentials.rs:55` `watch_treats_ratelimited_and_server_errors_as_transient`, Code Duplication | share recovery plumbing and error script with E108 | fixed by spec 3j200 |
 | E108 | `tests/slack/watch/credentials.rs:249` `watch_retries_a_non_fatal_error_code`, Code Duplication | as E107 | fixed by spec 3j200 |
 | E112 | `tests/quota/omp_usage_daemon.rs:332` `failed_omp_usage_poll_is_not_retried_every_check`, Code Duplication | OMP fake-session setup and cleanup repeated; narrow owned fixture | fixed by spec 3j200 |
 | E113 | `tests/quota/omp_usage_daemon.rs:492` `omp_wrapper_named_bun_is_not_polled`, Code Duplication | same fixture as E112; keep executable name and zero polls | fixed by spec 3j200 |
-| E116 | `tests/refs_and_list.rs:110` `kill_exited_removes_only_exited_sessions_and_frees_names`, Large Method (76) | named helper for the incidental detached-shell launch | open |
-| E117 | `tests/agy_plugin.rs:75` `Stub::new`, Large Method (98) | embedded fake CLI script and 16 replacements; a script fixture | open |
-| E118 | `tests/privilege.rs:85` `check_root_refusal`, Bumpy Road Ahead (2) | display name controls cleanup; typed case data, keep aggregation | open |
+| E116 | `tests/refs_and_list.rs:110` `kill_exited_removes_only_exited_sessions_and_frees_names`, Large Method (76) | named helper for the incidental detached-shell launch | fixed by spec 3j214 |
+| E117 | `tests/agy_plugin.rs:75` `Stub::new`, Large Method (98) | embedded fake CLI script and 16 replacements; a script fixture | fixed by spec 3j214 |
+| E118 | `tests/privilege.rs:85` `check_root_refusal`, Bumpy Road Ahead (2) | display name controls cleanup; typed case data, keep aggregation | open; spec 3j214 trial: a typed case struct stops the display name from controlling cleanup but leaves the finding |
 | E120 | `tests/team/parse_sessions.rs:1` file level, Low Cohesion | CLI flag grammar and confinement parsing are independent modules | open |
 | E121 | `tests/config/gateway_file.rs:1` file level, Low Cohesion | file IO, provider identity and bot policy are separate modules | fixed by spec 3j211 |
 | E122 | `tests/confine/harness_config.rs:1` file level, Low Cohesion | separate real bwrap write tests from plan-only tests | fixed by spec 3j211 |

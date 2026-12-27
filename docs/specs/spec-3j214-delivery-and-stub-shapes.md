@@ -109,3 +109,19 @@ reported (the file scores 10.00 with the helper everywhere)" and the matching §
 The architect's probe copy was not under a `tests/` directory, so CodeScene did not apply its
 test-only rules. The file scores 9.09: E116 is gone, five Large Assertion Blocks findings remain
 and none is new. Code and acceptance are unchanged.
+
+## Review record
+
+Models: architect Claude Sonnet 5.6; consultant Codex harness (model not stated in its report);
+developer Gemini Helium (Medium), no advisor stated; tester opencode-go/deepseek-v4.1-flash
+(OMP). BLOCKED cycles: 0. The consultant called the shared scenarios and the fixture
+engineering. CodeScene 122 to 115, no new finding (E92 and E93 stop being reported through the
+per-file threshold and are not counted as fixed). Developer and tester mutants: ten, all killed.
+
+| stage | who | problem | resolution |
+| --- | --- | --- | --- |
+| draft review | consultant | the shared helper derived the first message's expected bytes from the returned id | literal ids everywhere, before lock |
+| draft review | consultant | the launcher covered only the launches needed to clear the finding | every launch of that form, before lock |
+| draft review | consultant | `dirname` added an external lookup; snapshot placement and mutant victims unstated | `${0%/*}`, both stated, before lock |
+| implementation | developer | the spec claimed `refs_and_list.rs` scores 10.00; it scores 9.09. The architect probed a copy outside `tests/`, where test-only rules do not apply | Amendment 1 |
+| architect review | architect | deleting the fake script's `agy-env:` line fails no test: the environment-stripping assertion is `.all(..)` over an empty set (present before this change) | spec 3j215 |
