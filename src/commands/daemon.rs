@@ -41,15 +41,21 @@ pub(super) async fn run_daemon(
         env_path: None,
     })
     .await?;
-    for addr in daemon.addrs() {
-        write_stdout(format!("listening on {addr}\n").into_bytes()).await?;
-    }
-
+    // Register stop signals before writing the readiness line so an early
+    // signal starts shutdown instead of racing registration or killing us.
+    let mut sigint = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::interrupt())?;
     let mut sigterm = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
+    let announce_and_wait = async {
+        for addr in daemon.addrs() {
+            write_stdout(format!("listening on {addr}\n").into_bytes()).await?;
+        }
+        daemon.stop_requested().await;
+        Ok::<(), anyhow::Error>(())
+    };
     tokio::select! {
-        result = tokio::signal::ctrl_c() => { result?; },
+        _ = sigint.recv() => {},
         _ = sigterm.recv() => {},
-        _ = daemon.stop_requested() => {},
+        result = announce_and_wait => result?,
     }
     daemon.shutdown().await
 }

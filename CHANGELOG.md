@@ -31,6 +31,10 @@ All notable user-visible changes are listed here. The format follows
 
 - Starting a confined session now refuses a harness data link that the confinement plan rejects (for example `~/.omp/agent` linked to the a2amx state directory) before creating any data directory or SQLite sidecar through it. The refusal text is unchanged; before, the directories and sidecars were created first and the plan refused afterwards.
 
+### Fixed
+
+- `a2amx daemon start --foreground` now installs its SIGTERM and SIGINT handlers before it prints `listening on`. A stop signal sent as soon as the line appears, or while writing it is blocked, shuts the daemon down cleanly; before, it could kill the daemon without cleanup or be lost and leave it running.
+
 ### Removed
 
 - **Breaking:** the one-time move of the old state directory (`~/.local/state/a2amx`) into `~/.a2amx` is gone, together with the old-layout warning for an explicit home. Upgrade from a version before 0.4.0 through 0.4.0, or move the files by hand.

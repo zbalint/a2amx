@@ -136,3 +136,26 @@ test environment ignores SIGINT, nothing happens and the wait times out).
 | `daemon stop` uses `notify_one`, so an early request is kept | `src/daemon/serve.rs:75-78`, `src/daemon/lifecycle.rs:160-161` | read |
 | `ctrl_c()` registers when first polled | tokio 1.54.1 `signal/ctrl_c.rs:59-61` | read by the consultant |
 | No test sends SIGINT; only `state_layout.rs` sends SIGTERM to a daemon | `grep -rn 'SIGINT\|SIGTERM' tests` | read |
+
+## Review record
+
+Models: architect Claude Sonnet 5.6; consultant Codex harness (model not stated in its report);
+developer Gemini Helium (Medium), single model slot, no advisor; tester
+opencode-go/deepseek-v4.1-flash (OMP), advisor model not exposed. BLOCKED cycles: 0.
+The change is engineering, a defect fix, as the consultant judged it. CodeScene 98 to 98.
+The owner approved the fix through their assistant after it was first held as outside the
+refactor. Tester: 2393 passed, 0 failed, 3 ignored; M1-M7 and one extra mutant (dropping the
+announce future's result) killed, M8 survived. Architect mutants (bounded, scratch snapshot,
+`start_stop_pins`): no shutdown after the select, no SIGINT arm and the write moved before
+registration killed; announcing only the first address survived. M8 and that survivor are in
+`docs/verification-debt.md`.
+
+| stage | who | problem | resolution |
+| --- | --- | --- | --- |
+| draft review | consultant | the draft named a function that does not exist (`run_daemon_foreground`); the architect took it from memory | renamed to `run_daemon` |
+| draft review | consultant | the signal guarantee and the promptness of cleanup were stated too strongly | claims narrowed |
+| draft review | consultant | parts of the mutation list were ambiguous or could pass by luck, and M8 was preclassified too early | list and expected witnesses reworked |
+| tester pass | tester | a known paste-gap test flake failed once in the first module run | rerun passed; already in the debt ledger |
+| tester pass | tester | the tester's shell had a stale `CARGO_TARGET_DIR` and built under another spec's scratch directory | the tester removed that directory |
+| architect review | architect | no test pins that the foreground daemon prints every listening address | debt row |
+
