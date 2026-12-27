@@ -69,19 +69,14 @@ pub(super) fn serve_until_stopped(
     stop: std_mpsc::Receiver<()>,
     mut serve: impl FnMut(TcpStream),
 ) {
-    loop {
-        if stop.try_recv().is_ok() {
-            break;
-        }
-        let stream = match listener.accept() {
-            Ok((stream, _)) => stream,
+    while stop.try_recv().is_err() {
+        match listener.accept() {
+            Ok((stream, _)) => serve(stream),
             Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
                 thread::sleep(Duration::from_millis(2));
-                continue;
             }
             Err(_) => break,
-        };
-        serve(stream);
+        }
     }
 }
 

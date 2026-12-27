@@ -101,3 +101,20 @@ for the fake server, and every other CodeScene finding.
   Mutant copies may warn about an unused binding or a constant condition; the no-warning rule is
   for the real tree. Behavior no test pins, to be named in the report: a dropped sender keeping
   the loop running, and the 2 ms wait.
+
+## Review record
+
+Models: architect Claude Sonnet 5.6; consultant Codex harness (model not stated in its report);
+developer Gemini Helium (Medium), no advisor stated; tester opencode-go/deepseek-v4.1-flash
+(OMP). BLOCKED cycles: 0. CodeScene 99 to 98, no new finding (E61). The change is engineering,
+as the consultant judged it. Final run by the tester: 2390 passed, 0 failed, 3 ignored.
+Architect mutants (bounded, `--test discord`): the `WouldBlock` guard inverted and the accepted
+stream dropped, both killed. Surviving tester mutants: the three in `docs/verification-debt.md`
+(no seam, unobservable).
+
+| stage | who | problem | resolution |
+| --- | --- | --- | --- |
+| draft review | consultant | "connects so the loop wakes" overclaimed: the listener is nonblocking | claim reworded |
+| draft review | consultant | one test run over both targets would stop at the first failure or hang | one bounded run per mutant and target |
+| draft review | consultant | the removed-arm mutant is timing-dependent and the hang needs proof that a test started | both stated |
+| tester pass | tester | three behaviours of the loop are unpinned, unchanged from before | debt row |

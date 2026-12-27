@@ -82,7 +82,7 @@ function or test names and file size, not every body. Rows marked as parts of ro
 | E40 | `tests/activity.rs:54` `idle_transition_repeats_until_announced`, Code Duplication | same as E39; review: false positive, one timeline (coverage note: one pre-ACK observation) | 21 |
 | E41 | `tests/activity.rs:67` `short_working_flap_coalesces_back_to_announced_idle`, Code Duplication | same as E39; review: false positive, distinct timeline | 21 |
 | E57 | `src/daemon/session_request.rs:40` `validate_session_inputs`, Complex Conditional | three validity checks that share one error message; review: false positive, one rule | 17 |
-| E61 | `tests/common/fake_discord/http.rs:67` `serve_until_stopped`, Bumpy Road Ahead (2) | one short accept loop with a stop signal; review: false positive, one accept loop lifecycle | 33 |
+| E61 | `tests/common/fake_discord/http.rs:67` `serve_until_stopped`, Bumpy Road Ahead (2) | one short accept loop with a stop signal; review: false positive, one accept loop lifecycle | fixed by spec 3j217 |
 | E62 | `tests/docs_examples.rs:1` `toml_blocks`, Bumpy Road Ahead (2) | one linear reader of fenced TOML blocks; review: false positive, one scanner | 33 |
 | E65 | `tests/messaging/limits_and_envelopes.rs:192` `input_reports_are_not_typing_but_incomplete_or_user_bytes_are`, Large Assertion Blocks (1) | a literal input table of typing detection; review: false positive, one byte-stream predicate | 31 |
 | E66 | `tests/messaging/limits_and_envelopes.rs:215` `malformed_sgr_mouse_reports_count_as_typing`, Large Assertion Blocks (1) | each malformed SGR report spelled out; review: false positive, six distinct malformed literals | 31 |
