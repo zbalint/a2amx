@@ -33,4 +33,5 @@ PY
     if grep -q '"enabled":false' "$dir/state.json"; then enabled=false; fi
     printf '[{"name":"a2amx","enabled":%s,"version":"%s","source":"stub","path":"%s/plugins/a2amx","mcpServers":{"tools":{}}}]' "$enabled" "$version" "$dir" > "$dir/state.json"
     ;;
+  *) ;; # any other command succeeds silently, as it always has
 esac

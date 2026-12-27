@@ -146,3 +146,8 @@ unchanged; deleting the `agy-env:` `printf` line in a scratch copy, and in anoth
 it for `plugin install` only, each fail
 `agy_commands_strip_session_environment_and_probe_is_exact`; the Sonar pre-push gate passes.
 No other file changes.
+| pre-push | Sonar gate, architect run | the fake agy, now a `.sh` file, is analysed and its `case` had no default (`shell:S131`); nothing was pushed | Amendment 2 |
+| draft review of Amendment 2 | consultant | "at least one clean line" would still pass with logging skipped for one subcommand | every `agy` call must log a clean environment |
+
+The review record above was written before Amendment 2; the environment gap it sends to
+"spec 3j215" is closed by Amendment 2 instead.

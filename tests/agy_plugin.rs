@@ -535,6 +535,20 @@ fn agy_commands_strip_session_environment_and_probe_is_exact() {
     let log = stub.install_log();
     assert!(log.iter().any(|line| line == "support-argv:mcp --optional"));
     assert!(log.iter().any(|line| line == "support-env:|||"), "{log:?}");
+    let plugin_calls: Vec<usize> = log
+        .iter()
+        .enumerate()
+        .filter(|(_, line)| line.starts_with("plugin "))
+        .map(|(i, _)| i)
+        .collect();
+    assert!(!plugin_calls.is_empty(), "{log:?}");
+    for i in plugin_calls {
+        assert_eq!(
+            log.get(i + 1).map(String::as_str),
+            Some("agy-env:||"),
+            "{log:?}"
+        );
+    }
     assert!(
         log.iter()
             .filter(|line| line.starts_with("agy-env:"))
