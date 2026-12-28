@@ -65,3 +65,13 @@ failure seen once under load.
    - M3: `attachment_status` sends `quota: None`.
 4. `scripts/codescene-count.sh compare` of `origin/develop` against the staged tree shows no added
    finding.
+
+## Amendment 1: the exclusion test rejects suffix and case matching too
+
+The tester's mutants survive the second test: `except` matched with `ends_with`, and with
+`eq_ignore_ascii_case`. In §2 the test's `except` becomes `["d", "ev", "DEV"]` (a prefix, a
+suffix and a case variant of `dev`), it is renamed
+`reset_targets_exclude_only_the_exact_name`, and the expected result is unchanged. The current
+code yields it (`src/team.rs:197-205`, read). The diff's own test is replaced in place. Scratch
+mutants, one at a time, each fails this test: a name is excluded if any entry `e` satisfies
+`name.starts_with(e)`, then `name.ends_with(e)`, then `name.eq_ignore_ascii_case(e)`.
