@@ -71,3 +71,22 @@ Production code; other ledger rows; refactoring existing tests or fixtures.
   test fails too; the panic in the first case hides the second).
    - M5: in the `Picker` arm of `dispatch_mode`, `consumed: 1` becomes `consumed: segment.len()`:
      one-byte test.
+
+## Amendment 1: two of the new tests are too weak
+
+The tester's mutants survived: `claimed_press` also accepting button 2, and the `Picker` arm feeding
+two bytes while reporting `consumed: 1`. Both changes are to tests this spec adds; nothing else moves.
+
+- `a_press_of_another_button_keeps_the_remembered_team_press`: the button 2 press moves to row 2,
+  `\x1b[<2;1;2M`. A wrongly accepted button would overwrite the Team press with a Rule press and the
+  release on row 1 would give no intents.
+- `the_picker_consumes_one_byte_of_a_longer_read`: two models put in the picker the same way, each
+  with `summary("s1")`, `summary("s2")`, `summary("s3")`.
+  `assert_eq!(model.step(b"jj", 0, t0), control.step(b"j", 0, t0))` and the existing
+  `consumed == 1` assertion (on either result).
+
+Acceptance: as §6, plus these mutants in `src/attach/model.rs` (isolated), each failing the named
+test, and M2 and M5 still killed:
+
+- T2: `if claimed.button == 0` becomes `if claimed.button == 0 || claimed.button == 2`.
+- T5: in the `Picker` arm, `&segment[..1]` becomes `&segment[..segment.len().min(2)]`.
