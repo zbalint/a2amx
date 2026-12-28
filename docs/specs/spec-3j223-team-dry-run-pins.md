@@ -1,0 +1,66 @@
+# Spec 3j223: pin three behaviours of the team dry run
+
+## 0. Status
+
+LOCKED. Location: main checkout, branch `develop`. Context: `a2amx-codescene-triage-2026-12-22`.
+Scope: three new tests in `tests/team/dry_run.rs`. Does not touch `src/`, existing tests, the
+`HomeDryRun` fixture, `tests/common`, `AGENTS.md` or `CHANGELOG.md`. The architect removes the three
+matching rows of `docs/verification-debt.md` at acceptance.
+Seam: the `a2amx team up --dry-run --file` command line.
+
+## 1. Why
+
+Three ledger rows from spec 3j33 name behaviour of the dry run that can be broken with every test
+passing: the redaction of everything after `--`, the directory the confinement plan is built for, and
+the errors for a confined member when `HOME` or `XDG_RUNTIME_DIR` is unset. Two of them are about
+what the operator is shown of secrets and of confinement.
+
+## 2. New tests
+
+Each is a `#[tokio::test(flavor = "multi_thread", worker_threads = 2)]` test (the child is awaited
+synchronously while the daemon runs in the test process), uses `HomeDryRun::start().await`, writes
+`team.toml` into `fixture.project.path()` and passes
+`["team", "up", "--dry-run", "--file", "team.toml"]`. The two positive tests run `fixture.run` and
+require a successful exit.
+
+- `dry_run_redacts_a_flag_shaped_argument_after_the_separator`: the file is
+  `[[session]]\nname = "worker"\ncommand = ["sh", "--", "--x=ab", "-v"]\n`. Stdout contains
+  `  command: sh -- <6 bytes> <2 bytes>\n`, and neither stdout nor stderr contains `--x=ab`.
+- `dry_run_plans_confinement_for_the_members_own_directory`: create `project/sub`; the file is
+  `[confine]\nenabled = true\n[[session]]\nname = "worker"\ncommand = ["cat"]\ncwd = "sub"\n`.
+  Stdout contains `  cwd: <canonicalized project/sub>\n` and `  confinement: manual\n`, and no line
+  starting with `  writable: ` or `  protected: ` (the member's own directory is not listed, and
+  the team file is outside it).
+- `dry_run_of_a_confined_member_names_the_missing_environment_variable`: the same confined file
+  without `cwd`. Run the binary three times through `a2amx_command(fixture.state.path(),
+  fixture.project.path(), args)`, each time setting `HOME` and `XDG_RUNTIME_DIR` as
+  `HomeDryRun::run` does and removing `RUST_LOG`, then: `env_remove("HOME")`;
+  `env_remove("XDG_RUNTIME_DIR")`; both removed. Each run exits with code 1 with empty stdout;
+  stderr is `a2amx: HOME not set\n`, `a2amx: XDG_RUNTIME_DIR not set\n`, and
+  `a2amx: HOME not set\n`.
+
+## 3. Claims about existing code
+
+| claim | file:line or test | verified how |
+| --- | --- | --- |
+| everything after `--` renders as `<N bytes>`; before it, a flag with a value renders `<redacted, N bytes>` | `src/commands/team/dry_run.rs:37-65` | read and probed (`sh -- <6 bytes>`) |
+| the dry run plans with the session's resolved directory | `src/commands/team/dry_run.rs` `dry_run_start` | read |
+| the plan's own directory is filtered out of the `writable:` lines by comparing with the resolved directory | the filter at `src/confine/launch.rs:63-70`, `dry_run_lines_uses_resolved_cwd_when_filtering_writable_paths` | read; the `cwd = "sub"` run printed no `writable:` or `protected:` line (probed) |
+| `HOME` is read before `XDG_RUNTIME_DIR`, with those texts and exit 1 | `src/commands/team.rs` `team_confine_plan` | read and probed (three runs) |
+
+## 4. Out of scope
+
+Production code; other ledger rows; changing the fixture.
+
+## 5. Acceptance
+
+1. The three tests pass on the current code (contract tests; there is no red phase).
+2. `cargo test --test team`, `cargo test`, `cargo clippy --all-targets -- -D warnings`,
+   `cargo fmt --check`.
+3. Scratch snapshot only, bounded as `AGENTS.md` says; no mutant touches a re-exec path; all
+   isolated. Run `cargo test --test team`. Each fails the named test:
+   - M1: `redact_argv` never sets `after_separator`: separator test.
+   - M2: `dry_run_start` passes `team.dir` to `team_confine_plan`: own-directory test.
+   - M3: `team_confine_plan` reads `XDG_RUNTIME_DIR` before `HOME`: environment test.
+   - M4: a missing `HOME` becomes `unwrap_or_default()` instead of an error: environment test.
+   - M5: the same for `XDG_RUNTIME_DIR`: environment test.
