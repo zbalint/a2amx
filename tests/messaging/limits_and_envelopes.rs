@@ -321,3 +321,11 @@ fn valid_bot_name_enforces_pattern() {
         assert!(!valid_bot_name(invalid), "expected invalid: {invalid:?}");
     }
 }
+
+#[test]
+fn valid_bot_name_rejects_other_characters_after_the_first() {
+    use a2amx::messaging::valid_bot_name;
+    for invalid in ["aB", "abC", "a.b", "a\u{e9}"] {
+        assert!(!valid_bot_name(invalid), "expected invalid: {invalid:?}");
+    }
+}

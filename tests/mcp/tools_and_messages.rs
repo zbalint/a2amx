@@ -475,3 +475,28 @@ async fn mcp_tool_calls_validate_their_arguments() {
     })
     .await;
 }
+
+#[tokio::test]
+async fn mcp_rejects_an_extra_argument_on_send_message_and_message_status() {
+    mcp_scenario(&["agent-plan"], |mut mcp| {
+        let send_extra = mcp.send(call_tool(
+            1,
+            "send_message",
+            json!({
+                "to": "nobody@host-a",
+                "subject": "x",
+                "message": "y",
+                "extra": true
+            }),
+        ));
+        assert_eq!(send_extra["error"]["code"], -32602);
+
+        let status_extra = mcp.send(call_tool(
+            2,
+            "message_status",
+            json!({"id": "m_1", "extra": true}),
+        ));
+        assert_eq!(status_extra["error"]["code"], -32602);
+    })
+    .await;
+}

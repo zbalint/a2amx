@@ -78,3 +78,32 @@ test: in the characters after the first, ASCII uppercase allowed from overall po
 (index 1 or more of the remaining characters); `.` added to `is_label_char`; only
 `ch.is_ascii_lowercase()` in `is_label_char` replaced by `ch.is_lowercase()`. `aé` uses the
 precomposed U+00E9.
+
+## Amendment 2: no validation test is needed
+
+The first bullet of §2, M1 and M2 are withdrawn and `validation.rs` is left unchanged. The test as
+specified added two CodeScene Code Duplication findings, and existing tests already fail for every
+simple reorder of the name check: `invalid_own_name_precedes_reset_role_and_heartbeat_errors`
+(`tests/daemon/own_name_precedence.rs`) pins name before reset steps, and
+`new_session_input_checks_are_refused_in_a_fixed_order` (`validation.rs`) pins reset steps before
+the watch lists. No existing request pairs an invalid name with an invalid controller directly.
+The ledger's name-order row is removed as already closed.
+
+## Review record
+
+Architect: Claude Sonnet 5.6. Consultant: Codex. Developer: Antigravity, Gemini Helium (Medium).
+Tester: OMP, opencode-go/deepseek-v4.1-flash. BLOCKED/amend cycles: 0. All changes are
+`engineering` (tests only).
+
+| stage | found by | problem | resolution |
+| --- | --- | --- | --- |
+| draft review | consultant | a wrongly typed required argument is rejected with the same code, so the MCP test could pass for the wrong reason | string values fixed in §2 |
+| draft review | consultant | the second name-order mutant's order was ambiguous | order spelled out |
+| draft, before lock | architect | the ledger's reset authorization row was already closed by two broker tests | row removed, no new test |
+| CodeScene compare | architect | the validation test added two Code Duplication findings, and `own_name_precedence.rs`, which the draft, the consultant's first review and the tester did not connect to it, already pinned the order | Amendment 2 |
+| amendment review | consultant | the replacement single-case test also protected nothing: existing tests fail for every simple reorder | test dropped |
+| tester pass | tester | uppercase from the third character, `.` and Unicode lowercase survive the bot-name test as specified | Amendment 1; the architect applied it and ran the mutants |
+| amendment review | consultant | the replaced test read as an existing test the spec excludes; one mutant was not defined precisely | wording fixed before commit |
+
+The tester also found one equivalent mutant in `has_exact_keys` (the later per-key lookups reject
+the same shape).
