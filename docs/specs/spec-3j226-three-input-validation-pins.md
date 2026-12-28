@@ -62,3 +62,19 @@ Production code; other ledger rows; changing existing tests or helpers.
      session names share it; require the new test's failure).
 4. `scripts/codescene-count.sh compare` of `origin/develop` against the staged tree shows no added
    finding.
+
+## Amendment 1: pin the bot-name alphabet after the first character
+
+The tester's mutants survive the messaging tests: uppercase accepted only from the third character,
+`.` accepted by `is_label_char`, and Unicode lowercase instead of ASCII lowercase. It replaces
+the third bullet of §2 and M5 stays.
+
+The diff's own third test (not an existing test in the sense of §0 and §4) is replaced in place:
+it is renamed `valid_bot_name_rejects_other_characters_after_the_first` and asserts
+`!valid_bot_name(name)` for each of `aB`, `abC`, `a.b` and `aé`, naming the value on failure as
+`valid_bot_name_enforces_pattern` does. The current code rejects all four
+(`src/messaging.rs:350-367`, read). Scratch mutants, applied one at a time, each fails this
+test: in the characters after the first, ASCII uppercase allowed from overall position 3 on
+(index 1 or more of the remaining characters); `.` added to `is_label_char`; only
+`ch.is_ascii_lowercase()` in `is_label_char` replaced by `ch.is_lowercase()`. `aé` uses the
+precomposed U+00E9.
