@@ -46,6 +46,7 @@ fn parse_error(text: &str, dir: &str) -> String {
 mod activity_config;
 mod confine_config;
 mod dry_run;
+mod dry_run_confinement;
 mod flag_sessions;
 mod global_guard;
 mod lifecycle;

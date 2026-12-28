@@ -1,48 +1,4 @@
 use super::*;
-use a2amx::daemon::Daemon;
-
-/// A daemon-backed root plus a private user home, runtime directory and project directory,
-/// for dry runs whose output names paths under that home. Fields drop in order: the daemon
-/// before its state directory, the directories it served after.
-struct HomeDryRun {
-    _daemon: Daemon,
-    state: tempfile::TempDir,
-    project: tempfile::TempDir,
-    user_home: tempfile::TempDir,
-    runtime_dir: tempfile::TempDir,
-}
-
-impl HomeDryRun {
-    async fn start() -> Self {
-        let (state, _daemon) = common::start_daemon().await;
-        Self {
-            _daemon,
-            state,
-            project: tempfile::tempdir().unwrap_or_else(|err| panic!("temp project dir: {err}")),
-            user_home: tempfile::tempdir().unwrap_or_else(|err| panic!("temp user home: {err}")),
-            runtime_dir: tempfile::tempdir()
-                .unwrap_or_else(|err| panic!("temp runtime dir: {err}")),
-        }
-    }
-
-    fn run(&self, args: &[&str]) -> Output {
-        a2amx_command(self.state.path(), self.project.path(), args)
-            .env("HOME", self.user_home.path())
-            .env("XDG_RUNTIME_DIR", self.runtime_dir.path())
-            .output()
-            .unwrap_or_else(|err| panic!("run a2amx {args:?}: {err}"))
-    }
-
-    fn dry_run(&self, args: &[&str]) -> String {
-        let output = self.run(args);
-        assert!(
-            output.status.success(),
-            "{}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-        String::from_utf8(output.stdout).unwrap_or_else(|err| panic!("stdout utf-8: {err}"))
-    }
-}
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn dry_run_prints_wired_commands_without_starting_or_installing() {
@@ -103,186 +59,6 @@ command = ["omp", "--secret"]
     let listed = run_binary(dir.path(), &["list"]).unwrap();
     assert!(listed.status.success());
     assert!(!String::from_utf8_lossy(&listed.stdout).contains("claude"));
-}
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn dry_run_expands_home_relative_confine_paths() {
-    let fixture = HomeDryRun::start().await;
-    let tool_cache = fixture.user_home.path().join(".tool-cache");
-    let root_tool_cache = fixture.state.path().join(".tool-cache");
-    let tool_hide = fixture.user_home.path().join(".tool-hide");
-    let ssh = fixture.user_home.path().join(".ssh");
-    std::fs::create_dir(&tool_cache).unwrap();
-    std::fs::create_dir(&root_tool_cache).unwrap();
-    std::fs::create_dir(&ssh).unwrap();
-    std::fs::create_dir(&tool_hide).unwrap();
-    std::fs::write(
-        fixture.project.path().join("dry-tilde.toml"),
-        r#"
-        [confine]
-        enabled = true
-        [[session]]
-        name = "demo"
-        command = ["sh", "-c", "echo demo"]
-        cwd = "."
-        [session.confine]
-        write = ["~/.tool-cache", "~/.missing-tool"]
-        hide = ["~/.tool-hide"]
-        unhide = ["~/.ssh"]
-        grants = ["gh"]
-        keep_env = ["GITHUB_TOKEN", "GITHUB_TOKEN"]
-        "#,
-    )
-    .unwrap();
-    let stdout = fixture.dry_run(&["team", "up", "--dry-run", "--file", "dry-tilde.toml"]);
-    let writable = std::fs::canonicalize(&tool_cache).unwrap();
-    let root_writable = std::fs::canonicalize(&root_tool_cache).unwrap();
-    let hidden = std::fs::canonicalize(&tool_hide).unwrap();
-    let unhidden = std::fs::canonicalize(&ssh).unwrap();
-    let missing = fixture.user_home.path().join(".missing-tool");
-    assert!(stdout.contains("  grants: gh\n"));
-    assert!(stdout.contains("  keep_env: GITHUB_TOKEN\n"));
-    assert!(!stdout.contains(&format!("  hidden: {}\n", unhidden.display())));
-    assert!(stdout.contains(&format!("  writable: {}\n", writable.display())));
-    assert!(stdout.contains(&format!("  hidden: {}\n", hidden.display())));
-    assert!(!stdout.contains(&format!("  writable: {}\n", root_writable.display())));
-    assert!(!stdout.contains("/~/"));
-    assert!(!stdout.contains("~/"));
-    assert!(!stdout.contains(&format!("  writable: {}\n", missing.display())));
-    assert!(stdout.contains(&format!(
-        "  unresolved: {} (write: not found)\n",
-        missing.display()
-    )));
-    assert!(!stdout.contains(&format!(
-        "  hidden: {} (skipped missing)\n",
-        missing.display()
-    )));
-    let default_missing = fixture.user_home.path().join(".aws");
-    assert!(stdout.contains(&format!(
-        "  hidden: {} (skipped missing)\n",
-        default_missing.display()
-    )));
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn dry_run_manual_confinement_omits_the_grants_line() {
-    let fixture = HomeDryRun::start().await;
-    let tool_cache = fixture.user_home.path().join(".tool-cache");
-    std::fs::create_dir(&tool_cache).unwrap();
-    std::fs::write(
-        fixture.project.path().join("dry-plain.toml"),
-        r#"
-        [confine]
-        enabled = true
-        [[session]]
-        name = "plain"
-        command = ["sh", "-c", "echo plain"]
-        cwd = "."
-        [session.confine]
-        write = ["~/.tool-cache"]
-        "#,
-    )
-    .unwrap();
-    let plain_stdout = fixture.dry_run(&["team", "up", "--dry-run", "--file", "dry-plain.toml"]);
-    assert!(plain_stdout.contains("  confinement: manual\n"));
-    assert!(!plain_stdout.contains("  grants: "));
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn dry_run_reports_auto_grants_and_skipped_tool_directories() {
-    let fixture = HomeDryRun::start().await;
-    std::fs::write(fixture.project.path().join("Cargo.toml"), "").unwrap();
-    std::fs::write(
-        fixture.state.path().join("config/team.toml"),
-        r#"
-[confine]
-enabled = true
-auto = true
-[[session]]
-name = "worker"
-command = ["sh", "-c", "echo worker"]
-cwd = "."
-"#,
-    )
-    .unwrap();
-    let stdout = fixture.dry_run(&["team", "up", "--dry-run"]);
-    assert!(stdout.contains("  grants: cache, cargo\n"));
-    assert!(stdout.contains(&format!(
-        "  hidden: {} (skipped missing)\n",
-        fixture.user_home.path().join(".cargo").display()
-    )));
-    assert!(stdout.contains(&format!(
-        "  hidden: {} (skipped missing)\n",
-        fixture.user_home.path().join(".cache").display()
-    )));
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn dry_run_rejects_unknown_keep_env() {
-    let fixture = HomeDryRun::start().await;
-    std::fs::write(
-        fixture.project.path().join("unknown-keep-env.toml"),
-        r#"
-[confine]
-enabled = true
-[[session]]
-name = "worker"
-command = ["sh", "-c", "echo worker"]
-cwd = "."
-[session.confine]
-keep_env = ["NOT_A_CREDENTIAL"]
-"#,
-    )
-    .unwrap();
-    let output = fixture.run(&["team", "up", "--dry-run", "--file", "unknown-keep-env.toml"]);
-    assert!(!output.status.success());
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(stderr.contains(
-        "keep_env \"NOT_A_CREDENTIAL\" is not unset by default, so there is nothing to keep"
-    ));
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn dry_run_rejects_existing_relative_omp_prompt_file() {
-    let (dir, _daemon) = common::start_daemon().await;
-    std::fs::write(dir.path().join("prompt.txt"), "prompt").unwrap();
-    std::fs::write(
-        dir.path().join("invalid-omp.toml"),
-        r#"
-        [confine]
-        enabled = true
-        [[session]]
-        name = "omp"
-        command = ["omp", "--append-system-prompt=prompt.txt"]
-        cwd = "."
-        "#,
-    )
-    .unwrap();
-    let output = run_binary(
-        dir.path(),
-        &["team", "up", "--dry-run", "--file", "invalid-omp.toml"],
-    )
-    .unwrap();
-    assert!(!output.status.success());
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(stderr.contains("existing file as OMP's append-system-prompt value"));
-    assert!(!stderr.contains("would start omp"));
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn dry_run_prefixes_confine_prompt_option_errors_with_session_name() {
-    let fixture = HomeDryRun::start().await;
-    std::fs::File::create(fixture.project.path().join("prompt.txt")).unwrap();
-    std::fs::write(
-        fixture.project.path().join("invalid-omp.toml"),
-        "team = \"demo\"\n[confine]\nenabled = true\n[[session]]\nname = \"omp\"\ncommand = [\"omp\", \"--append-system-prompt=prompt.txt\"]\ncwd = \".\"\n",
-    )
-    .unwrap();
-    let output = fixture.run(&["team", "up", "--dry-run", "--file", "invalid-omp.toml"]);
-    assert!(!output.status.success());
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(stderr.contains(
-        "session demo-omp: confinement cannot use an existing file as OMP's append-system-prompt value"
-    ));
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -518,26 +294,25 @@ async fn dry_run_claude_with_role_carries_combined_system_prompt_length() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn dry_run_lists_team_file_as_protected() {
-    let fixture = HomeDryRun::start().await;
-    let team_file = fixture.project.path().join("team.toml");
+async fn dry_run_redacts_a_flag_shaped_argument_after_the_separator() {
+    let (dir, _daemon) = common::start_daemon().await;
     std::fs::write(
-        &team_file,
-        r#"
-[confine]
-enabled = true
-[[session]]
-name = "worker"
-command = ["sh", "-c", "echo worker"]
-cwd = "."
-"#,
+        dir.path().join("team.toml"),
+        "[[session]]\nname = \"worker\"\ncommand = [\"sh\", \"--\", \"--x=ab\", \"-v\", \"--y=é\"]\n",
     )
     .unwrap();
-    let stdout = fixture.dry_run(&["team", "up", "--dry-run", "--file", "team.toml"]);
-    let canonical = std::fs::canonicalize(&team_file).unwrap();
-    let expected = format!("  protected: {}\n", canonical.display());
+    let output = run_binary(
+        dir.path(),
+        &["team", "up", "--dry-run", "--file", "team.toml"],
+    )
+    .unwrap();
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{stderr}");
     assert!(
-        stdout.contains(&expected),
-        "expected {expected:?} in:\n{stdout}"
+        stdout.contains("  command: sh -- <6 bytes> <2 bytes> <6 bytes>\n"),
+        "unexpected stdout:\n{stdout}"
     );
+    assert!(!stdout.contains("--x=ab"), "leaked in stdout:\n{stdout}");
+    assert!(!stderr.contains("--x=ab"), "leaked in stderr:\n{stderr}");
 }

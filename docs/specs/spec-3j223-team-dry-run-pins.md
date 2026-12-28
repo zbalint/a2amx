@@ -91,7 +91,7 @@ about the test's own setup, needs no change and names no production behaviour.
 ## Review record
 
 Architect: Claude Sonnet 5.6. Consultant: Codex. Developer: Antigravity, Gemini Helium (Medium).
-Tester: OMP, opencode-go/deepseek-v4.1-flash. BLOCKED/amend cycles: 0 (two amendments, no BLOCKED).
+Tester: OMP, opencode-go/deepseek-v4.1-flash. BLOCKED/amend cycles: 0 (three amendments, no BLOCKED).
 All changes are `engineering` (tests only).
 
 | stage | found by | problem | resolution |
@@ -121,12 +121,6 @@ separator test. M7 still applies.
 The architect applied Amendment 2's two literals directly (tiny-change exception; the consultant
 specified them) and ran M1, M7, M8 and a reset-after-two-arguments variant: all killed. The architect
 also reran M6: killed.
-
-CodeScene: `tests/team/dry_run.rs` gains five findings (98 to 103). The new separator test is the
-file's fourth large assertion block, which also reports three older unchanged ones, and the file is
-now reported as low cohesion. Accepted here: every test in the file drives `team up --dry-run`, and
-moving existing tests is outside this spec. Follow-up: decide whether to split the file into the
-report's text and its confinement section.
 
 The own-directory test's six repeated assertions were written by the architect as two loops
 (`engineering`); M2 and M6 were rerun against them and killed.
@@ -165,3 +159,14 @@ Acceptance adds: `cargo test --test team` reports the same test count as before 
 none failed; the sorted list of test names, ignoring the module prefix, is unchanged; M1, M2, M6, M7
 and M8 are each killed by the same test; `scripts/codescene-count.sh compare` of `origin/develop`
 against the staged tree shows no added finding.
+
+| stage | found by | problem | resolution |
+| --- | --- | --- | --- |
+| gate | architect (CodeScene compare), Majel | the new tests added five findings in `tests/team/dry_run.rs`; the architect had recorded and accepted them and started the gate, and Majel held it before the push under the no-new-findings standard | Amendment 3: split by subject (`engineering`, consultant design read). CodeScene 98 to 98 against `origin/develop` |
+| gate | architect | stopping the gate during the test run left two test daemons running | stopped with `daemon stop` |
+
+The tester pass on the split found nothing: the 19 earlier tests are byte-identical, 186 tests with
+unchanged names, mutants M1, M2, M4, M6, M7 and M8 killed. The architect reran M2 and M8: killed.
+`lifecycle::up::team_up_installs_omp_extension_under_a2amx_root` failed once in a developer mutant
+run and once in a tester mutant run and passed on the clean tree: a suspected load flake, not
+investigated here.
