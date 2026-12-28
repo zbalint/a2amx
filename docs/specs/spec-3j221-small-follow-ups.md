@@ -127,3 +127,24 @@ clippy and fmt. Mutant M4 (not isolated): `resolved_dir` becomes
 The four surviving mutants of the `finish` test helper (store not closed on a path, panic reported as
 success) get no test: pinning them means testing a test helper. The architect records them in
 `docs/verification-debt.md`.
+
+## Review record
+
+Models: architect Claude Sonnet 5.6; consultant Codex harness (model not stated in its report);
+developer Gemini Helium (Medium), single model slot, no advisor; tester
+opencode-go/deepseek-v4.1-flash (OMP), advisor model not exposed. BLOCKED cycles: 0 (two
+amendments, neither from a BLOCKED). All changes engineering. CodeScene 98 to 98.
+Developer's last snapshot: 2398 passed, 0 failed, 3 ignored. Mutants M1-M4 and M3b killed;
+tester's own D1, C1 and absent-cwd killed. Architect mutants (bounded, scratch snapshot): the relative path left unjoined, and joined onto
+the invoking directory, both killed by the relative-path test.
+The tester did not run again after Amendment 2; its test is the one the tester's surviving mutant
+asked for, and the developer and the architect each ran that mutant against it.
+Survivors: the tester's F1-F4 in the `finish` test helper, class gap, in
+`docs/verification-debt.md`. The ledger row for the override zero values is removed.
+
+| stage | who | problem | resolution |
+| --- | --- | --- | --- |
+| draft review | consultant | the drafted `finish` returned on a panic before closing the store; the probe did not guard against the abort winning; two mutant wordings were inexact | fixed before lock |
+| implementation | developer | M3 survived: no test showed grants are detected in the session's directory | Amendment 1, one test |
+| tester pass | tester | a relative `cwd` joined onto the invoking directory instead of the team file's survived | Amendment 2, one test |
+| tester pass | tester | four mutants of the `finish` test helper survive; the spec's probe alone does not pin the store close | ledger row |

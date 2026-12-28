@@ -35,10 +35,7 @@ async fn resolve_auto_grants(
         if session.auto_confine().is_none() {
             continue;
         }
-        let resolved_dir = session
-            .cwd
-            .as_deref()
-            .map_or_else(|| team.dir.to_owned(), |path| team.dir.join(path));
+        let resolved_dir = session_cwd(team, session);
         let scan_home = host_home.clone();
         let found =
             tokio::task::spawn_blocking(move || auto_grants_for(&resolved_dir, &scan_home)).await?;

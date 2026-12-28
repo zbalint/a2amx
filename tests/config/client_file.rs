@@ -64,6 +64,22 @@ fn client_defaults_file_zero_and_overrides() {
 }
 
 #[test]
+fn a_viewer_after_override_of_zero_turns_the_viewer_off() {
+    let (_dir, layout) = layout();
+    fs::write(layout.client_config(), "viewer_after = \"10m\"\n").unwrap();
+    let loaded = config::load_client(
+        &layout,
+        &ClientOverrides {
+            prefix: None,
+            viewer_after_secs: Some(0),
+        },
+    )
+    .unwrap();
+    assert_eq!(loaded.settings.viewer_after, None);
+    assert_eq!(loaded.sources[1], ("viewer_after", Source::Override));
+}
+
+#[test]
 fn client_invalid_values_name_file_and_key() {
     let (_dir, layout) = layout();
     for body in [

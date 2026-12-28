@@ -241,3 +241,49 @@ async fn explicit_container_grant_reports_escape_notice_in_dry_run() {
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(!stderr.contains("can escape"), "{stderr}");
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn auto_grants_are_detected_in_the_sessions_own_directory() {
+    let (dirs, _daemon) = global_auto_dirs().await;
+    let sub = dirs.project.path().join("sub");
+    std::fs::create_dir(&sub).expect("sub directory");
+    std::fs::write(sub.join("Cargo.toml"), "[package]\nname = \"demo\"\n").expect("cargo marker");
+    let team_file = dirs.state.path().join("config/team.toml");
+    let mut body = std::fs::read_to_string(&team_file).expect("read team.toml");
+    body.push_str(&format!("cwd = {:?}\n", sub.to_string_lossy()));
+    std::fs::write(&team_file, body).expect("write team.toml");
+
+    let output = dirs.run(&["team", "up", "--dry-run"]);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("  cargo: Cargo.toml found\n"), "{stdout}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn auto_grants_resolve_a_relative_cwd_against_the_team_files_directory() {
+    let (dirs, _daemon) = global_auto_dirs().await;
+    let conf = dirs.project.path().join("conf");
+    let sub = conf.join("sub");
+    std::fs::create_dir_all(&sub).expect("conf/sub directory");
+    std::fs::write(sub.join("Cargo.toml"), "[package]\nname = \"demo\"\n").expect("cargo marker");
+    let team_file = conf.join("team.toml");
+    std::fs::write(
+        &team_file,
+        "team = \"t\"\n[confine]\nenabled = true\nauto = true\n[[session]]\nname = \"worker\"\ncommand = [\"cat\"]\ncwd = \"sub\"\n",
+    )
+    .expect("write conf/team.toml");
+
+    let team_file_str = team_file.to_string_lossy();
+    let output = dirs.run(&["team", "up", "--dry-run", "--file", &team_file_str]);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("  cargo: Cargo.toml found\n"), "{stdout}");
+}

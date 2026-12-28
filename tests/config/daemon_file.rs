@@ -213,6 +213,27 @@ fn owner_away_zero_is_accepted_in_the_file() {
 }
 
 #[test]
+fn an_owner_away_override_of_zero_beats_the_file() {
+    let (_dir, layout) = layout();
+    fs::write(layout.daemon_config(), "owner_away=\"2m\"\n").unwrap();
+    let overrides = Overrides {
+        owner_away_secs: Some(0),
+        ..empty_overrides()
+    };
+    let loaded = config::load_daemon(&layout, &overrides).unwrap();
+    assert_eq!(loaded.settings.limits.away_secs, 0);
+    assert_eq!(
+        loaded
+            .sources
+            .iter()
+            .find(|(key, _)| *key == "owner_away")
+            .unwrap()
+            .1,
+        Source::Override
+    );
+}
+
+#[test]
 fn owner_away_override_above_the_cap_is_rejected() {
     let (_dir, layout) = layout();
     let overrides = Overrides {

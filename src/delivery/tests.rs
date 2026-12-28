@@ -157,8 +157,15 @@ fn spawn_loop(
 
 async fn finish(task: tokio::task::JoinHandle<()>, store: Store) -> anyhow::Result<()> {
     task.abort();
-    let _ = task.await;
-    store.close().await
+    let joined = task.await;
+    let closed = store.close().await;
+    if let Err(error) = joined {
+        anyhow::ensure!(
+            error.is_cancelled(),
+            "delivery loop failed: {error} (store close: {closed:?})"
+        );
+    }
+    closed
 }
 
 #[tokio::test]
