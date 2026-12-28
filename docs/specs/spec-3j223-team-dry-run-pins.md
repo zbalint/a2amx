@@ -87,3 +87,34 @@ Acceptance adds, with the same bounds and `cargo test --test team`:
 
 The third tester finding (no case distinguishes a set `XDG_RUNTIME_DIR` from an inherited one) is
 about the test's own setup, needs no change and names no production behaviour.
+
+## Review record
+
+Architect: Claude Sonnet 5.6. Consultant: Codex. Developer: Antigravity, Gemini Helium (Medium).
+Tester: OMP, opencode-go/deepseek-v4.1-flash. BLOCKED/amend cycles: 0 (two amendments, no BLOCKED).
+All changes are `engineering` (tests only).
+
+| stage | found by | problem | resolution |
+| --- | --- | --- | --- |
+| drafting | architect (probe) | the ledger row said `--x=ab` renders `<5 bytes>`; it is 6 | the spec uses the probed literal |
+| draft review | consultant | a separator state that resets after one argument, and a raw value duplicated on another line or stderr, would pass | second tail argument; both streams checked for the raw value |
+| draft review | consultant | a wrong displayed `cwd:` would pass the negative path checks; stdout on the error runs was not checked | exact `cwd:` line; empty stdout |
+| tester pass | tester (deepseek) | a filter that stops hiding the member's directory when a second path is writable survived | Amendment 1: a second writable path |
+| tester pass | tester (deepseek) | counting characters instead of bytes after `--` survived | Amendment 1: a non-ASCII argument |
+| architect review | architect (mutant A1) | Amendment 1 replaced `-v` with `-é`, so a separator state that resets after one argument survived again | Amendment 2 |
+| amendment review | consultant | a non-flag `é` as last argument would let a state that resets after two arguments survive | `--y=é` |
+| amendment review | consultant | "exactly one writable or protected line" fails when `TMPDIR` is inside a checkout | four named lines instead of a count |
+
+The tester's third survivor, removing the fixture's `XDG_RUNTIME_DIR` setting from the test, is test
+setup and pins no production behaviour.
+
+## Amendment 2: the flag-shaped tail argument after Amendment 1
+
+Amendment 1 replaced `-v` with `-é`. `-é` renders as a byte count with or without the separator state,
+so a state that resets after one argument survived again (architect mutant A1). Section 2's separator
+test changes to: command `["sh", "--", "--x=ab", "-v", "--y=é"]` (`--y=é` is 6 bytes and 5 characters, and prints
+`--y=<redacted, 2 bytes>` once the state has reset), expected line
+`  command: sh -- <6 bytes> <2 bytes> <6 bytes>\n`.
+
+Acceptance adds M8: the after-separator branch of `redact_argv` also sets `after_separator = false`:
+separator test. M7 still applies.
