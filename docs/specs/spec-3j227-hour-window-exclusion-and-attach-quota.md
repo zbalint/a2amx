@@ -1,0 +1,67 @@
+# Spec 3j227: pin the bot hour window key, the reset exclusion match and the attach quota
+
+## 0. Status
+
+LOCKED. Location: main checkout, branch `develop`. Context: `a2amx-codescene-triage-2026-12-22`.
+Scope: one new named test in each of `tests/human_inbound/bot_inbound.rs`, `tests/team/plan.rs`
+and `tests/daemon/status_reporting/attach_frames.rs`. Does not touch `src/`, existing tests,
+helpers, `AGENTS.md` or `CHANGELOG.md`. The architect removes four rows of
+`docs/verification-debt.md` at acceptance: the three these tests close (bot hour window, reset
+`except` list, attach status quota), and the session token on AdminOrSession requests row,
+which existing tests already close (§3). The bot hour row's other half, uppercase bot names, is
+pinned by `tests/messaging/limits_and_envelopes.rs` since spec 3j226. The chat length limit row
+stays open.
+Seams: the gateway's `bot_inbound` request, `team::reset_targets`, and the attach status frame.
+
+## 1. Why
+
+Three one-line mutants survive the whole suite: a bot's hourly limit counted per recipient,
+`reset --except` matching names by prefix, and the attach status frame dropping the session's
+quota.
+
+## 2. New tests
+
+- `bot_inbound.rs`, `bot_hour_budget_is_shared_across_sessions`: limits
+  `bot_inbound_per_minute: 10`, `bot_inbound_per_hour: 1`; two targets; the bot `assistant` sends
+  to the first (accepted) and then to the second, refused. Assert the second response with
+  `matches!` on `Response::Failed` with `code::RATE_LIMITED`, so a wrong acceptance fails on that
+  assertion and not inside `failed_code`. Set up and pair once, without copying the minute-window
+  test wholesale. The file's tests skip silently without `bwrap`; M1 must be seen to run.
+- `plan.rs`, `reset_targets_match_an_exclusion_exactly_not_by_prefix`: wanted `["dev"]`, existing
+  one running, unattached session `dev`, `except: ["d"]`; the result is one target `dev` with
+  `ResetState::Reset`.
+- `attach_frames.rs`, `attach_status_reports_the_quota_a_session_reported`: a
+  `Harness::Claude` session from `common::new_agent` (name `agent-review`, `Deliver::Hold`); with
+  that session's token send `Request::ReportQuota` with `five_hour`
+  `{ left: 77, resets_at: now + 3600 }` and `weekly: None`, expect `Response::Ok`; then
+  `attach_status` and assert `info.quota` is
+  `Some(QuotaInfo { five_hour_left: Some(77), weekly_left: None, limit_reached: false })`.
+
+## 3. Claims about existing code
+
+| claim | file:line or test | verified how |
+| --- | --- | --- |
+| the bot hour key does not include the recipient | `src/daemon/admission.rs:252-270` | read |
+| `except` is matched exactly | `src/team.rs:197-205` | read |
+| quota reports are stored only for Claude and Agy; other harnesses answer `Ok` and keep nothing | `src/daemon/reports.rs:79-113` | read |
+| the status frame carries `session_quota` | `src/daemon/attach.rs:105`, `src/daemon/views.rs:317-336` | read; that a Claude `new_agent` session with an empty screen shows the report is for the developer's run to confirm |
+| the three mutants survive the whole suite | scratch run of each, 75 suites, 2026-12-28 | probed (the reset run had one unrelated failure in `session::exit`) |
+| dropping `Role::Session(_)` from the AdminOrSession arm fails broker tests (`agy::..`); `tests/broker/quota.rs:24-66` sends such a request with a session token | scratch mutant | probed |
+
+## 4. Out of scope
+
+Production code; other ledger rows; changing existing tests or helpers; the `session::exit`
+failure seen once under load.
+
+## 5. Acceptance
+
+1. All three tests pass on the current code (contract tests).
+2. `cargo test --test human_inbound`, `cargo test --test team`, `cargo test --test daemon`,
+   `cargo test`, `cargo clippy --all-targets -- -D warnings`, `cargo fmt --check`.
+3. Scratch snapshot only, bounded as `AGENTS.md` says; no mutant touches a re-exec path. Each
+   fails its named test on the asserted value:
+   - M1: `admission.rs` hour key includes the recipient.
+   - M2: `reset_targets` excludes a name that starts with an `except` entry.
+   - M3: `attachment_status` sends `quota: None`.
+4. `scripts/codescene-count.sh compare` of `origin/develop` against the staged tree shows no added
+   finding.
