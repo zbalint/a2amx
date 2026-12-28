@@ -1,0 +1,89 @@
+# Spec 3j221: three small follow-ups
+
+## 0. Status
+
+LOCKED. Location: main checkout, branch `develop`, context `a2amx-codescene-triage-2026-12-22`.
+Scope: `src/commands/team.rs` (`resolve_auto_grants` only), `src/delivery/tests.rs` (`finish` only),
+`tests/config/daemon_file.rs`, `tests/config/client_file.rs` (new tests only). Does not touch other
+code, `docs/`, `CHANGELOG.md` or `AGENTS.md` (owner's uncommitted edit). The architect removes the
+ledger row at acceptance. No user-visible behaviour changes.
+
+## 1. Why
+
+- `resolve_auto_grants` repeats the body of `session_cwd`, which spec 3j194 gave the same
+  `TeamContext`, so two places decide a session's working directory.
+- `finish` in the delivery tests discards the join result, so a delivery loop that panicked after
+  the awaited state was recorded passes the test.
+- A `docs/verification-debt.md` row: no test passes an override of 0 to `load_daemon`
+  (`owner_away_secs`) or `load_client` (`viewer_after_secs`).
+
+## 2. `src/commands/team.rs`
+
+In `resolve_auto_grants`, replace the `resolved_dir` expression (the `session.cwd ... map_or_else`
+chain) with `let resolved_dir = session_cwd(team, session);`. Nothing else.
+
+## 3. `src/delivery/tests.rs`
+
+```rust
+async fn finish(task: tokio::task::JoinHandle<()>, store: Store) -> anyhow::Result<()> {
+    task.abort();
+    let joined = task.await;
+    let closed = store.close().await;
+    if let Err(error) = joined {
+        anyhow::ensure!(
+            error.is_cancelled(),
+            "delivery loop failed: {error} (store close: {closed:?})"
+        );
+    }
+    closed
+}
+```
+
+The store is closed in every case: `close` joins the store's thread, and dropping the store would only
+detach it.
+
+## 4. Config override tests
+
+Two new named tests; existing tests are not edited.
+
+- `tests/config/daemon_file.rs`, `an_owner_away_override_of_zero_beats_the_file`: file
+  `owner_away="2m"`, override `owner_away_secs: Some(0)`; `limits.away_secs` is 0 and the
+  `owner_away` source is `Source::Override`.
+- `tests/config/client_file.rs`, `a_viewer_after_override_of_zero_turns_the_viewer_off`: file
+  `viewer_after = "10m"`, override `viewer_after_secs: Some(0)`; `viewer_after` is `None` and
+  `sources[1]` is `("viewer_after", Source::Override)`.
+
+## 5. Claims
+
+| claim | file:line or test | verified |
+| --- | --- | --- |
+| `session_cwd(team, &TeamSession)` joins `session.cwd` onto `team.dir`, or returns `team.dir` | `src/commands/team.rs:314-319` | read |
+| `resolve_auto_grants` computes the same expression | `src/commands/team.rs:38-41` | read |
+| `finish` is defined once in the delivery tests and only aborts, joins and closes | `src/delivery/tests.rs:158-162` | read |
+| the daemon override 0 is accepted by `WholeSecondsOrZero` | `src/config.rs` `DurationRule::bounds`; `src/config/daemon_file.rs:413-426` | read |
+| the client override 0 resolves to `None` | `src/config/client_file.rs` `load_client` | read |
+
+## 6. Out of scope
+
+`show_daemon`, `resolve_limits`, any other ledger row, any new helper.
+
+## 7. Acceptance
+
+No red phase: the two tests pin current behaviour.
+
+1. `cargo test --lib delivery::`, `cargo test --test config`, `cargo test --test auto_confine`.
+2. `cargo test`, `cargo clippy --all-targets -- -D warnings`, `cargo fmt --check`.
+3. Scratch snapshot only, bounded as `AGENTS.md` says; no mutant touches a re-exec path. Run each
+   config mutant with the new test's name as the filter.
+   - M1 (isolated): in `src/config/daemon_file.rs`, the rule at the override (the second
+     `WholeSecondsOrZero`, not the file's) becomes `WholeSeconds`: the new daemon test fails.
+   - M2 (isolated): in `load_client`, the override mapping becomes
+     `.map(|value| Some(Duration::from_secs(value)))`: the new client test fails.
+   - M3 (not isolated): `resolve_auto_grants` uses `team.dir.to_owned()` for `resolved_dir`. Run
+     `cargo test --test auto_confine` and `cargo test --test team`; name the test that fails. Report
+     skipped tests separately from survival. If none fails, say so and do not add a test; the
+     architect classifies and records it.
+   - P1 (isolated probe, scratch copy of `src/delivery/tests.rs`): a temporary test spawns a task
+     that panics, yields in a bounded loop until `task.is_finished()`, and passes it to `finish` with a
+     healthy store. The new `finish` returns `Err` starting `delivery loop failed:`; the old one
+     returns `Ok`.
