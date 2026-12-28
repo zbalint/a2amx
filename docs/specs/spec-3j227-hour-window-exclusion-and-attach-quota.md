@@ -75,3 +75,30 @@ suffix and a case variant of `dev`), it is renamed
 code yields it (`src/team.rs:197-205`, read). The diff's own test is replaced in place. Scratch
 mutants, one at a time, each fails this test: a name is excluded if any entry `e` satisfies
 `name.starts_with(e)`, then `name.ends_with(e)`, then `name.eq_ignore_ascii_case(e)`.
+
+## Amendment 2: the hour key is pinned in the existing hour test
+
+A new test beside `bot_budget_is_shared_across_sessions` adds two CodeScene Code Duplication
+findings to `tests/human_inbound/bot_inbound.rs` (lines 99 and 125), as a copy and also when both
+share a helper (scans of both shapes). §2's first test and its §5 name are withdrawn. Instead
+`bot_hour_window_isolates_bots` is renamed `bot_hour_window_spans_sessions_and_isolates_bots`,
+adds a second `RemoteMode::Both` target, `hour-iso-other`, and sends the third message of bot
+`assistant` (refused, `code::RATE_LIMITED`) to that target instead of the first. The rest of the
+test is unchanged. The refusal is still read with `failed_code`, which panics on an acceptance;
+this replaces §2's `matches!` requirement. It is tagged `cs-driven`.
+
+## Review record
+
+Architect: Claude Sonnet 5.6. Consultant: Codex. Developer: Antigravity, Gemini Helium (Medium).
+Tester: OMP, opencode-go/deepseek-v4.1-flash. BLOCKED/amend cycles: 0. All changes are
+tests only and `engineering`, except the hour test consolidation of Amendment 2 (`cs-driven`; the
+coverage it adds is `engineering`).
+
+| stage | found by | problem | resolution |
+| --- | --- | --- | --- |
+| draft review | consultant | the chat length limit row was listed as closed, but the failing test only trips its own precondition and a limit of 1998 passes | row stays open |
+| draft review | consultant | a wrong acceptance in the hour test would have failed inside `failed_code`, not on an assertion | assertion shape fixed in §2; superseded by Amendment 2 |
+| tester pass | tester | `except` matched by suffix or ignoring case survives | Amendment 1; the architect applied it and ran the mutants |
+| tester pass | tester | the hour window shortened to 60 s survives | already a `no seam` row (`bot_inbound` window durations); stays |
+| architect review | architect (CodeScene compare) | the new hour test added two Code Duplication findings; the developer and both earlier reviews had not measured it | Amendment 2: the existing hour test is extended; `cs-driven` |
+| Amendment 2 review | consultant | the record still said every change was `engineering`; the extended test no longer sends a third message to the first target, which no plausible mutant exploits | record corrected; no test added |

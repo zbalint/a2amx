@@ -110,6 +110,27 @@ fn reset_targets_report_an_exited_attached_session_as_exited() {
         }]
     );
 }
+
+#[test]
+fn reset_targets_exclude_only_the_exact_name() {
+    assert_eq!(
+        team::reset_targets(
+            &["dev".into()],
+            team::ResetOptions {
+                explicit: false,
+                except: &["d".into(), "ev".into(), "DEV".into()],
+                include_attached: false,
+            },
+            &[summary("dev", "dev-id", None)],
+        ),
+        vec![ResetTarget {
+            name: "dev".into(),
+            state: ResetState::Reset {
+                id: "dev-id".into(),
+            },
+        }]
+    );
+}
 #[test]
 fn plan_preserves_wanted_order_and_preflights_every_exited_conflict() {
     let wanted = team::flag_sessions(&["architect=cat".into(), "developer=cat".into()]).unwrap();

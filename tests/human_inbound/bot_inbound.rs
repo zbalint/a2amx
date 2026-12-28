@@ -122,7 +122,7 @@ async fn bot_inbound_minute_window_refuses_the_third_message_and_isolates_a_seco
 }
 
 #[tokio::test]
-async fn bot_hour_window_isolates_bots() {
+async fn bot_hour_window_spans_sessions_and_isolates_bots() {
     let limits = Limits {
         bot_inbound_per_minute: 10,
         bot_inbound_per_hour: 2,
@@ -132,13 +132,15 @@ async fn bot_hour_window_isolates_bots() {
         return;
     };
     fx.target("hour-iso-target", RemoteMode::Both).await;
+    fx.target("hour-iso-other", RemoteMode::Both).await;
     let mut gateway = fx.pair().await;
     let to = "hour-iso-target@host-a";
 
     for i in 1..=2 {
         accepted_id(bot_inbound(&mut gateway, to, "assistant", &format!("a {i}")).await);
     }
-    let refused = bot_inbound(&mut gateway, to, "assistant", "a 3").await;
+    let other = "hour-iso-other@host-a";
+    let refused = bot_inbound(&mut gateway, other, "assistant", "a 3").await;
     assert_eq!(failed_code(refused), code::RATE_LIMITED);
 
     // Bot B with the same hour limit is still accepted.

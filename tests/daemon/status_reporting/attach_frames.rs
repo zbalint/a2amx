@@ -209,3 +209,51 @@ async fn viewer_attach_receives_initial_status_frame() {
     };
     daemon.shutdown().await.unwrap();
 }
+
+#[tokio::test]
+async fn attach_status_reports_the_quota_a_session_reported() {
+    use a2amx::harness::{Deliver, Harness};
+    use a2amx::wire::{QuotaInfo, QuotaWindow};
+
+    let (dir, daemon) = common::start_daemon().await;
+    let mut admin = Client::connect(dir.path()).await.unwrap();
+    let (id, token, addr) = common::new_agent(
+        &mut admin,
+        dir.path(),
+        Some("agent-review"),
+        Harness::Claude,
+        Deliver::Hold,
+    )
+    .await;
+    let mut reporter = Client::connect_addr(addr, &token).await.unwrap();
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    let response = reporter
+        .request(Request::ReportQuota {
+            five_hour: Some(QuotaWindow {
+                left: 77,
+                resets_at: now + 3600,
+            }),
+            weekly: None,
+        })
+        .await
+        .unwrap();
+    assert!(
+        matches!(response, Response::Ok),
+        "expected Ok response, got {response:?}"
+    );
+
+    let (_attachment, info) =
+        attach_status(dir.path(), &id, false, Size { cols: 40, rows: 10 }).await;
+    assert_eq!(
+        info.quota,
+        Some(QuotaInfo {
+            five_hour_left: Some(77),
+            weekly_left: None,
+            limit_reached: false,
+        })
+    );
+    daemon.shutdown().await.unwrap();
+}
