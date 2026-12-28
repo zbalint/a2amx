@@ -105,3 +105,25 @@ stdout contains `  cargo: Cargo.toml found\n`.
 Acceptance: the test passes on the current code; `cargo test --test auto_confine`, the full suite,
 clippy and fmt. M3 (not isolated) now fails this test, and so does M3b (not isolated): `session_cwd` returning
 `team.dir.to_owned()`.
+
+## Amendment 2: pin that a relative `cwd` in a `--file` team is scanned against the file's directory
+
+The tester's mutant survived: `resolved_dir` joining a relative `session.cwd` onto the invoking
+directory instead of `team.dir` passes every test. Amendment 1 pins an absolute `cwd` only. One more
+new test in `tests/auto_confine/dry_run_reports.rs`, no edit to existing tests or helpers:
+
+`auto_grants_resolve_a_relative_cwd_against_the_team_files_directory`: `global_auto_dirs()`; create
+`dirs.project.path()/conf/sub`, write `conf/sub/Cargo.toml` (no marker elsewhere, and no
+`project/sub`); write `conf/team.toml` with the text
+`team = "t"\n[confine]\nenabled = true\nauto = true\n[[session]]\nname = "worker"\ncommand = ["cat"]\ncwd = "sub"\n`.
+`dirs.run(&["team", "up", "--dry-run", "--file", <path of conf/team.toml>])` (invoked from the
+project root) succeeds and its stdout contains `  cargo: Cargo.toml found\n`.
+
+Acceptance: the test passes on the current code; `cargo test --test auto_confine`, the full suite,
+clippy and fmt. Mutant M4 (not isolated): `resolved_dir` becomes
+`session.cwd.as_deref().map_or_else(|| team.dir.to_owned(), |path| std::env::current_dir().unwrap_or_default().join(path))`
+(scratch copy only); this test fails.
+
+The four surviving mutants of the `finish` test helper (store not closed on a path, panic reported as
+success) get no test: pinning them means testing a test helper. The architect records them in
+`docs/verification-debt.md`.
