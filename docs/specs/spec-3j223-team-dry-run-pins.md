@@ -118,3 +118,50 @@ test changes to: command `["sh", "--", "--x=ab", "-v", "--y=é"]` (`--y=é` is 6
 
 Acceptance adds M8: the after-separator branch of `redact_argv` also sets `after_separator = false`:
 separator test. M7 still applies.
+The architect applied Amendment 2's two literals directly (tiny-change exception; the consultant
+specified them) and ran M1, M7, M8 and a reset-after-two-arguments variant: all killed. The architect
+also reran M6: killed.
+
+CodeScene: `tests/team/dry_run.rs` gains five findings (98 to 103). The new separator test is the
+file's fourth large assertion block, which also reports three older unchanged ones, and the file is
+now reported as low cohesion. Accepted here: every test in the file drives `team up --dry-run`, and
+moving existing tests is outside this spec. Follow-up: decide whether to split the file into the
+report's text and its confinement section.
+
+The own-directory test's six repeated assertions were written by the architect as two loops
+(`engineering`); M2 and M6 were rerun against them and killed.
+
+## Amendment 3: split the dry-run tests by subject
+
+With the new tests `tests/team/dry_run.rs` holds two subjects: the command's general behaviour
+(report text, redaction, side effects, argument refusals), and confinement planning and validation,
+which owns the private fixture `HomeDryRun` (a private user home and runtime directory; eight of the
+nine confinement tests use it). The second moves to its own module. CodeScene prompted the look (five
+new findings); an earlier design read (spec 3ih) called a split made only for the finding
+`cs-driven`. The consultant's design read tags this one `engineering`: the grouping is by subject,
+not by helper.
+
+Scope adds `tests/team/dry_run_confinement.rs` (new), `tests/team/main.rs` (one `mod` line) and, for
+the architect, the path in the `Team test environment lines` row of `docs/verification-debt.md`.
+
+- `dry_run_confinement.rs` starts with `use super::*;`, `use a2amx::daemon::Daemon;` and a module
+  doc line saying what it covers. It receives, byte for byte and in their current order:
+  `HomeDryRun` with its `impl`; `dry_run_expands_home_relative_confine_paths`;
+  `dry_run_manual_confinement_omits_the_grants_line`;
+  `dry_run_reports_auto_grants_and_skipped_tool_directories`; `dry_run_rejects_unknown_keep_env`;
+  `dry_run_rejects_existing_relative_omp_prompt_file`;
+  `dry_run_prefixes_confine_prompt_option_errors_with_session_name`;
+  `dry_run_lists_team_file_as_protected`;
+  `dry_run_plans_confinement_for_the_members_own_directory`;
+  `dry_run_of_a_confined_member_names_the_missing_environment_variable`.
+- `dry_run.rs` keeps every other test unchanged. The one exception is this spec's own separator
+  test, which no longer has the fixture: it takes `common::start_daemon()`, writes `team.toml` into
+  that root and runs `run_binary`, as `dry_run_redacts_flag_values_and_non_flags` does. Its command,
+  success check, expected line and two leak checks are unchanged. The `a2amx::daemon::Daemon` import
+  goes.
+- No other test body, name or assertion changes.
+
+Acceptance adds: `cargo test --test team` reports the same test count as before the move (186) with
+none failed; the sorted list of test names, ignoring the module prefix, is unchanged; M1, M2, M6, M7
+and M8 are each killed by the same test; `scripts/codescene-count.sh compare` of `origin/develop`
+against the staged tree shows no added finding.
