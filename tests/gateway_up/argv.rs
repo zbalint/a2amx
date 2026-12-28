@@ -165,7 +165,7 @@ fn sandbox_argv_dies_with_the_parent_when_asked() {
 }
 
 #[test]
-fn sandbox_argv_mounts_tmpfs_over_the_root_then_over_tmp() {
+fn sandbox_argv_mounts_tmpfs_over_the_root_then_over_a_bounded_tmp() {
     let argv = sandbox_argv(&sample_plan(), &[]);
     let targets: Vec<&str> = argv
         .windows(2)
@@ -173,6 +173,10 @@ fn sandbox_argv_mounts_tmpfs_over_the_root_then_over_tmp() {
         .map(|w| w[1].as_str())
         .collect();
     assert_eq!(targets, ["/", "/tmp"]);
+    assert!(
+        argv.windows(4)
+            .any(|w| w == ["--size", "1073741824", "--tmpfs", "/tmp"])
+    );
 }
 
 #[test]

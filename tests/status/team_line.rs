@@ -123,6 +123,26 @@ fn team_line_truncates_names_and_preserves_current_member_on_overflow() {
 }
 
 #[test]
+fn team_line_fits_members_beside_one_and_two_digit_overflow_counts() {
+    let all = ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l"]
+        .map(|id| team_member(id, id, Some(Activity::Idle), false));
+    for (count, suffix, keep_b) in [(11, " +9 ", true), (12, " +11 ", false)] {
+        let line = status::render_team_line("a", "dev", &all[..count], 27);
+        assert!(
+            String::from_utf8_lossy(&line.bytes).contains(suffix),
+            "count {count}: expected {suffix:?}"
+        );
+        let has_session = |id: &str| {
+            line.regions
+                .iter()
+                .any(|region| region.target == status::TeamTarget::Session(id.into()))
+        };
+        assert!(has_session("a"), "count {count}: missing region for a");
+        assert_eq!(has_session("b"), keep_b, "count {count}: region for b");
+    }
+}
+
+#[test]
 fn team_line_clears_empty_members_and_rejects_narrow_columns() {
     assert_eq!(
         status::render_team_line("a", "dev", &[], 4).bytes,

@@ -86,3 +86,16 @@ The tester's mutants survive the new tests: the weekly check narrowed to
 
 Scratch mutants, one at a time, each fails its test: M1, M2, M3, the range mutant and the
 constant-4 mutant.
+
+## Review record
+
+Architect: Claude Sonnet 5.6. Consultant: Codex. Developer: Antigravity, Gemini Helium (Medium).
+Tester: OMP, opencode-go/deepseek-v4.1-flash. BLOCKED/amend cycles: 0. All changes are
+`engineering` (tests only).
+
+| stage | found by | problem | resolution |
+| --- | --- | --- | --- |
+| draft review | consultant | M2 did not say which of the two suffix formats to mutate; changing the rendered one fails the test and misses the gap | M2 names `fit_members` only |
+| draft review | consultant | the claim that widths differ only at 9 or 99 dropped members was too narrow | claim corrected |
+| tester pass | tester | a weekly check narrowed to 10..=15 survives | Amendment 1, weekly 0 case |
+| tester pass | tester | a suffix estimate fixed at 4 columns survives | Amendment 1, twelve-member case |

@@ -129,6 +129,22 @@ fn low_quota_boundary_resetting_and_held_activity_match_the_bar_contract() {
 }
 
 #[test]
+fn weekly_quota_is_shown_from_fifteen_percent_down() {
+    let mut info = info("a");
+    for (weekly_left, expected) in [
+        (0, format!(" a │ wk 0% {}", " ".repeat(28))),
+        (15, format!(" a │ wk 15% {}", " ".repeat(27))),
+        (16, format!(" a {}", " ".repeat(36))),
+    ] {
+        info.quota = Some(QuotaInfo {
+            weekly_left: Some(weekly_left),
+            ..Default::default()
+        });
+        assert_eq!(bar_text("s1", &info, 40), expected, "weekly {weekly_left}");
+    }
+}
+
+#[test]
 fn activity_dot_states_cover_starting_resetting_and_precedence() {
     let mut info = info("a");
     info.activity = Some(Activity::Busy);
