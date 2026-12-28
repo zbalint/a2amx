@@ -78,3 +78,24 @@ async fn reset_audit_names_an_unknown_reference_as_it_was_given() {
         "daemon.log:\n{log}"
     );
 }
+
+#[test]
+fn reset_audit_logs_the_step_of_a_session_that_exits() {
+    let daemon = StartedDaemon::new_root();
+    start_daemon_with_info_log(&daemon.home, &["--host-name", "host-a"]);
+    daemon.detach(
+        &["--name", "worker", "--harness", "generic", "--no-channel"],
+        r"printf '\033[?2004hREADY\n'; IFS= read -r _",
+    );
+    screen_contains_until(&daemon.home, &["screen", "worker"], "READY");
+
+    let reset = run(&daemon.home, &["reset", "worker"]);
+    assert!(!reset.status.success());
+    let message = stderr(&reset);
+    assert!(
+        message.contains("exited: session exited during step 1 of 1"),
+        "stderr:\n{message}"
+    );
+
+    assert_reset_attempt_logged(&daemon.home, Some("exited"), "Some((1, 1))");
+}

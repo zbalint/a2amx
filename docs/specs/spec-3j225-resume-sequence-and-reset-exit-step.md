@@ -59,3 +59,17 @@ Production code; other ledger rows; changing existing tests or helpers.
    - M2: the exit branch of `wait_until_ready` passes `None` as the step.
 4. `scripts/codescene-count.sh compare` of `origin/develop` against the staged tree shows no added
    finding.
+
+## Review record
+
+Architect: Claude Sonnet 5.6. Consultant: Codex. Developer: Antigravity, Gemini Helium (Medium).
+Tester: OMP, opencode-go/deepseek-v4.1-flash. BLOCKED/amend cycles: 0. All changes are
+`engineering` (tests only).
+
+| stage | found by | problem | resolution |
+| --- | --- | --- | --- |
+| draft review | consultant | the Discord test would have copied a whole two-connection fake that `resume_after_dispatch` in `gateway_session.rs` already provides | test moved there, three lines, no new fake |
+| draft review | consultant | the reset test could reuse `StartedDaemon` and `assert_reset_attempt_logged` | spec uses both |
+
+The tester found nothing; its four further mutants are killed (one, a different close
+classification, by the Discord helper's timeout).

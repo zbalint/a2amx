@@ -287,6 +287,13 @@ async fn gateway_resume_seq_tracks_other_dispatch() {
 }
 
 #[tokio::test]
+async fn gateway_resume_keeps_the_sequence_after_a_dispatch_without_one() {
+    let resume = resume_after_dispatch(json!({"op":0,"t":"CHANNEL_CREATE","d":{}})).await;
+    assert_eq!(resume["op"], 6);
+    assert_eq!(resume["d"]["seq"], 1);
+}
+
+#[tokio::test]
 async fn gateway_invalid_session_identifies_after_gap_and_fatal_is_persistent() {
     let identifies = Arc::new(Mutex::new(Vec::new()));
     let identify_slot = Arc::clone(&identifies);
