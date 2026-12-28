@@ -64,3 +64,26 @@ Production code; other ledger rows; changing the fixture.
    - M3: `team_confine_plan` reads `XDG_RUNTIME_DIR` before `HOME`: environment test.
    - M4: a missing `HOME` becomes `unwrap_or_default()` instead of an error: environment test.
    - M5: the same for `XDG_RUNTIME_DIR`: environment test.
+
+## Amendment 1: two tester survivors
+
+The tester pass left two display mutants alive: a `path_lines` filter that stops filtering the
+member's directory once there is a second writable entry, and a tail byte count made a character
+count. Both are in section 2's tests; section 2 changes as follows, everything else is unchanged.
+
+- Separator test: the command is `["sh", "--", "--x=ab", "-é"]`; the expected line is
+  `  command: sh -- <6 bytes> <3 bytes>\n`.
+- Own-directory test: create `user_home/extra`; append `[session.confine]\nwrite = ["~/extra"]\n`
+  to the file. Replace the "no line" assertion with four line assertions, paths canonicalized:
+  stdout contains `  writable: <user_home/extra>\n`; it contains neither `  writable: <project/sub>\n`
+  nor `  writable: <project>\n` nor `  protected: <project/team.toml>\n`. Other lines are not
+  counted: with `TMPDIR` inside a checkout, the fixture inherits that repository's Git paths.
+
+Acceptance adds, with the same bounds and `cargo test --test team`:
+
+- M6: the filter in `path_lines` (`src/confine/launch.rs`) becomes
+  `plan.writable.len() > 1 || **path != resolved_cwd`: own-directory test.
+- M7: the after-separator branch of `redact_argv` uses `argument.chars().count()`: separator test.
+
+The third tester finding (no case distinguishes a set `XDG_RUNTIME_DIR` from an inherited one) is
+about the test's own setup, needs no change and names no production behaviour.
