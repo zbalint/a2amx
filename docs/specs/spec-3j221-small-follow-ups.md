@@ -87,3 +87,21 @@ No red phase: the two tests pin current behaviour.
      that panics, yields in a bounded loop until `task.is_finished()`, and passes it to `finish` with a
      healthy store. The new `finish` returns `Err` starting `delivery loop failed:`; the old one
      returns `Ok`.
+
+## Amendment 1: pin that automatic grants are detected in the session's own directory
+
+M3 survived: every auto-confine and team test passes when `resolve_auto_grants` scans `team.dir`
+instead of the session's directory. The detected grants decide what confinement exposes, so the gap
+is closed here instead of recorded. Scope adds `tests/auto_confine/dry_run_reports.rs`, one new
+test, no edit to existing tests or helpers.
+
+`auto_grants_are_detected_in_the_sessions_own_directory`: `global_auto_dirs()`; create
+`dirs.project.path()/sub` and write `sub/Cargo.toml` (the project root gets no marker); overwrite
+`dirs.state.path().join("config/team.toml")` with the text of `global_auto_file` plus
+`cwd = <the absolute path of sub, TOML-quoted with {:?}>` on the session, as
+`consent_prompts.rs` `write_team` does. `dirs.run(&["team", "up", "--dry-run"])` succeeds and its
+stdout contains `  cargo: Cargo.toml found\n`.
+
+Acceptance: the test passes on the current code; `cargo test --test auto_confine`, the full suite,
+clippy and fmt. M3 (not isolated) now fails this test, and so does M3b (not isolated): `session_cwd` returning
+`team.dir.to_owned()`.
