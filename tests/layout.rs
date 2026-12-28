@@ -105,3 +105,15 @@ fn ensure_creates_private_dirs_without_bin_and_preserves_existing_root_mode() {
         0o755
     );
 }
+
+#[test]
+fn ensure_names_a_path_that_is_not_a_directory() {
+    let dir = tempdir().unwrap();
+    let root = dir.path().join("root");
+    std::fs::write(&root, "").unwrap();
+    let error = Layout::new(root.clone()).ensure().unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        format!("a2amx path is not a directory: {}", root.display())
+    );
+}

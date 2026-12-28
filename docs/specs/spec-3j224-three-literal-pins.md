@@ -58,3 +58,16 @@ Production code; other ledger rows; changing existing tests or helpers.
    - M3: `heartbeat_body` renders `interval + Duration::from_secs(1)` (heartbeat test).
 4. `scripts/codescene-count.sh compare` of `origin/develop` against the staged tree shows no added
    finding.
+
+## Review record
+
+Architect: Claude Sonnet 5.6. Consultant: Codex. Developer: Antigravity, Gemini Helium (Medium).
+Tester: OMP, opencode-go/deepseek-v4.1-flash. BLOCKED/amend cycles: 0. All changes are
+`engineering` (tests only).
+
+| stage | found by | problem | resolution |
+| --- | --- | --- | --- |
+| draft review | consultant | "compare through `squash`" would send the developer to a private helper in a sibling module, or weaken the literal; the wait helper asserts the raw substring anyway | clause removed before lock |
+
+The tester found nothing: its cap and message-path mutants are killed. A heartbeat body that always
+says `2s` passes `daemon_cli` and is killed by the existing `heartbeat_body_matches_digest_example`.

@@ -34,6 +34,34 @@ fn idle_watcher_receives_heartbeat_for_busy_peer() {
 }
 
 #[test]
+fn heartbeat_names_the_configured_interval() {
+    let daemon = StartedDaemon::start();
+    daemon.detach(
+        &["--name", "dev", "--harness", "generic"],
+        "printf '\\033[?2004h'; while :; do printf 'peer output\\n'; sleep 1; done",
+    );
+    daemon.detach(
+        &[
+            "--name",
+            "arch",
+            "--harness",
+            "generic",
+            "--deliver",
+            "auto",
+            "--watch",
+            "dev",
+            "--heartbeat",
+            "2s",
+        ],
+        "stty -echo; printf '\\033[?2004h'; cat",
+    );
+    let expected = "Heartbeat: you have been idle for 2s.";
+    let screen = screen_contains_until(&daemon.home, &["screen", "arch"], expected);
+    assert!(screen.status.success(), "stderr: {}", stderr(&screen));
+    assert!(stdout(&screen).contains(expected), "{}", stdout(&screen));
+}
+
+#[test]
 fn idle_watcher_skips_heartbeat_for_ready_peer() {
     let daemon = StartedDaemon::start();
     daemon.detach(

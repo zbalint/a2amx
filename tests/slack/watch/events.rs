@@ -38,6 +38,13 @@ async fn watch_converts_ts_to_microseconds() {
 }
 
 #[tokio::test]
+async fn watch_accepts_an_eleven_digit_seconds_timestamp() {
+    let (event, _server, _watch) =
+        first_event(vec![message_envelope("E1", "hi", "10000000000.000001")]).await;
+    assert_eq!(event.message_id, 10000000000000001);
+}
+
+#[tokio::test]
 async fn ts_parse_rejects_bad_shapes() {
     let bad = [
         "1503435956",
