@@ -70,3 +70,19 @@ Production code; the other ledger rows; `run_daemon_background` (a re-exec path)
 | members are dropped from the end, never the current one | `src/status/team_line.rs` `fit_members` | read |
 | the mutant changes the width only at a dropped count of 9, 99, 999 and so on, so eleven members with two kept | `fit_members` | read |
 | `/tmp` is mounted as `--size 1073741824 --tmpfs /tmp` | `src/gateway_launch.rs:45-57` | read |
+
+## Amendment 1: one more case in each of the first two tests
+
+The tester's mutants survive the new tests: the weekly check narrowed to
+`(10..=15).contains(&percent)`, and the `fit_members` suffix estimate replaced by the constant 4.
+
+- §2: the loop gains a third case, `weekly_left` 0, rendering `" a │ wk 0% "` followed by 28
+  spaces.
+- §3: the same test runs two cases in one loop over (member count, expected suffix, whether `b`
+  is kept): (11, `" +9 "`, yes) and (12, `" +11 "`, no). With twelve members two cells and
+  `" +10 "` need 15 columns of 14, so one member is left. Ids are `a` to `l`. In the second case
+  the regions hold `a` and no `b`. The test is renamed
+  `team_line_fits_members_beside_one_and_two_digit_overflow_counts`.
+
+Scratch mutants, one at a time, each fails its test: M1, M2, M3, the range mutant and the
+constant-4 mutant.
