@@ -130,3 +130,31 @@ seconds in all; no process is involved.
 | Only this test creates the `pipe-holder` marker | `grep -rn 'pipe_holder\|pipe-holder' tests` | read |
 | Two other tests still call `install_with_timeout`, so the function keeps its users | `tests/agy_plugin.rs:332,784` | read |
 | `src/agy.rs` has no test module yet | `grep -n 'cfg(test)' src/agy.rs` | read |
+
+## Amendment 1: the drain deadline stays pinned at the seam
+
+The 8 s elapsed bound of section 2 no longer catches a drain deadline raised to between about 3 and
+8 s. The owner's assistant requires that coverage back without a tight wall-clock assertion. No
+behaviour-based test can tell a 1 s deadline from a 3 s one without racing the scheduler (a late
+sender was tried on paper and rejected for that reason), so the value gets a name and the unit test
+pins it.
+
+**Scope added.** `src/agy.rs`, production: add the private constant
+`const DRAIN_TIMEOUT: Duration = Duration::from_secs(1);` beside the other limits of the module, and
+use it in `collect_command_output` in place of the literal:
+`let deadline = Instant::now() + DRAIN_TIMEOUT;`. No behaviour, visibility or signature changes.
+The "no production line" statements of sections 0, 4 and 6 (item 8) are replaced accordingly: the
+diff of `src/agy.rs` contains these two changes and the new test module only.
+
+**Section 4.** The senders stay held as written. The test module gets a second test,
+`the_output_drain_deadline_is_one_second`: `assert_eq!(DRAIN_TIMEOUT, Duration::from_secs(1));`.
+If the collector stopped using the constant, the constant would be unused outside tests and
+`cargo clippy --all-targets -- -D warnings` would fail on it.
+
+**Section 5.** The gap "a drain deadline raised to less than about 8 s" becomes: a change of the
+deadline that keeps the constant and computes with it at the use site (for example
+`DRAIN_TIMEOUT * 3`) passes while it stays under about 8 s.
+
+**Section 6.** Item 2 expects 2 tests. Item 6 gains M8, with `--lib agy::tests`: `DRAIN_TIMEOUT`
+raised to 3 s; it fails `the_output_drain_deadline_is_one_second`. M1 is now the constant raised
+to 10 s and is also run with `--lib agy::tests`. M8 is expected to pass the integration test.
