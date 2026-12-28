@@ -260,3 +260,54 @@ fn in_the_picker_a_mouse_report_is_swallowed_and_only_a_lone_escape_cancels() {
     );
     assert!(!picker_model.in_picker());
 }
+
+#[test]
+fn a_step_at_the_end_of_a_read_consumes_nothing_in_the_picker_and_in_scroll_mode() {
+    let t0 = Instant::now();
+    let mut picker = test_model(ModelOptions::default(), t0);
+    assert_step(&mut picker, &[0x02, b'w'], vec![Intent::OpenPicker], t0);
+    let _ = picker.picker_opened(vec![summary("s1"), summary("s2")]);
+    assert_eq!(
+        picker.step(b"x", 1, t0),
+        Step {
+            consumed: 0,
+            intents: vec![],
+        }
+    );
+
+    let mut scroll = test_model(ModelOptions::default(), t0);
+    assert_step(
+        &mut scroll,
+        b"\x1b[<64;1;1M",
+        vec![
+            Intent::Redraw,
+            Intent::Scroll(Scroll::LineUp),
+            Intent::Scroll(Scroll::LineUp),
+            Intent::Scroll(Scroll::LineUp),
+        ],
+        t0,
+    );
+    assert_eq!(
+        scroll.step(b"x", 1, t0),
+        Step {
+            consumed: 0,
+            intents: vec![],
+        }
+    );
+}
+
+#[test]
+fn the_picker_consumes_one_byte_of_a_longer_read() {
+    let t0 = Instant::now();
+    let mut model = test_model(ModelOptions::default(), t0);
+    assert_step(&mut model, &[0x02, b'w'], vec![Intent::OpenPicker], t0);
+    let _ = model.picker_opened(vec![summary("s1"), summary("s2"), summary("s3")]);
+
+    let mut control = test_model(ModelOptions::default(), t0);
+    assert_step(&mut control, &[0x02, b'w'], vec![Intent::OpenPicker], t0);
+    let _ = control.picker_opened(vec![summary("s1"), summary("s2"), summary("s3")]);
+
+    let step = model.step(b"jj", 0, t0);
+    assert_eq!(step, control.step(b"j", 0, t0));
+    assert_eq!(step.consumed, 1);
+}

@@ -90,3 +90,22 @@ test, and M2 and M5 still killed:
 
 - T2: `if claimed.button == 0` becomes `if claimed.button == 0 || claimed.button == 2`.
 - T5: in the `Picker` arm, `&segment[..1]` becomes `&segment[..segment.len().min(2)]`.
+
+## Review record
+
+Models: architect Claude Sonnet 5.6; consultant Codex harness (model not stated in its report);
+developer Gemini Helium (Medium), single model slot, no advisor; tester
+opencode-go/deepseek-v4.1-flash (OMP), advisor model not exposed. BLOCKED cycles: 0 (one
+amendment, not from a BLOCKED). Tests only; engineering. CodeScene 98 to 98.
+Developer's full run before the amendment and the tester's: 2404 passed, 0 failed, 3 ignored.
+Mutants M1-M5, T2 and T5 killed; tester's T1, T3, T4 killed. Architect mutants (bounded, scratch
+snapshot): T2, T5, pass-through guarded on the picker only, and the team release accepted up to row 2,
+all killed. The tester did not run again after the amendment; its two changes are the ones its
+surviving mutants asked for, and the developer and the architect each ran those mutants.
+No survivors left. The five ledger rows this spec closes are removed.
+
+| stage | who | problem | resolution |
+| --- | --- | --- | --- |
+| draft review | consultant | the draft said all five guards survive every test, but the end-of-read guard is already killed by an idle-timer test; three claim rows were imprecise | corrected before lock |
+| tester pass | tester | the other-button test pressed button 2 on the Team row, so counting button 2 as a press survived | Amendment 1 |
+| tester pass | tester | the one-byte picker test checked only the count, so feeding two bytes survived | Amendment 1 |

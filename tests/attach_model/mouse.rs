@@ -370,3 +370,45 @@ fn only_button_zero_presses_are_remembered() {
     assert_step(&mut btn_guard, b"\x1b[<1;1;1M", vec![], t0);
     assert_step(&mut btn_guard, b"\x1b[<0;1;1m", vec![], t0);
 }
+
+#[test]
+fn a_team_press_released_on_the_rule_row_does_nothing() {
+    let t0 = Instant::now();
+    let mut model = team_model(t0);
+    assert_step(&mut model, b"\x1b[<0;1;1M", vec![], t0);
+    assert_step(&mut model, b"\x1b[<0;1;2m", vec![], t0);
+}
+
+#[test]
+fn a_press_of_another_button_keeps_the_remembered_team_press() {
+    let t0 = Instant::now();
+    let mut model = team_model(t0);
+    assert_step(&mut model, b"\x1b[<0;1;1M", vec![], t0);
+    assert_step(&mut model, b"\x1b[<2;1;2M", vec![], t0);
+    assert_step(&mut model, b"\x1b[<0;1;1m", vec![Intent::OpenPicker], t0);
+}
+
+#[test]
+fn a_mouse_report_in_the_picker_is_not_forwarded_to_the_session() {
+    let t0 = Instant::now();
+    let mut model = test_model(ModelOptions::default(), t0);
+    assert_step(&mut model, &[0x02, b'w'], vec![Intent::OpenPicker], t0);
+    let _ = model.picker_opened(vec![summary("s1"), summary("s2")]);
+    let _ = model.on_output(b"\x1b[?1000h".to_vec(), t0);
+    assert_step(&mut model, b"\x1b[<0;10;5M", vec![], t0);
+    assert!(model.in_picker());
+}
+
+#[test]
+fn a_mouse_report_in_scroll_mode_is_not_forwarded_to_the_session() {
+    let t0 = Instant::now();
+    let mut model = test_model(ModelOptions::default(), t0);
+    assert_step(
+        &mut model,
+        b"\x1b[<64;1;1M",
+        wheel_intents(true, Scroll::LineUp),
+        t0,
+    );
+    let _ = model.on_output(b"\x1b[?1000h".to_vec(), t0);
+    assert_step(&mut model, b"\x1b[<0;10;5M", vec![], t0);
+}
