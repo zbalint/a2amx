@@ -20,11 +20,12 @@ rule = "\u2500" * cols
 
 def write_screen(ready, body):
     prefix = "\x1b[?2004h" if ready else ""
-    sys.stdout.write(prefix + "\x1b[?25h\x1b[2J")
+    sys.stdout.write(prefix + "\x1b[?25l\x1b[2J")
     if body is not None:
         sys.stdout.write(f"\x1b[3;1H{rule}\x1b[5;1H{rule}\x1b[4;1H{body}")
-    # The marker comes last (cursor saved and restored) so seeing it means the screen is complete.
-    sys.stdout.write("\x1b7\x1b[1;1Hfixture-ready\x1b8")
+    # The cursor is shown by the very last bytes, so the marker with a visible cursor means the
+    # screen is complete, the restored cursor position included.
+    sys.stdout.write("\x1b7\x1b[1;1Hfixture-ready\x1b8\x1b[?25h")
     sys.stdout.flush()
 
 if mode == "generic-ready":
@@ -82,14 +83,15 @@ fn spawn_screen_session(harness: Harness, mode: &str, record: Option<&Path>) -> 
 
 async fn wait_for_ready_marker(session: &Session) {
     let deadline = Instant::now() + Duration::from_secs(10);
-    while !session
-        .lock()
-        .emulator
-        .screen()
-        .text_lines()
-        .iter()
-        .any(|line| line.contains("fixture-ready"))
-    {
+    loop {
+        let screen = session.lock().emulator.screen();
+        let marked = screen
+            .text_lines()
+            .iter()
+            .any(|line| line.contains("fixture-ready"));
+        if marked && screen.cursor.visible {
+            break;
+        }
         assert!(Instant::now() < deadline, "fixture never became ready");
         tokio::time::sleep(Duration::from_millis(20)).await;
     }

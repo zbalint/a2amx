@@ -41,3 +41,19 @@ Product code. Other fixtures. The tests' assertions and timeouts.
 | The Agy idle check needs the cursor on the composer's input row, column 2 | `src/harness.rs:267-269` | read |
 | `Screen.cursor.visible` follows the show-cursor mode and is true only unscrolled | `src/emulator.rs:423` | read |
 | Every user of the waiter reads a fixture that ran `write_screen` | `src/session/tests.rs` | read |
+
+## Review record
+
+Models: architect and implementer Claude Sonnet 5.6; tester omp, openai-codex/gpt-6.1-terra
+(advisor model not exposed); no developer (test-only change of a few lines made by the
+architect); **no consultant review** (its app-server was unreachable, the request was never
+delivered). BLOCKED/amend cycles: 0.
+
+| Found at | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| tester pass | tester | A mutant dropping the blank-content guard of `agy_composer_idle` survives `session::tests` | Not a gap: the architect reran it in a scratch copy, two tests in `tests/messaging/agy_readiness.rs` fail on it |
+
+Checks: with a 0.5 s pause before the cursor restore the old waiter fails both Agy tests
+(architect and tester), the new one passes 14 of 14; the tester also split the writes inside the
+marker and inside the final escape sequence. Architect: fmt, clippy, `cargo test` (2420 passed,
+0 failed, 3 ignored). Change tag: engineering.
