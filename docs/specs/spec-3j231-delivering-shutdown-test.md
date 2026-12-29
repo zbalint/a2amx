@@ -101,3 +101,19 @@ BLOCKED if delivery does not reach the paste with time paused, or any other step
 | Shutdown aborts and joins deliveries, stops sessions, then `fail_open` | `src/daemon/lifecycle.rs:160-234` | read |
 | `FakeClaudeRecipient` and `wait_paste` have this one user | grep of `tests/daemon_cli/` | read |
 | The whole design runs end to end | not built | unverified |
+
+## Review record
+
+Architect: Claude Sonnet 5.6. Consultant: Codex. Developer: Antigravity, Gemini Helium (Medium).
+Tester: OMP, opencode-go/deepseek-v4.1-flash. BLOCKED/amend cycles: 0. The change is
+`engineering` (test only).
+
+| Stage | Found by | Problem | Resolution |
+| --- | --- | --- | --- |
+| Draft review 1 | Consultant | The architect's first design (a Codex recipient with `turn/start` unanswered) only widened the window: its 10 s call timeout also records `submitted` | Replaced by the consultant's paused-clock design |
+| Draft review 2 | Consultant | A guard that only let timers resume after 60 s would silently reopen the race | The guard's expiry fails the test |
+| Draft review 2 | Consultant | A 2 s delay made with `spawn_blocking` holds the clock itself and proves nothing; readiness claim cited the wrong lines; the `Cargo.lock` check missed staged changes | All corrected before lock |
+| Acceptance | Architect | none in the diff. Mutant "stop sessions before deliveries" survives this test and is killed by `graceful_restart_marks_pending_messages_daemon_stopped` | No action |
+
+Developer and tester: no problems found. Final checks by the architect: 2420 passed, 0 failed,
+3 ignored; CodeScene 98 before and after.

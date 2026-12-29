@@ -219,14 +219,19 @@ impl FakeClaudeRecipient {
     }
 
     async fn wait_paste(&self) {
-        common::eventually(|| async {
-            (std::fs::metadata(self.out.with_extension("paste"))
-                .ok()?
-                .len()
-                == self.paste_len)
-                .then_some(())
-        })
-        .await;
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let path = self.out.with_extension("paste");
+        loop {
+            if std::fs::metadata(&path).is_ok_and(|meta| meta.len() == self.paste_len) {
+                return;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "paste file did not reach {} bytes within 10s",
+                self.paste_len
+            );
+            tokio::task::yield_now().await;
+        }
     }
 }
 
@@ -286,30 +291,59 @@ async fn delivering_message_counts_in_session_pending_count() {
 async fn delivering_message_is_marked_daemon_stopped_on_graceful_shutdown() {
     let dir = tempfile::tempdir().unwrap();
     let state = dir.path().join("state");
-    let home = dir.path().join("home");
-    let runtime = dir.path().join("runtime");
-    std::fs::create_dir_all(&home).unwrap();
-    std::fs::create_dir_all(&runtime).unwrap();
 
-    let first_daemon = common::spawn_daemon_process(&state, &home, &runtime);
+    let first_daemon = common::start_daemon_in(&state, None, Limits::default()).await;
     let case = FakeClaudeRecipient::setup(&state, dir.path().join("received"), 150).await;
 
-    let Response::Accepted { id, .. } = case
-        .sender
-        .send("Parser issue", "I found the regression in parser.py.")
-        .await
-    else {
-        panic!("expected message accepted");
+    // Hold a blocking task alive while time is paused so Tokio never auto-advances
+    // the 400ms paste gap timer across socket and PTY waits; its timeout also acts
+    // as a watchdog against an untimed hang.
+    tokio::time::pause();
+    let (guard_tx, guard_rx) = std::sync::mpsc::channel::<()>();
+    let mut guard =
+        tokio::task::spawn_blocking(move || guard_rx.recv_timeout(Duration::from_secs(60)));
+
+    let id = {
+        let guarded = async {
+            let Response::Accepted { id, .. } = case
+                .sender
+                .send("Parser issue", "I found the regression in parser.py.")
+                .await
+            else {
+                panic!("expected message accepted");
+            };
+            case.wait_paste().await;
+            assert_eq!(case.sender.status(&id).await.state, "delivering");
+
+            let mut admin = Client::connect(&state).await.unwrap();
+            let reply = admin
+                .request(Request::Shutdown { now: true })
+                .await
+                .unwrap();
+            assert!(
+                matches!(reply, Response::Ok),
+                "expected Ok for Shutdown, got {reply:?}"
+            );
+            first_daemon.stop_requested().await;
+            first_daemon.shutdown().await.unwrap();
+            id
+        };
+        tokio::select! {
+            id = guarded => id,
+            result = &mut guard => {
+                panic!("paused-clock watchdog fired before shutdown completed: {result:?}");
+            }
+        }
     };
-    case.wait_paste().await;
-    assert_eq!(case.sender.status(&id).await.state, "delivering");
 
-    // Request graceful shutdown directly while fake_claude is inside the 400ms paste gap.
-    let mut admin = Client::connect(&state).await.unwrap();
-    let _ = admin.request(Request::Shutdown { now: true }).await;
-    drop(first_daemon);
+    drop(guard_tx);
+    assert_eq!(
+        guard.await.unwrap(),
+        Err(std::sync::mpsc::RecvTimeoutError::Disconnected)
+    );
+    tokio::time::resume();
 
-    let _restarted = common::spawn_daemon_process(&state, &home, &runtime);
+    let _restarted = common::start_daemon_in(&state, None, Limits::default()).await;
     let message = case.sender.status(&id).await;
     assert_eq!(message.state, "undeliverable");
     assert_eq!(message.detail.as_deref(), Some("daemon_stopped"));
