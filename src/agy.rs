@@ -6,7 +6,7 @@ use std::io::{self, Read};
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::mpsc::{self, Receiver};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -440,10 +440,8 @@ fn collect_command_output(
         Receiver<io::Result<CapturedOutput>>,
     ),
 ) -> Result<CommandOutput> {
-    let (stdout_rx, stderr_rx) = receivers;
-    let deadline = Instant::now() + DRAIN_TIMEOUT;
-    let stdout_result = receive_output(stdout_rx, deadline);
-    let stderr_result = receive_output(stderr_rx, deadline);
+    let (stdout_result, stderr_result) =
+        drain_output(receivers, Instant::now, Receiver::recv_timeout);
     if timed_out {
         bail!(
             "agy command timed out after {:.3} seconds",
@@ -459,6 +457,31 @@ fn collect_command_output(
     })
 }
 
+type OutputReceiver = Receiver<io::Result<CapturedOutput>>;
+
+/// Reads both captured pipes under one drain deadline. The clock and the wait are arguments so
+/// that a test can read the durations without sleeping.
+fn drain_output(
+    receivers: (OutputReceiver, OutputReceiver),
+    now: impl Fn() -> Instant,
+    mut receive: impl FnMut(
+        &OutputReceiver,
+        Duration,
+    ) -> Result<io::Result<CapturedOutput>, RecvTimeoutError>,
+) -> (Result<CapturedOutput>, Result<CapturedOutput>) {
+    let (stdout_rx, stderr_rx) = receivers;
+    let deadline = now() + DRAIN_TIMEOUT;
+    let mut drain = |receiver: OutputReceiver| {
+        captured(receive(
+            &receiver,
+            deadline.saturating_duration_since(now()),
+        ))
+    };
+    let stdout = drain(stdout_rx);
+    let stderr = drain(stderr_rx);
+    (stdout, stderr)
+}
+
 fn run_command_inner(
     program: &Path,
     args: &[OsString],
@@ -471,17 +494,15 @@ fn run_command_inner(
     collect_command_output(status, timed_out, options.timeout, receivers)
 }
 
-fn receive_output(
-    receiver: Receiver<io::Result<CapturedOutput>>,
-    deadline: Instant,
+fn captured(
+    result: Result<io::Result<CapturedOutput>, RecvTimeoutError>,
 ) -> Result<CapturedOutput> {
-    let remaining = deadline.saturating_duration_since(Instant::now());
-    match receiver.recv_timeout(remaining) {
+    match result {
         Ok(output) => output.map_err(|error| anyhow::anyhow!("agy output read failed: {error}")),
-        Err(mpsc::RecvTimeoutError::Timeout) => {
+        Err(RecvTimeoutError::Timeout) => {
             bail!("agy command left its output pipe open")
         }
-        Err(mpsc::RecvTimeoutError::Disconnected) => bail!("agy output reader failed"),
+        Err(RecvTimeoutError::Disconnected) => bail!("agy output reader failed"),
     }
 }
 
@@ -522,7 +543,68 @@ mod tests {
     }
 
     #[test]
-    fn the_output_drain_deadline_is_one_second() {
-        assert_eq!(DRAIN_TIMEOUT, Duration::from_secs(1));
+    fn both_pipes_share_one_one_second_drain_deadline() {
+        use std::cell::Cell;
+
+        let Some(start) = Instant::now().checked_sub(Duration::from_secs(10)) else {
+            panic!("monotonic clock does not allow an instant 10s in the past");
+        };
+
+        // Case 1: stdout arrives after 400 ms, stderr then times out.
+        let elapsed = Cell::new(Duration::ZERO);
+        let mut waits = Vec::new();
+        let (_stdout_tx, stdout_rx) = mpsc::channel();
+        let (_stderr_tx, stderr_rx) = mpsc::channel();
+        let (stdout, stderr) = drain_output(
+            (stdout_rx, stderr_rx),
+            || start + elapsed.get(),
+            |_rx, wait| {
+                waits.push(wait);
+                if waits.len() == 1 {
+                    elapsed.set(elapsed.get() + Duration::from_millis(400));
+                    Ok(Ok(CapturedOutput {
+                        bytes: b"out".to_vec(),
+                        exceeded: false,
+                    }))
+                } else {
+                    Err(mpsc::RecvTimeoutError::Timeout)
+                }
+            },
+        );
+        assert_eq!(waits, [Duration::from_secs(1), Duration::from_millis(600)]);
+        let Ok(stdout) = stdout else {
+            panic!("expected stdout output in case 1");
+        };
+        assert_eq!(stdout.bytes, b"out");
+        let Err(error) = stderr else {
+            panic!("expected open-pipe error for stderr in case 1");
+        };
+        assert_eq!(error.to_string(), "agy command left its output pipe open");
+
+        // Case 2: stdout times out after 1.2 s; stderr still runs with zero wait.
+        let elapsed = Cell::new(Duration::ZERO);
+        let mut waits = Vec::new();
+        let (_stdout_tx, stdout_rx) = mpsc::channel();
+        let (_stderr_tx, stderr_rx) = mpsc::channel();
+        let (stdout, stderr) = drain_output(
+            (stdout_rx, stderr_rx),
+            || start + elapsed.get(),
+            |_rx, wait| {
+                waits.push(wait);
+                if waits.len() == 1 {
+                    elapsed.set(elapsed.get() + Duration::from_millis(1200));
+                }
+                Err(mpsc::RecvTimeoutError::Timeout)
+            },
+        );
+        assert_eq!(waits, [Duration::from_secs(1), Duration::ZERO]);
+        let Err(error) = stdout else {
+            panic!("expected open-pipe error for stdout in case 2");
+        };
+        assert_eq!(error.to_string(), "agy command left its output pipe open");
+        let Err(error) = stderr else {
+            panic!("expected open-pipe error for stderr in case 2");
+        };
+        assert_eq!(error.to_string(), "agy command left its output pipe open");
     }
 }

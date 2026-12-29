@@ -179,6 +179,11 @@ has two tests.
 Separately, no test pins that the two pipes share one deadline. Both can be read without sleeping
 if the drain's clock and wait are arguments.
 
+**Correction at acceptance.** The paragraph above and "Remaining gaps" below are wrong about the
+suite as a whole: `agy_timeout_kills_a_hanging_subcommand` bounds the drain by wall clock, so
+`* 3` and a fresh deadline per pipe already failed it, before and after `dec43b9`. No coverage was
+lost. The amendment stands because it pins both without timing.
+
 **Target shape** (private to `src/agy.rs`):
 
 ```rust
@@ -271,3 +276,6 @@ harness advisor. BLOCKED/amend cycles: 0 (one amendment, after lock, before impl
 | draft review of Amendment 2 | consultant | a fake clock could share a tick with the real one, one case missed a reset-only-on-success deadline and a wait floor, and the private-test exception did not cover the new test | fake epoch in the past, two cases, exception stated |
 
 No change was made to satisfy CodeScene (98 findings before and after against `origin/develop`).
+| acceptance | architect | the "lost coverage" and "survives" results above are false: every mutant run had filtered the integration target to the pipe-holder test. With the whole file, `47612fc` fails `* 3` (two tests) and a fresh deadline per pipe (one), and `dec43b9` plus Amendment 2 fails a `* 3` closure at the wiring | record and ledger corrected |
+| implementation | architect | `drain_output` repeated the receive call and called `drop` twice | one closure taking the receiver by value; `receive_output` renamed `captured` (`engineering`) |
+| tester pass, Amendment 2 | tester | no problems found | |
