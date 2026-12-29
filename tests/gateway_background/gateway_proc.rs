@@ -1,4 +1,4 @@
-use a2amx::gateway_proc::{self, LockError, State};
+use a2amx::gateway_proc;
 use rustix::process::{Pid, getpgid};
 use std::fs::{self, hard_link};
 use std::os::unix::fs::{FileTypeExt, PermissionsExt, symlink};
@@ -42,22 +42,6 @@ fn stop_without_gateway_reports_no_gateway_running() {
         String::from_utf8_lossy(&output.stdout),
         "no gateway running\n"
     );
-}
-
-#[test]
-fn lock_is_exclusive_and_state_reports_holder() {
-    let home = tempdir().unwrap();
-    let first = gateway_proc::acquire(home.path()).unwrap();
-    assert!(matches!(
-        gateway_proc::state(home.path()).unwrap(),
-        State::Running { .. }
-    ));
-    assert!(matches!(
-        gateway_proc::acquire(home.path()),
-        Err(LockError::Held)
-    ));
-    drop(first);
-    assert!(gateway_proc::acquire(home.path()).is_ok());
 }
 
 #[test]

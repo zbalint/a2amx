@@ -75,3 +75,18 @@ there names them); `gateway_proc` and `tempdir` stay.
 | Integration targets under `tests/` are found without a `Cargo.toml` entry | no `gateway_background` entry in `Cargo.toml` | read |
 | A forked child keeps an `flock` alive until `exec` closes the descriptor | Linux `flock` semantics | recall until probe 2 |
 | `acquire` opens its descriptors close-on-exec and nothing in it spawns | `src/gateway_proc.rs:35-76` | read |
+
+## Review record
+
+Architect: Claude Sonnet 5.6. Consultant: Codex. Developer: Antigravity, Gemini Helium (Medium)
+(one model for planning, working and advice). Tester: OMP, opencode-go/deepseek-v4.1-flash, with the
+harness advisor. BLOCKED/amend cycles: 0.
+
+| Stage | Found by | Problem | Resolution |
+| --- | --- | --- | --- |
+| draft review | consultant | the draft's claims, probe and mutant needed tightening before lock | folded before lock |
+| implementation, tester pass | | no problems found; the fork-before-exec hold was reproduced by developer and tester | accepted (`engineering`) |
+
+Noted, not changed: `pair_handover_decline_releases_lock_without_starting_gateway` takes and drops
+a gateway lock just before spawning a second `gateway up`; its window is a temporary's lifetime and
+it has not been seen to fail.
