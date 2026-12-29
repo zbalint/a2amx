@@ -341,8 +341,9 @@ async fn handshake(
     socket: WebSocketStream<tokio::net::TcpStream>,
 ) -> Option<(GatewaySink, GatewaySource)> {
     let (mut sink, mut source) = socket.split();
+    // This fake does not replay on resume, so it must not provoke a reconnect by itself.
     let hello = Message::Text(
-        json!({"op": 10, "d": {"heartbeat_interval": 50}})
+        json!({"op": 10, "d": {"heartbeat_interval": 45_000}})
             .to_string()
             .into(),
     );

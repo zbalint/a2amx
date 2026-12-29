@@ -48,3 +48,20 @@ Replay on resume in the fake. `tests/common/fake_discord/ws.rs` and the heartbea
 | The resume sequence follows hand-off to the channel and ignored dispatches, never an unread frame | `src/discord/watch.rs:108-118,480-514`, `tests/discord/gateway_session.rs:276-286` | read |
 | A long first heartbeat adds no startup or shutdown wait | `src/discord/watch.rs:72-77,200-209,401-411` | read by the consultant |
 | The heartbeat tests in `tests/discord/` use their own fake socket, not the fake guild | grep of `tests/` for `FakeDiscord` | read |
+
+## Review record
+
+Models: architect and implementer Claude Sonnet 5.6; consultant codex (model not stated); tester
+omp, openai-codex/gpt-6.1-terra (advisor model not exposed); no developer (one-value change made
+by the architect). BLOCKED/amend cycles: 0.
+
+| Found at | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| draft review | consultant | The draft implied the client cannot lose events against real Discord; a resume can be rejected | Claim narrowed in §1 |
+| draft review | consultant | The draft's red check counted any failure and did not say what a non-reproduction means | Acceptance names the one failure and the report if all runs pass |
+| tester pass | tester | `tests/discord/gateway_session.rs` has a similar, unreproduced risk (100 ms heartbeat, no replay) | Recorded in backlog I35 as suspected; out of scope |
+
+Checks: before the change the named test failed pinned to one loaded core (architect run 18 with
+temporary logging, tester run 4 of the old value in a scratch copy); after it, 200 of 200 passed
+for each of them. Architect: fmt, clippy and `cargo test` (2420 passed, 0 failed, 3 ignored). The
+only mutant is the old value, killed under load and timing-dependent.
