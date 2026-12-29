@@ -18,6 +18,7 @@ pub const SERVER: &str = "tools";
 const MAX_STDERR: usize = 2 * 1024;
 const MAX_STDOUT: usize = 64 * 1024;
 const MAX_FILE: usize = 64 * 1024;
+const DRAIN_TIMEOUT: Duration = Duration::from_secs(1);
 
 pub fn tool_rule() -> String {
     format!("mcp({PLUGIN}_{SERVER}/*)")
@@ -440,7 +441,7 @@ fn collect_command_output(
     ),
 ) -> Result<CommandOutput> {
     let (stdout_rx, stderr_rx) = receivers;
-    let deadline = Instant::now() + Duration::from_secs(1);
+    let deadline = Instant::now() + DRAIN_TIMEOUT;
     let stdout_result = receive_output(stdout_rx, deadline);
     let stderr_result = receive_output(stderr_rx, deadline);
     if timed_out {
@@ -498,4 +499,30 @@ fn read_limited<R: Read>(mut reader: R, limit: usize) -> io::Result<CapturedOutp
         exceeded |= kept < count;
     }
     Ok(CapturedOutput { bytes, exceeded })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::os::unix::process::ExitStatusExt;
+    use std::process::ExitStatus;
+
+    #[test]
+    fn a_finished_command_with_an_open_pipe_is_not_reported_as_a_command_timeout() {
+        for timeout in [Duration::from_secs(1), Duration::from_millis(1)] {
+            let (_stdout_tx, stdout_rx) = mpsc::channel();
+            let (_stderr_tx, stderr_rx) = mpsc::channel();
+            let status = ExitStatus::from_raw(0);
+            let Err(error) = collect_command_output(status, false, timeout, (stdout_rx, stderr_rx))
+            else {
+                panic!("expected open-pipe error for command timeout {timeout:?}");
+            };
+            assert_eq!(error.to_string(), "agy command left its output pipe open");
+        }
+    }
+
+    #[test]
+    fn the_output_drain_deadline_is_one_second() {
+        assert_eq!(DRAIN_TIMEOUT, Duration::from_secs(1));
+    }
 }

@@ -6,7 +6,7 @@ printf 'agy-env:%s|%s|%s\n' "${A2AMX_ADDR-}" "${A2AMX_TOKEN-}" "${A2AMX_SESSION-
 case "$1 $2" in
   'plugin validate')
     if test -f "$dir/invalid"; then echo 'Error: validation failed: 1 error' >&2; exit 1; fi
-    if test -f "$dir/pipe-holder"; then python3 -c 'import subprocess; subprocess.Popen(["sleep","5"])'; exit 0; fi
+    if test -f "$dir/pipe-holder"; then sleep 30 & exit 0; fi
     if test -f "$dir/stderr-large"; then python3 -c 'import sys; sys.stderr.write("x"*3000)' >&2; exit 1; fi
     if test -f "$dir/stdout-loop"; then python3 -c 'import sys; [sys.stdout.write("x"*8192) for _ in range(512)]; sys.stdout.flush()' || exit $?; fi
     python3 - "$3" <<'PY'

@@ -158,3 +158,24 @@ deadline that keeps the constant and computes with it at the use site (for examp
 **Section 6.** Item 2 expects 2 tests. Item 6 gains M8, with `--lib agy::tests`: `DRAIN_TIMEOUT`
 raised to 3 s; it fails `the_output_drain_deadline_is_one_second`. M1 is now the constant raised
 to 10 s and is also run with `--lib agy::tests`. M8 is expected to pass the integration test.
+
+## Review record
+
+Architect: Claude Sonnet 5.6. Consultant: Codex. Developer: Antigravity, Gemini Helium (Medium)
+(one model for planning, working and advice). Tester: OMP, opencode-go/deepseek-v4.1-flash, with the
+harness advisor. BLOCKED/amend cycles: 0 (one amendment, after lock, before implementation).
+
+| Stage | Found by | Problem | Resolution |
+| --- | --- | --- | --- |
+| draft review | consultant | raising only the command timeout left two other flake paths: the 3 s elapsed bound and the 5 s descendant ending | bound 8 s, descendant 30 s (`engineering`) |
+| draft review | consultant | the support program runs first and can produce the same error text, so the test could pass for the wrong command | log assertion for `plugin validate` (`engineering`) |
+| draft review | consultant | developer scope did not name `src/agy.rs`; the private-test exception was not stated | scope and approval written into the spec |
+| draft review | consultant | a short-timeout-only flag error upstream of the tested function would escape | recorded in the debt ledger |
+| draft review, round 2 | consultant | timing arithmetic wrong; mutant M7 lacked an import | corrected |
+| after lock | owner's assistant | the 8 s bound dropped coverage of a drain deadline raised to 3-8 s | Amendment 1 (`engineering`) |
+| amendment draft | consultant | the architect's first design, a sender 2.5 s late, was still a scheduling race | dropped; `DRAIN_TIMEOUT` constant with a literal pin |
+| amendment draft | architect | the constant does not pin arithmetic at its use site | measured: `* 3` survives, `* 9` is caught; recorded |
+| tester pass | tester | a separate deadline per pipe survives both targets | recorded in the debt ledger |
+| tester pass | tester | the 5 s support probe timed out once right after a cold build | recorded as an open flake; production timeout unchanged |
+
+No change was made to satisfy CodeScene (98 findings before and after against `origin/develop`).

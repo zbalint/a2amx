@@ -393,20 +393,20 @@ fn descendant_pipe_holder_fails_with_pipe_error() {
     let layout = stub.layout();
     fs::write(&stub.pipe_holder, "1").unwrap();
     let started = std::time::Instant::now();
-    let error = agy::install_with_timeout(
-        &layout,
-        stub.program.as_os_str(),
-        std::time::Duration::from_secs(1),
-    )
-    .unwrap_err();
+    let error = agy::install(&layout, stub.program.as_os_str()).unwrap_err();
     assert!(
-        started.elapsed() < std::time::Duration::from_secs(3),
+        started.elapsed() < std::time::Duration::from_secs(8),
         "{error:#}"
     );
     assert_eq!(
         error.to_string(),
         "agy command left its output pipe open",
         "{error:#}"
+    );
+    let log = stub.install_log();
+    assert!(
+        log.iter().any(|line| line.starts_with("plugin validate ")),
+        "{log:?}"
     );
 }
 
