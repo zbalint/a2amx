@@ -67,3 +67,18 @@ unknown. Product code.
 | The `kill_and_down.rs` fixture has the same order and runs under `python3 -u` | `tests/daemon_cli/kill_and_down.rs:85-97,146` | read |
 | `explain` shows `reset: gate open` from the same gate decision `graceful_exit` uses | `src/session/reset.rs:123-133`, `src/daemon/views.rs:192-205`, `src/table.rs:246-249` | read |
 | The gate rejects while the cursor is off the composer's prompt row | `src/harness.rs:224-282,375-440` | read by the consultant |
+
+## Review record
+
+Architect: Claude Sonnet 5.6. Consultant: Codex. Developer: Antigravity, Gemini Helium (Medium).
+Tester: OMP, openai-codex/gpt-6.1-terra (its advisor model was unavailable). BLOCKED/amend
+cycles: 0. The change is `engineering` (tests only).
+
+| Stage | Found by | Problem | Resolution |
+| --- | --- | --- | --- |
+| Draft review | Consultant | The draft moved the marker after the composer. A terminal read can still end between the marker and the cursor restore, so the wait did not imply an open gate | Amended before lock: the tests wait for the gate; the scripts do not change |
+| Tester pass | Tester | `src/session/tests.rs` has the same window: with a forced 0.5 s split, two Agy composer tests fail. Not seen to fail naturally. The first draft had cited that file as the correct pattern | Out of scope; recorded in backlog I35 |
+
+No surviving mutant. The tester ran six mutants and the architect three (one new: a 900 ms key
+gap); all were killed. Final checks by the architect: 2420 passed, 0 failed, 3 ignored; clippy and
+format clean.

@@ -162,6 +162,15 @@ impl ExitFixture {
             "{}",
             stderr(&screen)
         );
+        if mode != "not-ready" && matches!(harness, "claude" | "agy") {
+            let explain =
+                screen_contains_until(&fixture.home, &["explain", "worker"], "reset: gate open");
+            assert!(
+                stdout(&explain).contains("reset: gate open"),
+                "{}",
+                stderr(&explain)
+            );
+        }
         fixture
     }
 

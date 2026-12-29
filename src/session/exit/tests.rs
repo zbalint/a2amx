@@ -312,14 +312,7 @@ async fn graceful_exit_holds_the_reset_guard_and_spaces_the_two_keys() {
     spec.harness = Harness::Claude;
     let session = spawn_test_session(spec);
     let deadline = Instant::now() + Duration::from_secs(10);
-    while !session
-        .lock()
-        .emulator
-        .screen()
-        .text_lines()
-        .iter()
-        .any(|line| line.contains("fixture-ready"))
-    {
+    while session.reset_gate_preview().is_some() {
         assert!(Instant::now() < deadline, "fixture never became ready");
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
