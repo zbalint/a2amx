@@ -111,3 +111,23 @@ BLOCKED if the delivered change would need a `src/` edit (scratch mutants are no
 | The two helpers have no other user | grep of `tests/statusline/` | read |
 | CI and prepush scripts pass no test-harness arguments | `scripts/`, `.github/workflows/ci.yml` | read |
 | Paused time plus a held blocking task stops auto-advance | spec 3j231 probe | probed |
+
+## Review record
+
+Architect: Claude Sonnet 5.6. Consultant: Codex. Developer: Antigravity, Gemini Helium (Medium).
+Tester: OMP, opencode-go/deepseek-v4.1-flash. BLOCKED/amend cycles: 0. The change is
+`engineering` (test only); the post-review rework was prompted by CodeScene and is
+`engineering`: one error style in child mode and one shared run-and-assert helper.
+
+| Stage | Found by | Problem | Resolution |
+| --- | --- | --- | --- |
+| Draft review | Consultant | Child mode chosen by arguments alone would let a test-name filter skip every test; a shell `;` would hide a failed child; the `pgrep` name was longer than Linux keeps; a detached-report mutant is not deterministic | Environment marker, child done line asserted on stderr, truncated name, mutant dropped; all before lock |
+| Implementation | Architect | The developer went idle without a report after a background task was cancelled | One status question; the developer finished and reported |
+| Architect review | Architect (CodeScene) | Three new findings in `tests/statusline_order/main.rs`: `run_child` mixed two error styles per step, and the two cases repeated the whole run-and-assert sequence. The developer and tester do not run the comparison, and the spec gave no target shape | Sent back to the developer; 98 findings before and after |
+| Acceptance | Architect | A report timeout of zero passes this target, because the paused clock never reaches it. Two tests in `tests/statusline/daemon_reports.rs` fail on it | No action: the suite covers the value |
+
+Tester: no findings; its five mutants were killed. The guard's expiry branch was read, not run,
+because mutants may not touch the launch path. On the reworked file the architect re-ran: missing
+report, removed pause with a 2 s delay, and a command failing after its output; all killed. Final
+checks by the architect: 2420 passed, 0 failed, 3 ignored; clippy and format clean; `Cargo.lock`
+unchanged.

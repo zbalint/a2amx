@@ -2,8 +2,7 @@ use super::*;
 
 use std::fs::File;
 use std::path::Path;
-use std::process::{Command, Output, Stdio};
-use std::time::Duration;
+use std::process::{Command, Output};
 
 use tempfile::TempDir;
 
@@ -106,25 +105,4 @@ fn statusline_unreachable_daemon_still_prints_the_line() {
         b"5h 77% left 7d 59% left\n",
         b"a2amx statusline: daemon quota report failed\n",
     );
-}
-
-#[test]
-fn statusline_reports_quota_before_writing_the_line() {
-    let (address, report_rx, server) = spawn_quota_report_server();
-    let child = Command::new(env!("CARGO_BIN_EXE_a2amx"))
-        .arg("statusline")
-        .env_clear()
-        .env("A2AMX_ADDR", address.to_string())
-        .env("A2AMX_TOKEN", "a".repeat(64))
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .unwrap();
-    let (status, first_output, output) = read_first_stdout_byte(child, &payload(now_unix() + 3600));
-    let report_arrival = report_rx.recv_timeout(Duration::from_secs(2)).unwrap();
-    server.join().unwrap();
-    assert!(status.success());
-    assert_eq!(output, b"5h 77% left 7d 59% left\n");
-    assert!(report_arrival < first_output);
 }

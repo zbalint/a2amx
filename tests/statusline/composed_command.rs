@@ -6,26 +6,7 @@ use std::path::Path;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-use a2amx::harness::{ClaudeArgvOptions, wire_claude_argv};
-use serde_json::{Value, json};
-use tempfile::TempDir;
-
-fn wired_statusline(settings: Value, exe: &Path) -> Value {
-    let cwd = TempDir::new().unwrap();
-    let config_dir = TempDir::new().unwrap();
-    let argv = wire_claude_argv(ClaudeArgvOptions {
-        argv: vec!["claude".into(), "--settings".into(), settings.to_string()],
-        exe,
-        cwd: cwd.path(),
-        config_dir: config_dir.path(),
-        authorize_peers: false,
-        role: None,
-        channel: false,
-    })
-    .unwrap();
-    let settings_index = argv.iter().position(|arg| arg == "--settings").unwrap();
-    serde_json::from_str(&argv[settings_index + 1]).unwrap()
-}
+use serde_json::json;
 
 #[test]
 fn composed_statusline_preserves_input_and_user_shell_behavior() {
@@ -77,31 +58,6 @@ fn claude_statusline_chain_contract_is_byte_exact() {
         settings["statusLine"]["command"],
         "i=$(cat; echo x); i=${i%x}; printf '%s' \"$i\" | '/x/a2amx' statusline --report; printf '%s' \"$i\" | (cat\n)"
     );
-}
-
-#[test]
-fn composed_statusline_reports_before_user_output_after_handshake() {
-    let (address, report_rx, server) = spawn_quota_report_server();
-    let settings = wired_statusline(
-        json!({"statusLine":{"type":"command","command":"sleep 1; echo done"}}),
-        Path::new(env!("CARGO_BIN_EXE_a2amx")),
-    );
-    let command = settings["statusLine"]["command"].as_str().unwrap();
-    let child = Command::new("sh")
-        .args(["-c", command])
-        .env("A2AMX_ADDR", address.to_string())
-        .env("A2AMX_TOKEN", "c".repeat(64))
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .unwrap();
-    let (status, first_output, output) = read_first_stdout_byte(child, &payload(now_unix() + 3600));
-    let report_arrival = report_rx.recv_timeout(Duration::from_secs(2)).unwrap();
-    server.join().unwrap();
-    assert!(status.success());
-    assert_eq!(output, b"done\n");
-    assert!(report_arrival < first_output);
 }
 
 #[test]
