@@ -159,6 +159,96 @@ deadline that keeps the constant and computes with it at the use site (for examp
 raised to 3 s; it fails `the_output_drain_deadline_is_one_second`. M1 is now the constant raised
 to 10 s and is also run with `--lib agy::tests`. M8 is expected to pass the integration test.
 
+## Amendment 2: the test reads the drain's real waits
+
+Status: LOCKED. It applies on top of the commit that accepted sections 0-6 and Amendment 1.
+Scope: `src/agy.rs` only (developer). The architect updates `docs/verification-debt.md` and the
+review record. Production behaviour, limits, error texts, public API and `DRAIN_TIMEOUT`'s value
+do not change.
+
+This supersedes Amendment 1's limit on the production diff, the `DRAIN_TIMEOUT` literal test and
+section 6 item 8 where they name that test. The acceptance of this amendment is the list below;
+the earlier probes are not rerun. The private-function test is allowed by section 4's exception,
+extended for this seam by the direction of the owner's assistant (2026-12-29) within the owner's
+approval of behaviour-preserving flake fixes; it replaces the literal test, so the module still
+has two tests.
+
+**Why.** The old integration test required an elapsed time under 3 s, so a drain that took about
+3 s or more failed it, however the delay arose. The new bound is 8 s, and the literal test on
+`DRAIN_TIMEOUT` pins only the value: `Instant::now() + DRAIN_TIMEOUT * 3` passes every test.
+Separately, no test pins that the two pipes share one deadline. Both can be read without sleeping
+if the drain's clock and wait are arguments.
+
+**Target shape** (private to `src/agy.rs`):
+
+```rust
+/// Reads both captured pipes under one drain deadline. The clock and the wait are arguments so
+/// that a test can read the durations without sleeping.
+fn drain_output(
+    receivers: (Receiver<io::Result<CapturedOutput>>, Receiver<io::Result<CapturedOutput>>),
+    now: impl Fn() -> Instant,
+    mut receive: impl FnMut(
+        &Receiver<io::Result<CapturedOutput>>,
+        Duration,
+    ) -> Result<io::Result<CapturedOutput>, RecvTimeoutError>,
+) -> (Result<CapturedOutput>, Result<CapturedOutput>)
+```
+
+- A private type alias for `Receiver<io::Result<CapturedOutput>>` may shorten the signatures.
+- Each receiver is consumed by value, so the stdout receiver is dropped before the stderr wait,
+  as now.
+- `drain_output` computes `now() + DRAIN_TIMEOUT` once, then for stdout and then stderr calls
+  `receive` with `deadline.saturating_duration_since(now())`. Both pipes are always waited on,
+  as now.
+- `receive_output` keeps the job of turning one receive result into the existing three outcomes
+  and texts. It takes the `Result<io::Result<CapturedOutput>, RecvTimeoutError>` and no longer
+  takes the receiver or the deadline. It may be renamed `captured` if that reads better.
+- `collect_command_output` keeps its signature and calls
+  `drain_output(receivers, Instant::now, Receiver::recv_timeout)`, with the two functions passed
+  by name, not wrapped in closures.
+
+**Test** (in the existing `mod tests`): `both_pipes_share_one_one_second_drain_deadline`. A fake
+clock is a start instant ten seconds in the past (`Instant::now().checked_sub(..)`, failing the
+test if there is none) plus a `Cell<Duration>`, so that a mutant reading the real clock cannot
+match it. The fake `receive` records the wait it was given, advances the cell by a scripted time
+and returns a scripted result. Two cases in the one test:
+
+1. stdout arrives (bytes `out`) after 400 ms, stderr then times out: the waits are the literals
+   `[1 s, 600 ms]`, the stdout result carries `out`, the stderr result is the
+   `left its output pipe open` error.
+2. stdout times out after 1.2 s: the waits are `[1 s, 0]` and both results are that error.
+
+No sleeping and no elapsed-time assertion. `CapturedOutput` has no `Debug`, so match the results
+(as the existing test does) rather than `unwrap_err`. Pass the fake closures inline and import or
+qualify `mpsc::RecvTimeoutError`. `the_output_drain_deadline_is_one_second` is removed: the
+literals in the new test pin the same value and more.
+
+The test is added and shown to fail to compile before the production change (`drain_output` does
+not exist). The other test in the module and the integration tests are unchanged.
+
+**Mutants** (isolated: unit target only, under section 6's scratch guards; each alone,
+`cargo test --lib agy::tests`; each must fail the new test by an assertion, not a compile error):
+M8 `DRAIN_TIMEOUT` 3 s; M9 `now() + DRAIN_TIMEOUT * 3`; I1 a fresh deadline for stderr; I2 a
+fresh deadline for stderr only when stdout succeeded; M10 `receive` given `DRAIN_TIMEOUT` instead
+of the remaining time; M11 the remaining time computed from `Instant::now()`; M12 the deadline
+computed from `Instant::now()`; M13 the remaining time raised to at least 100 ms.
+
+**Remaining gaps, recorded.** A delay that does not go through the clock or the wait (a sleep in
+`drain_output` or in `collect_command_output`, or a closure around `recv_timeout` where the seam
+is wired) is not seen by the unit test and is caught by the integration test only from about 8 s.
+Computing the deadline at the first wait instead of at entry is not observable, since no work
+lies between them.
+
+**Acceptance.** `cargo test --lib agy::tests` (2 tests), `cargo test --test agy_plugin`,
+`cargo clippy --all-targets -- -D warnings`, `cargo fmt --check`, the mutants above, and no added
+CodeScene finding.
+
+| Claim | Where | Verified |
+| --- | --- | --- |
+| one deadline, stdout then stderr, both waited even when timed out | `collect_command_output` in `src/agy.rs` | read |
+| `receive_output` and `collect_command_output` have no other caller outside `src/agy.rs` | grep of `src` and `tests` | probed |
+| `Receiver::recv_timeout` and `Instant::now` fit the two arguments, and a fake clock yields `[1 s, 600 ms]` | a standalone `rustc` probe of the shape | probed |
+
 ## Review record
 
 Architect: Claude Sonnet 5.6. Consultant: Codex. Developer: Antigravity, Gemini Helium (Medium)
@@ -177,5 +267,7 @@ harness advisor. BLOCKED/amend cycles: 0 (one amendment, after lock, before impl
 | amendment draft | architect | the constant does not pin arithmetic at its use site | measured: `* 3` survives, `* 9` is caught; recorded |
 | tester pass | tester | a separate deadline per pipe survives both targets | recorded in the debt ledger |
 | tester pass | tester | the 5 s support probe timed out once right after a cold build | recorded as an open flake; production timeout unchanged |
+| after the push | owner's assistant | a use-site drain delay of about 3-8 s was caught by the old test and is not now; measured on `47612fc`: the old test fails `Duration::from_secs(1) * 3`, and passes a fresh deadline per pipe | pushed in `dec43b9`; not accepted as a complete flake fix until Amendment 2 is implemented |
+| draft review of Amendment 2 | consultant | a fake clock could share a tick with the real one, one case missed a reset-only-on-success deadline and a wait floor, and the private-test exception did not cover the new test | fake epoch in the past, two cases, exception stated |
 
 No change was made to satisfy CodeScene (98 findings before and after against `origin/develop`).
