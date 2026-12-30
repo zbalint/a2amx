@@ -78,3 +78,13 @@ permanent rejection has no test seam (120 s constant): add a row to `docs/verifi
 | Before the first user message `thread/turns/list` is rejected as not materialized | same | probed |
 | Any lookup error fails `poll` and marks the link down | `src/codex.rs` `settle`, `poll`, `run` | read |
 | A message sent into a running turn appears in that turn's `full` items once the model stream is open; with a model request that never answered it was not yet listed after 3 s | two probes, local model stubs | probed |
+
+## Amendment 1
+
+The daemon's log filter shows only errors unless `RUST_LOG` is set, so §2.4 and §2.5 as written
+log nothing on a default install.
+
+1. Every `warn!` in §2.4 and §2.5 is `tracing::error!`; the `debug!` repeats stay.
+2. The error text in the poll failure lines of §2.5 is bounded and escaped exactly as in §2.4
+   (200 characters, `?` formatting), through one shared helper.
+3. The give-up condition is computed once in `settle`, not once per arm.
