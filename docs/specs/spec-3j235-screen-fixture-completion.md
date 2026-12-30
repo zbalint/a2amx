@@ -46,8 +46,9 @@ Product code. Other fixtures. The tests' assertions and timeouts.
 
 Models: architect and implementer Claude Sonnet 5.6; tester omp, openai-codex/gpt-6.1-terra
 (advisor model not exposed); no developer (test-only change of a few lines made by the
-architect); **no consultant review** (its app-server was unreachable, the request was never
-delivered). BLOCKED/amend cycles: 0.
+architect); consultant codex (model not stated). **The pre-lock consultant review was missed**
+(its app-server was unreachable); the spec was reviewed late, after implementation and before the
+push, and no blocking gap was found. BLOCKED/amend cycles: 0.
 
 | Found at | By | Problem | Resolution |
 | --- | --- | --- | --- |
