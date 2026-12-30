@@ -19,7 +19,6 @@ const POLL: Duration = Duration::from_millis(500);
 // shortcut: a message that never shows up in the thread's items stops blocking the
 // queue after this long; a smarter check would compare against turn completion.
 const RECEIPT_GIVE_UP: Duration = Duration::from_secs(120);
-const ITEMS_PAGE: u32 = 50;
 
 mod launch;
 mod rpc;
@@ -62,6 +61,7 @@ struct Awaiting {
     id: String,
     envelope: String,
     since: Instant,
+    lookup_warned: bool,
 }
 
 /// The private app-server of one session and the channel state derived from it.
@@ -108,6 +108,7 @@ impl Link {
             id: id.to_owned(),
             envelope: envelope.to_owned(),
             since: Instant::now(),
+            lookup_warned: false,
         });
         state.reason = Some("in_flight");
     }
@@ -194,18 +195,24 @@ async fn find_message(
     thread: &str,
     client_id: &str,
 ) -> Result<Option<String>, CallError> {
-    let items = rpc
+    let turns = rpc
         .call(
-            "thread/items/list",
-            json!({"threadId": thread, "limit": ITEMS_PAGE, "sortDirection": "desc"}),
+            "thread/turns/list",
+            json!({
+                "threadId": thread,
+                "limit": 3,
+                "sortDirection": "desc",
+                "itemsView": "full",
+            }),
         )
         .await?;
-    let found = items
+    let found = turns
         .get("data")
         .and_then(Value::as_array)
         .into_iter()
         .flatten()
-        .filter_map(|entry| entry.get("item"))
+        .filter_map(|turn| turn.get("items").and_then(Value::as_array))
+        .flatten()
         .find(|item| {
             item.get("type").and_then(Value::as_str) == Some("userMessage")
                 && item.get("clientId").and_then(Value::as_str) == Some(client_id)
@@ -229,6 +236,11 @@ struct Poller {
     boot: String,
 }
 
+/// Truncates an error message from the app-server so logs stay bounded.
+fn log_error_summary(error: &impl std::fmt::Display) -> String {
+    error.to_string().chars().take(200).collect()
+}
+
 impl Poller {
     /// Runs one poll pass against the app-server and publishes the resulting link state.
     async fn poll(&self, rpc: &mut Option<Rpc>) -> anyhow::Result<()> {
@@ -237,35 +249,57 @@ impl Poller {
             None => rpc.insert(Rpc::connect_endpoint(self.link.endpoint()).await?),
         };
         let observed = observe(connection).await?;
-        let settled = self.settle(connection, &observed).await?;
+        let (settled, drop_connection) = self.settle(connection, &observed).await?;
+        if drop_connection {
+            *rpc = None;
+        }
         self.publish(observed, settled);
         Ok(())
     }
 
-    /// Resolves the awaited receipt; returns `true` when the wait is over (item found or
-    /// give-up elapsed with no hold reason). Kept separate from `publish` because this
-    /// awaits RPC and store calls while `publish` holds the link mutex.
-    async fn settle(&self, rpc: &mut Rpc, observed: &Observed) -> anyhow::Result<bool> {
+    /// Resolves the awaited receipt; returns `(settled, drop_connection)`. Kept separate
+    /// from `publish` because this awaits RPC and store calls while `publish` holds the
+    /// link mutex.
+    async fn settle(&self, rpc: &mut Rpc, observed: &Observed) -> anyhow::Result<(bool, bool)> {
         // Release the link lock before awaiting find_message so the spawned future stays Send.
         let awaiting = {
             let state = self.link.lock();
             state
                 .awaiting
                 .as_ref()
-                .map(|a| (a.id.clone(), a.envelope.clone(), a.since))
+                .map(|a| (a.id.clone(), a.envelope.clone(), a.since, a.lookup_warned))
         };
-        let (Some((id, envelope, since)), Some(thread)) = (&awaiting, &observed.thread) else {
-            return Ok(false);
+        let (Some((id, envelope, since, lookup_warned)), Some(thread)) =
+            (&awaiting, &observed.thread)
+        else {
+            return Ok((false, false));
         };
-        match find_message(rpc, thread, id).await? {
-            Some(text) => {
+        let give_up = since.elapsed() >= RECEIPT_GIVE_UP && observed.reason.is_none();
+        match find_message(rpc, thread, id).await {
+            Ok(Some(text)) => {
                 if text == *envelope {
                     crate::daemon::record_receipt(&self.store, &self.boot, &self.session, id)
                         .await?;
                 }
-                Ok(true)
+                Ok((true, false))
             }
-            None => Ok(since.elapsed() >= RECEIPT_GIVE_UP && observed.reason.is_none()),
+            Ok(None) => Ok((give_up, false)),
+            Err(error) => {
+                let drop_connection = matches!(error, CallError::Transport(_));
+                let detail = log_error_summary(&error);
+                if !lookup_warned {
+                    tracing::error!(thread, message_id = %id, error = ?detail, "Codex receipt lookup failed");
+                    let mut state = self.link.lock();
+                    if let Some(awaiting) = &mut state.awaiting
+                        && awaiting.id == *id
+                    {
+                        awaiting.lookup_warned = true;
+                    }
+                } else {
+                    tracing::debug!(thread, message_id = %id, error = ?detail, "Codex receipt lookup failed");
+                }
+                Ok((give_up, drop_connection))
+            }
         }
     }
 
@@ -306,6 +340,7 @@ pub(crate) async fn run(session: Arc<Session>, link: Arc<Link>, store: Store, bo
         boot,
     };
     let mut rpc: Option<Rpc> = None;
+    let mut poll_warned = false;
     let mut interval = tokio::time::interval(POLL);
     loop {
         interval.tick().await;
@@ -313,10 +348,21 @@ pub(crate) async fn run(session: Arc<Session>, link: Arc<Link>, store: Store, bo
             poller.link.kill();
             return;
         }
-        if let Err(error) = poller.poll(&mut rpc).await {
-            tracing::debug!(%error, "Codex app-server poll failed");
-            rpc = None;
-            poller.mark_down();
+        match poller.poll(&mut rpc).await {
+            Ok(()) => {
+                poll_warned = false;
+            }
+            Err(error) => {
+                let detail = log_error_summary(&error);
+                if !poll_warned {
+                    tracing::error!(error = ?detail, "Codex app-server poll failed");
+                    poll_warned = true;
+                } else {
+                    tracing::debug!(error = ?detail, "Codex app-server poll failed");
+                }
+                rpc = None;
+                poller.mark_down();
+            }
         }
     }
 }

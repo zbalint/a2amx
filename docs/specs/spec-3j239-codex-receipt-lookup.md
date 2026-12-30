@@ -88,3 +88,21 @@ log nothing on a default install.
 2. The error text in the poll failure lines of §2.5 is bounded and escaped exactly as in §2.4
    (200 characters, `?` formatting), through one shared helper.
 3. The give-up condition is computed once in `settle`, not once per arm.
+
+## Review record
+
+Models: architect Claude Sonnet 5.6; consultant Codex (a2amx-consultant, model not stated);
+developer Antigravity CLI, Gemini Helium (Medium), planning and advisor models not stated; tester
+OMP, `openai-codex/gpt-6.1-terra`, other model slots not stated. BLOCKED/amend cycles: 0.
+
+| Found in | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| before the draft | architect | The poller's `thread/items/list` is unsupported by Codex 0.180.0; the test fake served it, so tests stayed green | this spec |
+| draft review | consultant | The draft promised more than it isolates (other failures can still hold a session; 120 s is not a deadline; no thread id is kept) | §4 lists the exclusions |
+| draft review | consultant | Tests could pass without any failed lookup happening, and could not tell a kept connection from a new one | lookup count and connection count in §3 |
+| draft review | consultant | A transition-only log would miss a server that never worked; server error text would be logged raw | §2.4, §2.5 |
+| draft review | consultant | A message steered into a running turn was unverified | probed before lock |
+| architect review | architect | The spec asked for `warn!`, which the default log filter drops; the consultant review missed it too | Amendment 1 |
+| tester pass | tester | Keeping a dead connection after a transport failure survived the tests | the fake counts requests after close |
+| tester pass | tester | Limit 2 survived; the second-newest test could pass with a newest-only lookup | third-newest turn inserted under one lock |
+| tester pass | tester | Log levels and the 200-character bound have no test | verification debt |

@@ -38,13 +38,22 @@ struct Thread {
     updated_at: i64,
 }
 
+struct FakeTurn {
+    thread: String,
+    items: Vec<Value>,
+}
+
 #[derive(Default)]
 struct State {
     threads: Vec<Thread>,
-    items: Vec<(String, Value)>,
+    turns: Vec<FakeTurn>,
     turn_starts: Vec<TurnStart>,
     auto_enter: bool,
     reject_turns: Option<String>,
+    reject_turns_list: Option<String>,
+    close_on_turns_list: bool,
+    turns_lookups: usize,
+    requests_after_close: usize,
     connections: usize,
     oversize: Option<Oversize>,
     header_drop: Option<HeaderDrop>,
@@ -109,13 +118,55 @@ impl FakeCodex {
         self.state.lock().unwrap().reject_turns = Some(message.to_owned());
     }
 
+    /// Makes `thread/turns/list` fail with this JSON-RPC error message, or restores it.
+    pub fn reject_turns_list(&self, message: Option<&str>) {
+        self.state.lock().unwrap().reject_turns_list = message.map(str::to_owned);
+    }
+
+    /// Makes `thread/turns/list` close the connection without answering.
+    pub fn close_on_turns_list(&self, on: bool) {
+        self.state.lock().unwrap().close_on_turns_list = on;
+    }
+
+    pub fn turns_lookups(&self) -> usize {
+        self.state.lock().unwrap().turns_lookups
+    }
+
+    pub fn requests_after_close(&self) -> usize {
+        self.state.lock().unwrap().requests_after_close
+    }
+
     /// Puts a user message into the thread as the harness would after accepting it.
     pub fn enter(&self, thread: &str, client_id: &str, text: &str) {
-        self.state
-            .lock()
-            .unwrap()
-            .items
-            .push((thread.to_owned(), user_message(client_id, text)));
+        self.state.lock().unwrap().turns.push(FakeTurn {
+            thread: thread.to_owned(),
+            items: vec![user_message(client_id, text)],
+        });
+    }
+
+    /// Puts a user message after another item, followed by two newer turns, under one lock.
+    pub fn enter_in_third_newest_turn(&self, thread: &str, client_id: &str, text: &str) {
+        let mut state = self.state.lock().unwrap();
+        state.turns.push(FakeTurn {
+            thread: thread.to_owned(),
+            items: vec![
+                json!({
+                    "type": "agentMessage",
+                    "id": format!("item-before-{client_id}"),
+                    "text": "earlier output",
+                }),
+                user_message(client_id, text),
+            ],
+        });
+        for index in 1..=2 {
+            state.turns.push(FakeTurn {
+                thread: thread.to_owned(),
+                items: vec![user_message(
+                    &format!("other-{index}"),
+                    &format!("newer turn {index}"),
+                )],
+            });
+        }
     }
 
     pub fn turn_starts(&self) -> Vec<TurnStart> {
@@ -174,6 +225,24 @@ async fn serve(mut stream: UnixStream, state: Arc<Mutex<State>>) {
             continue;
         };
         let method = request["method"].as_str().unwrap_or_default().to_owned();
+        if method == "thread/turns/list" {
+            let close = {
+                let mut guard = state.lock().unwrap();
+                if guard.close_on_turns_list {
+                    guard.turns_lookups += 1;
+                    true
+                } else {
+                    false
+                }
+            };
+            if close {
+                let _ = stream.shutdown().await;
+                while read_message(&mut stream).await.is_some() {
+                    state.lock().unwrap().requests_after_close += 1;
+                }
+                return;
+            }
+        }
         let response = match answer(&state, &method, &request["params"]) {
             Ok(result) => json!({"id": id, "result": result}),
             Err(message) => json!({"id": id, "error": {"code": -32600, "message": message}}),
@@ -213,14 +282,32 @@ fn answer(state: &Mutex<State>, method: &str, params: &Value) -> Result<Value, S
                 "updatedAt": thread.updated_at,
             }}))
         }
-        "thread/items/list" => {
+        "thread/turns/list" => {
+            state.turns_lookups += 1;
+            if let Some(message) = &state.reject_turns_list {
+                return Err(message.clone());
+            }
             let wanted = params["threadId"].as_str().unwrap_or_default();
+            let full = params["itemsView"].as_str() == Some("full");
+            let limit = params["limit"]
+                .as_u64()
+                .and_then(|n| usize::try_from(n).ok())
+                .unwrap_or(usize::MAX);
             let data: Vec<Value> = state
-                .items
+                .turns
                 .iter()
+                .enumerate()
                 .rev()
-                .filter(|(thread, _)| thread == wanted)
-                .map(|(_, item)| json!({"turnId": "turn-1", "item": item}))
+                .filter(|(_, turn)| turn.thread == wanted)
+                .take(limit)
+                .map(|(index, turn)| {
+                    let items = if full { turn.items.clone() } else { Vec::new() };
+                    json!({
+                        "id": format!("turn-{}", index + 1),
+                        "items": items,
+                        "status": "completed",
+                    })
+                })
                 .collect();
             Ok(json!({"data": data, "nextCursor": null, "backwardsCursor": null}))
         }
@@ -243,7 +330,10 @@ fn answer(state: &Mutex<State>, method: &str, params: &Value) -> Result<Value, S
                 text: text.clone(),
             });
             if state.auto_enter {
-                state.items.push((thread, user_message(&client_id, &text)));
+                state.turns.push(FakeTurn {
+                    thread,
+                    items: vec![user_message(&client_id, &text)],
+                });
             }
             Ok(json!({"turn": {"id": "turn-1", "items": [], "status": "inProgress"}}))
         }

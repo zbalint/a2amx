@@ -256,3 +256,80 @@ async fn an_open_approval_outranks_in_flight_as_the_hold_reason() {
 async fn idle_polls_keep_one_app_server_connection() {
     assert_stable_connection_after_submit(|_| {}).await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_rejected_receipt_lookup_keeps_the_connection_and_holds_in_flight() {
+    let case = Case::start_with(|fake| {
+        fake.set_threads(&[("thread-1", idle())]);
+        fake.reject_turns_list(Some("thread/turns/list is unavailable"));
+    })
+    .await;
+    let first = case.send().await;
+    case.wait_state(&first, "submitted").await;
+    let connections_before = case.fake.connections();
+    let lookups_before = case.fake.turns_lookups();
+    let second = case.send().await;
+    common::eventually(|| async {
+        (case.fake.turns_lookups() >= lookups_before + 3).then_some(())
+    })
+    .await;
+    let held = case.status(&second).await;
+    assert_eq!(held.state, "pending");
+    assert_eq!(held.hold_reason.as_deref(), Some("in_flight"));
+    assert_eq!(case.fake.connections(), connections_before);
+    assert_eq!(case.fake.turn_starts().len(), 1);
+    case.fake.reject_turns_list(None);
+    case.fake.enter("thread-1", "m_1", ENVELOPE_TEXT);
+    case.wait_state(&second, "submitted").await;
+    assert_eq!(
+        case.status(&first).await.evidence.as_deref(),
+        Some("native_receipt")
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_closed_receipt_lookup_reconnects_and_holds_in_flight() {
+    let case = Case::start_with(|fake| {
+        fake.set_threads(&[("thread-1", idle())]);
+        fake.close_on_turns_list(true);
+    })
+    .await;
+    let first = case.send().await;
+    case.wait_state(&first, "submitted").await;
+    let connections_before = case.fake.connections();
+    let lookups_before = case.fake.turns_lookups();
+    let second = case.send().await;
+    common::eventually(|| async {
+        (case.fake.turns_lookups() >= lookups_before + 3).then_some(())
+    })
+    .await;
+    let held = case.status(&second).await;
+    assert_eq!(held.state, "pending");
+    assert_eq!(held.hold_reason.as_deref(), Some("in_flight"));
+    assert!(case.fake.connections() > connections_before);
+    assert_eq!(case.fake.requests_after_close(), 0);
+    assert_eq!(case.fake.turn_starts().len(), 1);
+    case.fake.close_on_turns_list(false);
+    case.fake.enter("thread-1", "m_1", ENVELOPE_TEXT);
+    case.wait_state(&second, "submitted").await;
+    assert_eq!(
+        case.status(&first).await.evidence.as_deref(),
+        Some("native_receipt")
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_receipt_in_the_third_newest_turn_after_another_item_still_confirms() {
+    let case = Case::start_with(|fake| fake.set_threads(&[("thread-1", idle())])).await;
+    let first = case.send().await;
+    case.wait_state(&first, "submitted").await;
+    let second = case.send().await;
+    case.wait_reason(&second, "in_flight").await;
+    case.fake
+        .enter_in_third_newest_turn("thread-1", "m_1", ENVELOPE_TEXT);
+    case.wait_state(&second, "submitted").await;
+    assert_eq!(
+        case.status(&first).await.evidence.as_deref(),
+        Some("native_receipt")
+    );
+}
