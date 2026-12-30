@@ -46,3 +46,19 @@ which are also load-sensitive and stay listed in backlog I35.
 | The reconnect test fails with a delayed second handshake | `tests/discord/gateway_session.rs` | probed |
 | Backoff is `base * 2^exponent`, capped, without jitter | `src/chat_ws.rs:30-34` | read |
 | `run_cli` returns the screen text of a CLI run | `tests/attach_cli/main.rs:34-39` | read |
+
+## Review record
+
+Models: architect and implementer Claude Sonnet 5.6; consultant codex (model not stated); tester
+omp, openai-codex/gpt-6.1-terra (planning and advisor models not exposed); no developer (test-only
+change made by the architect). BLOCKED/amend cycles: 0.
+
+| Found at | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| draft review | consultant | A constant backoff with a slow third connection passes the 20/40 ms floors | Base raised to 100 ms, floors 100/200 ms; the limit is stated in §2 |
+| draft review | consultant | A substring match for `ready` could match other text, and a failed `screen` call was not checked | Trimmed line equal to `ready`, exit 0 required |
+| tester pass | tester | A constant backoff with delayed second and third Hello (150 and 120 ms) passes the new test and failed the old one | Accepted as §2 states: it needs a mutant and two delays at once; a delay never fails correct code |
+
+Checks: before the change the attach test failed with a delayed child and the reconnect test with a
+delayed second Hello; after it both pass; a constant backoff fails the new test. Architect: fmt,
+clippy, `cargo test` (2420 passed, 0 failed, 3 ignored). Change tag: engineering.

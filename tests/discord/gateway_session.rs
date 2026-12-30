@@ -205,7 +205,7 @@ async fn gateway_4007_and_4009_clear_session_and_grow_identify_gaps() {
     .await;
     let mut config = DiscordConfig::new("token".into(), "123".into());
     config.gateway_url = fake.url.clone();
-    config.reconnect_base = Duration::from_millis(20);
+    config.reconnect_base = Duration::from_millis(100);
     config.identify_gap = Duration::from_millis(1);
     config.stable_after = Duration::from_secs(30);
     let discord = Discord::new(config);
@@ -217,11 +217,9 @@ async fn gateway_4007_and_4009_clear_session_and_grow_identify_gaps() {
     assert!(fatal.0.contains("4004"));
     assert_eq!(*ops.lock().unwrap(), vec![2, 2, 2]);
     let times = identifies.lock().unwrap();
-    assert!(times[1].duration_since(times[0]) >= Duration::from_millis(20));
-    assert!(
-        times[2].duration_since(times[1])
-            > times[1].duration_since(times[0]) + Duration::from_millis(5)
-    );
+    // Lower bounds only: a late connection may stretch either gap.
+    assert!(times[1].duration_since(times[0]) >= Duration::from_millis(100));
+    assert!(times[2].duration_since(times[1]) >= Duration::from_millis(200));
 }
 
 async fn resume_after_dispatch(dispatch: serde_json::Value) -> serde_json::Value {

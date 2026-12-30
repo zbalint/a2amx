@@ -174,6 +174,17 @@ async fn attach_does_not_capture_session_already_in_drag_mode() -> anyhow::Resul
         ],
     )?;
     assert_eq!(code, 0);
+    // Attach only after the daemon has read the mode, which the child writes before `ready`.
+    let deadline = std::time::Instant::now() + WAIT;
+    loop {
+        let (screen, code) = run_cli(dir.path(), &["screen", "s1"])?;
+        assert_eq!(code, 0, "screen failed: {screen}");
+        if screen.lines().any(|line| line.trim() == "ready") {
+            break;
+        }
+        assert!(std::time::Instant::now() < deadline, "no ready: {screen}");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
 
     let mut attached = PtyHarness::spawn(&cli_args(dir.path(), &["attach", "s1"]), dir.path())?;
     attached.wait_for_text("ready", WAIT)?;
