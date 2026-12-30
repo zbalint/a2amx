@@ -32,6 +32,8 @@ fn team_reset_file_resets_sessions_in_file_order() {
         ),
     );
 
+    wait_for_reset_gate(&daemon.home, "config-alpha");
+    wait_for_reset_gate(&daemon.home, "config-beta");
     let reset = run(
         &daemon.home,
         &["team", "reset", "--file", file.as_str(), "--yes"],
@@ -85,6 +87,7 @@ fn team_reset_reports_missing_and_exited_before_resetting_ready() {
     );
     assert!(started.status.success(), "stderr: {}", stderr(&started));
     let file_arg = file.to_str().unwrap();
+    wait_for_reset_gate(&daemon.home, "config-ready");
     let reset = run(
         &daemon.home,
         &["team", "reset", "--file", file_arg, "--yes"],
@@ -114,6 +117,8 @@ fn team_reset_continues_after_a_not_ready_session_and_fails() {
             composer_session("last", &fixture)
         ),
     );
+    wait_for_reset_gate(&daemon.home, "config-first");
+    wait_for_reset_gate(&daemon.home, "config-last");
     let reset = run(
         &daemon.home,
         &["team", "reset", "--file", file.as_str(), "--yes"],
@@ -142,6 +147,7 @@ fn team_reset_except_leaves_the_named_session_untouched() {
             composer_session("reset", &fixture)
         ),
     );
+    wait_for_reset_gate(&daemon.home, "config-reset");
     let reset = run(
         &daemon.home,
         &[
@@ -212,6 +218,8 @@ fn team_reset_accepts_explicit_names_and_rejects_file_name_mix() {
         ]);
     }
 
+    wait_for_reset_gate(&daemon.home, "alpha");
+    wait_for_reset_gate(&daemon.home, "beta");
     let reset = run(&daemon.home, &["team", "reset", "alpha", "beta", "--yes"]);
     assert!(
         reset.status.success(),

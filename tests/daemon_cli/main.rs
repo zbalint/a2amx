@@ -115,6 +115,11 @@ fn assert_reset_attempt_logged(home: &Path, outcome: Option<&str>, step: &str) {
     );
 }
 
+/// A reset sent before the composer turned bracketed paste on is refused as `not_ready`.
+fn wait_for_reset_gate(home: &Path, session: &str) {
+    screen_contains_until(home, &["explain", session], "reset: gate open");
+}
+
 fn fake_reset_composer(dir: &Path) -> PathBuf {
     let path = dir.join("fake-reset-composer.py");
     std::fs::write(

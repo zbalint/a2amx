@@ -47,6 +47,7 @@ fn reset_uses_default_clear_sequence() {
         "-u",
         fixture.to_str().unwrap(),
     ]);
+    wait_for_reset_gate(&daemon.home, "worker");
     let reset = run(&daemon.home, &["reset", "worker"]);
     assert!(
         reset.status.success(),
@@ -146,6 +147,7 @@ fn reset_times_out_when_second_step_stays_not_ready() {
         "-u",
         fixture.to_str().unwrap(),
     ]);
+    wait_for_reset_gate(&daemon.home, "worker");
     let reset = run(&daemon.home, &["reset", "worker"]);
     assert!(
         !reset.status.success(),
@@ -216,6 +218,7 @@ fn reset_runs_configured_steps_in_order() {
         "-u",
         fixture.to_str().unwrap(),
     ]);
+    wait_for_reset_gate(&daemon.home, "worker");
     let reset = run(&daemon.home, &["reset", "worker"]);
     assert!(
         reset.status.success(),
@@ -344,6 +347,7 @@ fn reset_rejects_a_concurrent_request_as_busy() {
         "-u",
         fixture.to_str().unwrap(),
     ]);
+    wait_for_reset_gate(&daemon.home, "worker");
     let first = a2amx(&daemon.home, &["reset", "worker"])
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())

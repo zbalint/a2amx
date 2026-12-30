@@ -2,7 +2,8 @@
 
 ## 0. Status
 
-LOCKED. Scope: `tests/daemon_cli/reset.rs` and `tests/daemon_cli/team_reset.rs`. No product code. Main checkout, branch `develop`, context
+LOCKED. Scope: `tests/daemon_cli/reset.rs`, `tests/daemon_cli/team_reset.rs` and the shared
+`wait_for_reset_gate` helper in `tests/daemon_cli/main.rs`. No product code. Main checkout, branch `develop`, context
 `a2amx-flake-repro-2026-12-29`.
 
 ## 1. Why
@@ -50,3 +51,17 @@ Product code, deadlines, assertions, the fixtures' behaviour.
 | A ready generic session's `explain` contains `reset: gate open` | `tests/daemon_cli` `ready_generic_explain_reports_state_and_open_reset_gate` | read (test name) |
 | `team up --detach` does not wait for the gate, and `team reset` runs its sessions one after another | `src/commands/team.rs:685-739,805-810,883-902` | read by the consultant |
 | `explain` and the reset submission use the same gate decision; nothing is reserved by the preview | `src/daemon/views.rs:192-204`, `src/session/reset.rs:123-178` | read by the consultant |
+
+## Review record
+
+Models: architect Claude Sonnet 5.6; consultant Codex (model not reported); no developer (the
+architect made the test-only change); tester OMP openai-codex/gpt-6.1-terra, other slots not
+available. BLOCKED/amend cycles: 0.
+
+| found at | by | problem | resolution |
+| --- | --- | --- | --- |
+| draft review | consultant | "every test expecting a reset" left the sites to judgment; a wait in the draft test would have dropped its coverage or hung | sites listed one by one |
+| tester pass | tester | the architect's assignment said the wait helper returns on timeout; it panics | no change to the diff |
+| architect review | architect | the same five-line wait was pasted 12 times | `wait_for_reset_gate` (engineering) |
+
+With 2 s sleeps in both composers 9 reset tests failed before the change and all 21 passed after.
