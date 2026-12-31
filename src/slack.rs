@@ -12,10 +12,48 @@ pub use watch::{Watch, valid_socket_url};
 
 const MAX_LIST_PAGES: usize = 50;
 
+#[derive(Clone, PartialEq, Eq)]
+pub struct BotToken(String);
+
+impl BotToken {
+    pub fn new(value: String) -> Self {
+        Self(value)
+    }
+
+    pub fn expose(&self) -> &str {
+        &self.0
+    }
+}
+
+impl fmt::Debug for BotToken {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("BotToken")
+    }
+}
+
+#[derive(Clone, PartialEq, Eq)]
+pub struct AppToken(String);
+
+impl AppToken {
+    pub fn new(value: String) -> Self {
+        Self(value)
+    }
+
+    pub fn expose(&self) -> &str {
+        &self.0
+    }
+}
+
+impl fmt::Debug for AppToken {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("AppToken")
+    }
+}
+
 #[derive(Clone)]
 pub struct SlackConfig {
-    pub bot_token: String,
-    pub app_token: String,
+    pub bot_token: BotToken,
+    pub app_token: AppToken,
     pub workspace_id: String,
     pub api_base: String,
     pub request_timeout: Duration,
@@ -29,7 +67,7 @@ pub struct SlackConfig {
 }
 
 impl SlackConfig {
-    pub fn new(bot_token: String, app_token: String, workspace_id: String) -> Self {
+    pub fn new(bot_token: BotToken, app_token: AppToken, workspace_id: String) -> Self {
         Self {
             bot_token,
             app_token,
@@ -182,7 +220,7 @@ impl Slack {
     }
 
     fn auth_test_blocking(&self) -> Result<Identity, SlackError> {
-        let value = self.call(&self.config.bot_token, "auth.test", &[])?;
+        let value = self.call(self.config.bot_token.expose(), "auth.test", &[])?;
         let team_id = value
             .get("team_id")
             .and_then(Value::as_str)
@@ -224,7 +262,7 @@ impl Slack {
         if let Some(next) = cursor {
             form.push(("cursor", next));
         }
-        self.call(&self.config.bot_token, "conversations.list", &form)
+        self.call(self.config.bot_token.expose(), "conversations.list", &form)
     }
 
     fn find_channel_blocking(&self, name: &str) -> Result<Option<String>, SlackError> {
@@ -250,7 +288,7 @@ impl Slack {
 
     fn create_channel_blocking(&self, name: &str) -> Result<String, SlackError> {
         let value = self.call(
-            &self.config.bot_token,
+            self.config.bot_token.expose(),
             "conversations.create",
             &[("name", name), ("is_private", "false")],
         )?;
@@ -283,7 +321,7 @@ impl Slack {
 
     fn post_message(&self, channel_id: &str, text: &str) -> Result<(), SlackError> {
         let _ = self.call(
-            &self.config.bot_token,
+            self.config.bot_token.expose(),
             "chat.postMessage",
             &[
                 ("channel", channel_id),
@@ -299,7 +337,7 @@ impl Slack {
     }
 
     fn open_connection_blocking(&self) -> Result<String, SlackError> {
-        let value = self.call(&self.config.app_token, "apps.connections.open", &[])?;
+        let value = self.call(self.config.app_token.expose(), "apps.connections.open", &[])?;
         let url = value
             .get("url")
             .and_then(Value::as_str)

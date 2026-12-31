@@ -215,7 +215,7 @@ async fn rest_rejects_path_injection_and_oversized_text_without_requests() {
 #[tokio::test]
 async fn rest_rejects_invalid_guild_without_requests() {
     let fake = http_fake(Vec::new());
-    let mut config = DiscordConfig::new("token".into(), "guild/escape".into());
+    let mut config = DiscordConfig::new(Token::new("token".into()), "guild/escape".into());
     config.api_base = fake.base.clone();
     let discord = Discord::new(config);
     assert_eq!(
@@ -240,7 +240,7 @@ async fn rest_rejects_invalid_guild_without_requests() {
 #[tokio::test]
 async fn rest_status_error_does_not_echo_token_or_response_body() {
     let fake = http_fake(vec![HttpReply::text(401, "body contains test-token")]);
-    let mut config = DiscordConfig::new("test-token".into(), "123".into());
+    let mut config = DiscordConfig::new(Token::new("test-token".into()), "123".into());
     config.api_base = fake.base.clone();
     let discord = Discord::new(config);
     let error = discord.send("1", "text").await.unwrap_err();
@@ -276,7 +276,7 @@ async fn rest_retries_rate_limits_with_body_value_and_cap_and_stops_at_three() {
         HttpReply::json(429, json!({"retry_after":1.0,"global":false})),
         HttpReply::json(429, json!({"retry_after":0.001,"global":false})),
     ]);
-    let mut config = DiscordConfig::new("token".into(), "123".into());
+    let mut config = DiscordConfig::new(Token::new("token".into()), "123".into());
     config.api_base = fake.base.clone();
     config.max_retry_wait = Duration::from_millis(50);
     let discord = Discord::new(config);
@@ -296,7 +296,7 @@ async fn rest_429_huge_retry_value_is_bounded_without_panic() {
         HttpReply::json(429, json!({"retry_after":1e300})),
         HttpReply::json(200, json!({"id":"1"})),
     ]);
-    let mut config = DiscordConfig::new("token".into(), "123".into());
+    let mut config = DiscordConfig::new(Token::new("token".into()), "123".into());
     config.api_base = fake.base.clone();
     config.max_retry_wait = Duration::from_millis(2);
     let discord = Discord::new(config);
@@ -313,7 +313,7 @@ async fn rest_timeout_and_response_limit_are_errors() {
         headers: Vec::new(),
         silent: true,
     }]);
-    let mut config = DiscordConfig::new("token".into(), "123".into());
+    let mut config = DiscordConfig::new(Token::new("token".into()), "123".into());
     config.api_base = silent.base.clone();
     config.request_timeout = Duration::from_millis(100);
     let discord = Discord::new(config);
@@ -348,7 +348,7 @@ async fn rest_429_prefers_the_body_value_over_the_retry_after_header() {
         },
         HttpReply::json(200, json!({"id": "1"})),
     ]);
-    let mut config = DiscordConfig::new("token".into(), "123".into());
+    let mut config = DiscordConfig::new(Token::new("token".into()), "123".into());
     config.api_base = fake.base.clone();
     config.max_retry_wait = Duration::from_secs(1);
     let discord = Discord::new(config);

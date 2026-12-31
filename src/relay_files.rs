@@ -18,15 +18,31 @@ pub enum TokenKind {
     App,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Credentials {
+    Discord(crate::discord::Token),
+    Slack {
+        bot: crate::slack::BotToken,
+        app: crate::slack::AppToken,
+    },
+}
+
 #[derive(Debug, Clone)]
 pub struct Loaded {
     pub layout: Layout,
-    pub provider: Provider,
-    pub token: String,
-    pub app_token: Option<String>,
+    pub credentials: Credentials,
     pub workspace_id: String,
     pub config: crate::config::GatewaySettings,
     pub pairing: Option<Pairing>,
+}
+
+impl Loaded {
+    pub fn provider(&self) -> Provider {
+        match self.credentials {
+            Credentials::Discord(_) => Provider::Discord,
+            Credentials::Slack { .. } => Provider::Slack,
+        }
+    }
 }
 
 pub fn token_files(layout: &Layout, provider: Provider) -> Vec<PathBuf> {
@@ -74,12 +90,14 @@ pub fn load(home: &Path) -> anyhow::Result<Loaded> {
     }
     let loaded_config = crate::config::load_gateway(&layout)?;
     let paths = token_files(&layout, loaded_config.provider);
-    let (token, app_token) = match loaded_config.provider {
-        Provider::Discord => (read_token_file(&paths[0], None)?, None),
-        Provider::Slack => (
-            read_token_file(&paths[0], Some("xoxb-"))?,
-            Some(read_token_file(&paths[1], Some("xapp-"))?),
-        ),
+    let credentials = match loaded_config.provider {
+        Provider::Discord => Credentials::Discord(crate::discord::Token::new(read_token_file(
+            &paths[0], None,
+        )?)),
+        Provider::Slack => Credentials::Slack {
+            bot: crate::slack::BotToken::new(read_token_file(&paths[0], Some("xoxb-"))?),
+            app: crate::slack::AppToken::new(read_token_file(&paths[1], Some("xapp-"))?),
+        },
     };
     let config_path = layout.gateway_config();
     let workspace_id = loaded_config.workspace_id.clone().ok_or_else(|| {
@@ -112,9 +130,7 @@ pub fn load(home: &Path) -> anyhow::Result<Loaded> {
     };
     Ok(Loaded {
         layout,
-        provider: loaded_config.provider,
-        token,
-        app_token,
+        credentials,
         workspace_id,
         config: loaded_config.settings,
         pairing,

@@ -97,3 +97,18 @@ reading, error text, config keys or the wire.
 | discord token uses | `discord.rs:263`, `discord/watch.rs:266,283` | read (rg) |
 | typing the token alone clears discord's finding; slack's stays | scratch copy, `cs check` | probed |
 | the value test can tell bot from app; the prefix test cannot see a swap after the reads | `tests/relay/config_loading.rs:280-318` | read (consultant) |
+
+## Review record
+
+Models: architect Claude Sonnet 5.6; consultant Codex (GPT-6); developer Antigravity CLI, Gemini Helium
+(Medium); tester OMP, opencode-go/deepseek-v4.1-flash.
+
+BLOCKED/amend cycles: 0.
+
+| Found at | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| Design consult | consultant | typing only the constructors, or `From<String>` conversions, would leave the swap; `Loaded` derived `Debug` over raw tokens | types built where the files are read, no conversions, redacted `Debug` (engineering) |
+| Draft review | consultant | the acceptance grep missed both Slack fields; the mutants were not isolated and a field swap after wrapping would not compile; a full-value absence check alone would pass a partial leak | §2, §4 and §7 amended before lock |
+
+Implementation, tester pass and architect review: no problem found. Six mutants killed, no survivor.
+CodeScene from `origin/develop`: no added finding (91 to 90); `src/slack.rs` keeps its file-level finding.

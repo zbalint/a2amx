@@ -22,7 +22,7 @@ async fn gateway_reconnect_backoff_is_capped() {
         }
     })
     .await;
-    let mut config = DiscordConfig::new("token".into(), "123".into());
+    let mut config = DiscordConfig::new(Token::new("token".into()), "123".into());
     config.gateway_url = fake.url.clone();
     config.reconnect_base = Duration::from_millis(50);
     config.reconnect_max = Duration::from_millis(70);
@@ -69,7 +69,7 @@ async fn gateway_silent_hello_times_out_and_reconnects() {
         }
     })
     .await;
-    let mut config = DiscordConfig::new("token".into(), "123".into());
+    let mut config = DiscordConfig::new(Token::new("token".into()), "123".into());
     config.gateway_url = fake.url.clone();
     config.request_timeout = Duration::from_millis(50);
     config.reconnect_base = Duration::from_millis(1);
@@ -135,7 +135,7 @@ async fn gateway_zombie_close_uses_code_4000() {
         }
     })
     .await;
-    let mut config = DiscordConfig::new("token".into(), "123".into());
+    let mut config = DiscordConfig::new(Token::new("token".into()), "123".into());
     config.gateway_url = fake.url.clone();
     config.reconnect_base = Duration::from_millis(1);
     config.identify_gap = Duration::from_millis(1);

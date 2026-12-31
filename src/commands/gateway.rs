@@ -121,20 +121,15 @@ pub(super) async fn run_gateway_stop(home: &Path) -> anyhow::Result<std::process
 
 pub(super) async fn run_gateway(home: PathBuf, pair: bool, pair_only: bool) -> anyhow::Result<()> {
     let loaded = crate::relay::load(&home)?;
-    match loaded.provider {
-        Provider::Discord => {
-            let mut discord = DiscordConfig::new(loaded.token.clone(), loaded.workspace_id.clone());
+    match loaded.credentials.clone() {
+        relay_files::Credentials::Discord(token) => {
+            let mut discord = DiscordConfig::new(token, loaded.workspace_id.clone());
             discord.api_base = loaded.config.api_base.clone();
             discord.gateway_url = loaded.config.gateway_url.clone();
             run_with_provider(loaded, Discord::new(discord), pair, pair_only).await
         }
-        Provider::Slack => {
-            let app_token = loaded
-                .app_token
-                .clone()
-                .ok_or_else(|| anyhow!("internal error: missing Slack app token"))?;
-            let mut config =
-                SlackConfig::new(loaded.token.clone(), app_token, loaded.workspace_id.clone());
+        relay_files::Credentials::Slack { bot, app } => {
+            let mut config = SlackConfig::new(bot, app, loaded.workspace_id.clone());
             config.allowed_bots = loaded.config.allowed_bots.clone();
             let chat = Slack::new(config);
             if !pair_only {

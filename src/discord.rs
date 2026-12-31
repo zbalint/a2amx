@@ -9,9 +9,28 @@ use crate::chat_http::{self, Call, Failure};
 mod watch;
 pub use watch::Watch;
 
+#[derive(Clone, PartialEq, Eq)]
+pub struct Token(String);
+
+impl Token {
+    pub fn new(value: String) -> Self {
+        Self(value)
+    }
+
+    pub fn expose(&self) -> &str {
+        &self.0
+    }
+}
+
+impl fmt::Debug for Token {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Token")
+    }
+}
+
 #[derive(Clone)]
 pub struct DiscordConfig {
-    pub token: String,
+    pub token: Token,
     pub guild_id: String,
     pub api_base: String,
     pub gateway_url: String,
@@ -27,7 +46,7 @@ pub struct DiscordConfig {
 }
 
 impl DiscordConfig {
-    pub fn new(token: String, guild_id: String) -> Self {
+    pub fn new(token: Token, guild_id: String) -> Self {
         Self {
             token,
             guild_id,
@@ -260,7 +279,7 @@ impl Discord {
 
     fn request(&self, call: Call<'_>, path: &str) -> Result<Value, DiscordError> {
         let url = format!("{}{}", self.config.api_base.trim_end_matches('/'), path);
-        let authorization = format!("Bot {}", self.config.token);
+        let authorization = format!("Bot {}", self.config.token.expose());
         let user_agent = format!(
             "DiscordBot (https://github.com/zbalint/a2amx, {})",
             env!("CARGO_PKG_VERSION")

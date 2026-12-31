@@ -144,7 +144,7 @@ async fn gateway_resume_skips_identify_gap_and_preserves_identify_timestamp() {
         }
     })
     .await;
-    let mut config = DiscordConfig::new("token".into(), "123".into());
+    let mut config = DiscordConfig::new(Token::new("token".into()), "123".into());
     config.gateway_url = fake.url.clone();
     config.reconnect_base = Duration::from_secs(1);
     config.identify_gap = Duration::from_millis(2600);
@@ -205,7 +205,7 @@ async fn gateway_4007_and_4009_clear_session_and_grow_identify_gaps() {
         }
     })
     .await;
-    let mut config = DiscordConfig::new("token".into(), "123".into());
+    let mut config = DiscordConfig::new(Token::new("token".into()), "123".into());
     config.gateway_url = fake.url.clone();
     config.reconnect_base = Duration::from_millis(100);
     config.identify_gap = Duration::from_millis(1);
@@ -254,7 +254,7 @@ async fn resume_after_dispatch(dispatch: serde_json::Value) -> serde_json::Value
         }
     })
     .await;
-    let mut config = DiscordConfig::new("token".into(), "123".into());
+    let mut config = DiscordConfig::new(Token::new("token".into()), "123".into());
     config.gateway_url = fake.url.clone();
     config.reconnect_base = Duration::from_millis(1);
     let discord = Discord::new(config);
@@ -316,7 +316,7 @@ async fn gateway_invalid_session_identifies_after_gap_and_fatal_is_persistent() 
             }
         }
     }).await;
-    let mut config = DiscordConfig::new("token".into(), "123".into());
+    let mut config = DiscordConfig::new(Token::new("token".into()), "123".into());
     config.gateway_url = fake.url.clone();
     config.identify_gap = Duration::from_millis(10);
     config.reconnect_base = Duration::from_millis(20);
@@ -379,7 +379,7 @@ async fn gateway_resume_seq_tracks_last_handoff_before_reconnect() {
         }
     })
     .await;
-    let mut config = DiscordConfig::new("token".into(), "123".into());
+    let mut config = DiscordConfig::new(Token::new("token".into()), "123".into());
     config.gateway_url = fake.url.clone();
     config.queue = 1;
     config.reconnect_base = Duration::from_millis(1);

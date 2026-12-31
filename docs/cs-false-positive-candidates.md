@@ -186,8 +186,7 @@ still under "Approved exceptions" are the review's false positives, with its rea
 | E122 | `tests/confine/harness_config.rs:1` file level, Low Cohesion | separate real bwrap write tests from plan-only tests | fixed by spec 3j211 |
 | E123 | `tests/daemon/session_creation.rs:1` file level, Low Cohesion | validation, lifecycle, harness permissions and launch grouped by subject | fixed by spec 3j210 |
 | E125 | `tests/relay/pairing.rs:1` file level, Low Cohesion | CLI pairing process tests separate from state callbacks | fixed by spec 3j211 |
-| E130 | `src/discord.rs:1` file level, String Heavy Function Arguments | token and guild id share a type; named or typed constructor inputs | open |
-| E131 | `src/slack.rs:1` file level, String Heavy Function Arguments | bot token, app token and workspace can be swapped; typed inputs | open |
+| E131 | `src/slack.rs:1` file level, String Heavy Function Arguments | bot token, app token and workspace can be swapped; typed inputs | spec 3j254 typed the two tokens; the rest (channel ids, names, message text, `call`'s token and method) stays. Typing channel ids through `ChatProvider` is a large change for one new protection; exception proposed to bot:majel, 2026-12-31 |
 | E139 | `src/relay_files.rs:1` file level, Overall Code Complexity | token slot, prefix and optional pairing mixed; named credential loader | open; spec 3j216 trial: a token-slot type leaves the finding unless an error message changes or a method exists only to remove a four-line match |
 | E140 | `src/slack/watch.rs:1` file level, Overall Code Complexity | envelope decoding separate from reconnect and ACK lifecycle | fixed by spec 3j216 |
 | E141 | `tests/omp_extension/delivery_receipts.test.mjs:1` file level, Overall Code Complexity | second server in the same test; split callback order from FIFO order | fixed by spec 3j213 |
@@ -316,6 +315,8 @@ is exception E192. The accounting below is of the `1126674` scan, taken before t
 E7 (`Client::attach`, five arguments) was fixed by spec 3j253 on 2026-12-31. The `client` module is an internal
 seam (AGENTS.md, Versioning; `publish = false`), so the earlier note calling the signature change an owner
 proposal was wrong.
+
+E130 (`src/discord.rs`) was fixed by spec 3j254 on 2026-12-31: typed gateway tokens.
 
 ## Accounting of the whole-tree scan at `1126674` (98 findings)
 

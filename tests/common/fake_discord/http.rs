@@ -1,6 +1,6 @@
 #![allow(clippy::expect_used, clippy::unwrap_used, dead_code)]
 
-use a2amx::discord::{Discord, DiscordConfig};
+use a2amx::discord::{Discord, DiscordConfig, Token};
 use serde_json::Value;
 use std::collections::HashMap;
 use std::io::{Read, Write};
@@ -216,7 +216,7 @@ pub fn read_http_request(stream: &mut TcpStream) -> Option<HttpRequest> {
 }
 
 pub fn discord_for_http(fake: &HttpFake) -> Discord {
-    let mut config = DiscordConfig::new("test-token".into(), "123".into());
+    let mut config = DiscordConfig::new(Token::new("test-token".into()), "123".into());
     config.api_base = fake.base.clone();
     config.request_timeout = Duration::from_secs(1);
     Discord::new(config)

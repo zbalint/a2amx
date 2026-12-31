@@ -455,7 +455,7 @@ async fn pair<P: ChatProvider>(
         workspace_id: loaded.workspace_id.clone(),
         user_id: author,
     };
-    relay_files::write_pairing(loaded.layout.root(), loaded.provider, &pairing)?;
+    relay_files::write_pairing(loaded.layout.root(), loaded.provider(), &pairing)?;
     Ok(pairing)
 }
 

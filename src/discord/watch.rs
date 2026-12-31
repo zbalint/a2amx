@@ -263,7 +263,7 @@ where
     if let Some(session) = connection.session.as_ref() {
         let payload = json!({
             "op": 6,
-            "d": {"token": config.token, "session_id": session.id, "seq": session.resume_seq}
+            "d": {"token": config.token.expose(), "session_id": session.id, "seq": session.resume_seq}
         });
         socket
             .send(Message::Text(payload.to_string().into()))
@@ -280,7 +280,7 @@ where
     let payload = json!({
         "op": 2,
         "d": {
-            "token": config.token,
+            "token": config.token.expose(),
             "intents": INTENTS,
             "properties": {"os": "linux", "browser": "a2amx", "device": "a2amx"}
         }

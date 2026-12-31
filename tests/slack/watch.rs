@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use a2amx::gateway::Event;
-use a2amx::slack::{Slack, SlackConfig, Watch};
+use a2amx::slack::{AppToken, BotToken, Slack, SlackConfig, Watch};
 use serde_json::{Value, json};
 use tokio::time::timeout;
 
@@ -16,8 +16,8 @@ use crate::common::fake_discord::{
 
 fn base_config(api_base: &str) -> SlackConfig {
     let mut config = SlackConfig::new(
-        "xoxb-test-token".into(),
-        "xapp-test-token".into(),
+        BotToken::new("xoxb-test-token".into()),
+        AppToken::new("xapp-test-token".into()),
         "T12345678".into(),
     );
     config.api_base = api_base.to_owned();
@@ -26,8 +26,8 @@ fn base_config(api_base: &str) -> SlackConfig {
 
 fn secret_config() -> SlackConfig {
     SlackConfig::new(
-        "xoxb-secret-bot".into(),
-        "xapp-secret-app".into(),
+        BotToken::new("xoxb-secret-bot".into()),
+        AppToken::new("xapp-secret-app".into()),
         "T12345678".into(),
     )
 }

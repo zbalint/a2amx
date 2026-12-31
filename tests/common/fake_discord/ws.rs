@@ -1,6 +1,6 @@
 #![allow(clippy::expect_used, clippy::unwrap_used, dead_code)]
 
-use a2amx::discord::{Discord, DiscordConfig};
+use a2amx::discord::{Discord, DiscordConfig, Token};
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
 use std::time::Duration;
@@ -88,7 +88,7 @@ where
 }
 
 pub fn ws_config(url: &str, guild: &str) -> DiscordConfig {
-    let mut config = DiscordConfig::new("bot-token".into(), guild.into());
+    let mut config = DiscordConfig::new(Token::new("bot-token".into()), guild.into());
     config.gateway_url = url.into();
     config.reconnect_base = Duration::from_millis(1);
     config.identify_gap = Duration::from_millis(1);

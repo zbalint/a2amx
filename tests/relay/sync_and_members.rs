@@ -98,9 +98,10 @@ async fn relay_starts_syncs_control_channel_and_stops() {
         0o600,
     );
     let mut loaded = relay_files::load(home.path()).unwrap();
-    loaded.token = "fake-token".into();
+    let token = a2amx::discord::Token::new("fake-token".into());
+    loaded.credentials = relay_files::Credentials::Discord(token.clone());
     let mut config = discord.discord_config();
-    config.token = loaded.token.clone();
+    config.token = token;
     let (stop_tx, stop_rx) = tokio::sync::oneshot::channel();
     let task = tokio::spawn(run(
         loaded,

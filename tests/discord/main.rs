@@ -3,7 +3,7 @@
 #[path = "../common/mod.rs"]
 mod common;
 
-use a2amx::discord::{ChannelInfo, Discord, DiscordConfig, DiscordError, Fatal};
+use a2amx::discord::{ChannelInfo, Discord, DiscordConfig, DiscordError, Fatal, Token};
 use a2amx::gateway::{Event, MAX_CHAT_CHARS};
 use common::fake_discord::{
     HttpReply, discord_for_http, discord_for_ws, hello, http_fake, next_close_code, next_json,

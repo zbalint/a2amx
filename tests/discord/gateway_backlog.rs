@@ -63,7 +63,7 @@ async fn queue_overflow_closes_with_code_4000_and_reason_event_queue_full() {
         }
     })
     .await;
-    let mut config = DiscordConfig::new("token".into(), "123".into());
+    let mut config = DiscordConfig::new(Token::new("token".into()), "123".into());
     config.gateway_url = fake.url.clone();
     config.queue = 2;
     config.reconnect_base = Duration::from_millis(1);
@@ -109,7 +109,7 @@ async fn run_ignored_dispatch_behind_backlog(ignored_dispatch: Value) -> Value {
         }
     })
     .await;
-    let mut config = DiscordConfig::new("token".into(), "123".into());
+    let mut config = DiscordConfig::new(Token::new("token".into()), "123".into());
     config.gateway_url = fake.url.clone();
     config.queue = 1;
     config.reconnect_base = Duration::from_millis(1);
@@ -398,7 +398,7 @@ async fn backlog_drains_in_arrival_order() {
         }
     })
     .await;
-    let mut config = DiscordConfig::new("token".into(), "123".into());
+    let mut config = DiscordConfig::new(Token::new("token".into()), "123".into());
     config.gateway_url = fake.url.clone();
     config.queue = 2;
     config.reconnect_base = Duration::from_millis(1);

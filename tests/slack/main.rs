@@ -7,7 +7,8 @@ use std::time::{Duration, Instant};
 
 use a2amx::gateway::MAX_CHAT_CHARS;
 use a2amx::slack::{
-    ChannelProblem, Identity, Slack, SlackConfig, SlackError, valid_channel_id, valid_id,
+    AppToken, BotToken, ChannelProblem, Identity, Slack, SlackConfig, SlackError, valid_channel_id,
+    valid_id,
 };
 use common::fake_discord::{HttpFake, HttpReply, http_fake};
 use serde_json::{Value, json};
@@ -48,8 +49,8 @@ fn rate_limited(retry_after: Option<&str>) -> HttpReply {
 
 fn slack_config(fake: &HttpFake) -> SlackConfig {
     let mut config = SlackConfig::new(
-        "test-token".into(),
-        "xapp-test-token".into(),
+        BotToken::new("test-token".into()),
+        AppToken::new("xapp-test-token".into()),
         "T12345678".into(),
     );
     config.api_base = fake.base.clone();

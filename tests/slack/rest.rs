@@ -9,8 +9,8 @@ mod send;
 #[test]
 fn debug_output_redacts_the_token() {
     let config = SlackConfig::new(
-        "xoxb-secret-token".into(),
-        "xapp-secret-token".into(),
+        BotToken::new("xoxb-secret-token".into()),
+        AppToken::new("xapp-secret-token".into()),
         "T12345678".into(),
     );
     let debug = format!("{config:?}");

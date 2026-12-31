@@ -107,7 +107,7 @@ async fn gateway_queue_reads_heartbeats_while_consumer_is_slow() {
         }
     })
     .await;
-    let mut config = DiscordConfig::new("token".into(), "123".into());
+    let mut config = DiscordConfig::new(Token::new("token".into()), "123".into());
     config.gateway_url = fake.url.clone();
     config.queue = 2;
     config.reconnect_base = Duration::from_millis(1);

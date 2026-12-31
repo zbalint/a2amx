@@ -24,7 +24,10 @@ fn load_reads_defaults_and_pairing() {
     assert_eq!(loaded.config.control_channel, "control");
     assert_eq!(loaded.config.max_members, 2);
     assert_eq!(loaded.pairing.as_ref().unwrap().user_id, "456");
-    assert_eq!(loaded.token, "bot-token");
+    assert_eq!(
+        loaded.credentials,
+        relay_files::Credentials::Discord(a2amx::discord::Token::new("bot-token".into()))
+    );
 }
 
 #[test]
@@ -281,9 +284,14 @@ fn slack_load_reads_bot_and_app_token() {
     let home = tempdir().unwrap();
     valid_slack_gateway(home.path());
     let loaded = relay_files::load(home.path()).unwrap();
-    assert_eq!(loaded.provider, a2amx::config::Provider::Slack);
-    assert_eq!(loaded.token, "xoxb-bot-secret");
-    assert_eq!(loaded.app_token.as_deref(), Some("xapp-app-secret"));
+    assert_eq!(loaded.provider(), a2amx::config::Provider::Slack);
+    assert_eq!(
+        loaded.credentials,
+        relay_files::Credentials::Slack {
+            bot: a2amx::slack::BotToken::new("xoxb-bot-secret".into()),
+            app: a2amx::slack::AppToken::new("xapp-app-secret".into()),
+        }
+    );
     assert_eq!(loaded.workspace_id, "T12345678");
 }
 
@@ -387,9 +395,11 @@ fn discord_load_ignores_slack_token_files() {
     write_file(&layout.slack_bot_token(), "not-a-valid-token\n", 0o644);
     write_file(&layout.slack_app_token(), "also-bad\n", 0o644);
     let loaded = relay_files::load(home.path()).unwrap();
-    assert_eq!(loaded.provider, a2amx::config::Provider::Discord);
-    assert_eq!(loaded.token, "bot-token");
-    assert_eq!(loaded.app_token, None);
+    assert_eq!(loaded.provider(), a2amx::config::Provider::Discord);
+    assert_eq!(
+        loaded.credentials,
+        relay_files::Credentials::Discord(a2amx::discord::Token::new("bot-token".into()))
+    );
 }
 
 #[test]
@@ -537,4 +547,32 @@ fn load_order_reads_config_before_tokens_and_bot_before_app() {
     write_file(&layout.slack_bot_token(), "xoxb-bot\n", 0o600);
     let err_app = relay_files::load(home.path()).unwrap_err().to_string();
     assert!(err_app.contains("slack-app.token"), "{err_app}");
+}
+
+#[test]
+fn loaded_debug_redacts_tokens_for_each_provider() {
+    let discord_home = tempdir().unwrap();
+    valid_gateway(discord_home.path());
+    let discord_loaded = relay_files::load(discord_home.path()).unwrap();
+    let discord_debug = format!("{discord_loaded:?}");
+    assert!(!discord_debug.contains("bot-token"), "{discord_debug}");
+
+    let slack_home = tempdir().unwrap();
+    valid_slack_gateway(slack_home.path());
+    let slack_loaded = relay_files::load(slack_home.path()).unwrap();
+    let slack_debug = format!("{slack_loaded:?}");
+    assert!(!slack_debug.contains("xoxb-bot-secret"), "{slack_debug}");
+    assert!(!slack_debug.contains("xapp-app-secret"), "{slack_debug}");
+}
+
+#[test]
+fn token_types_debug_prints_only_type_name() {
+    let discord = a2amx::discord::Token::new("discord-secret".into());
+    assert_eq!(format!("{discord:?}"), "Token");
+
+    let bot = a2amx::slack::BotToken::new("xoxb-secret".into());
+    assert_eq!(format!("{bot:?}"), "BotToken");
+
+    let app = a2amx::slack::AppToken::new("xapp-secret".into());
+    assert_eq!(format!("{app:?}"), "AppToken");
 }

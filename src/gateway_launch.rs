@@ -147,7 +147,7 @@ fn prepare(home: &Path, pair: bool) -> Result<Prepared> {
         bwrap,
         exe,
         resolv_target,
-        provider: loaded.provider,
+        provider: loaded.provider(),
     })
 }
 

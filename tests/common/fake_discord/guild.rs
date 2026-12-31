@@ -1,7 +1,7 @@
 #![allow(clippy::expect_used, clippy::unwrap_used, dead_code)]
 
 use super::http::{HttpReply, HttpRequest, read_http_request, serve_until_stopped, write_reply};
-use a2amx::discord::DiscordConfig;
+use a2amx::discord::{DiscordConfig, Token};
 use futures_util::stream::{SplitSink, SplitStream};
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
@@ -194,7 +194,7 @@ impl FakeDiscord {
 
     pub fn discord_config(&self) -> DiscordConfig {
         let guild_id = self.state.lock().unwrap().guild_id.clone();
-        let mut config = DiscordConfig::new("fake-token".into(), guild_id);
+        let mut config = DiscordConfig::new(Token::new("fake-token".into()), guild_id);
         config.api_base = self.api_base.clone();
         config.gateway_url = self.gateway_url.clone();
         config.request_timeout = Duration::from_secs(1);
