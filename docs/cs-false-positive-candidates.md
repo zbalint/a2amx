@@ -320,12 +320,29 @@ finding was re-read for it.
 
 | Disposition | Findings | Rows |
 | --- | --- | --- |
-| Approved exception | 53 | under "Approved exceptions" |
-| Awaiting the owner's decision | 16 | E5, E6, E42, E43, E46, E47, E50, E51, E56, E109, E110, E111, E127, E155, E176, E177 |
+| Approved exception | 67 | under "Approved exceptions" and the 2026-12-31 section below |
+| Open after the 2026-12-31 review | 3 | E56, E127, E155 |
 | Open: a change was proposed; some were trialled and did not clear the finding | 20 | E7, E30, E34, E72, E73, E96, E118, E130, E131, E139, E158, E159, E162, E167, E168, E178, E179, E182, E188, E189 |
 | Marked to investigate | 2 | E18, E142 |
 | Blocked on backlog I33 | 6 | five in `tests/omp_smoke.rs`, `extension/omp.ts` Overall Code Complexity |
-| Noted, not yet approved | 1 | `tests/daemon_cli/main.rs` String Heavy Function Arguments |
+
+## Exceptions approved by the owner's delegate, 2026-12-31
+
+bot:majel, under the owner's standing delegation for evidence-based review, after reading the source at
+`1126674`. These are narrow exceptions for these rows, not a suppression of the rule for tests. The rows above
+keep their text; where they say "awaiting owner", this section supersedes it.
+
+| ID | Why it is kept |
+| --- | --- |
+| E5, E6 | distinct `EXISTS` queries (system subject against earlier sequence); `is_open_sql` is already shared |
+| E42, E43 | distinct mirrored notice timelines |
+| E46, E47 | the original-deadline assertion is already shared; the consumed and forwarded stimuli differ |
+| E50, E51 | explicit, independent golden bytes and hit regions |
+| E109, E110, E111 | separate feature-off, send-only and bot-reply policies with shared send and assert helpers; a boolean matrix would hide the behavior |
+| E176, E177 | distinct HTTP stage, scripts and connection-count expectations |
+| E190 | `tests/daemon_cli/main.rs` String Heavy Function Arguments: actual command-line words and expected output, not interchangeable domain fields |
+
+E56, E127 and E155 stay open: each has a real improvement to try.
 
 ## Sonar
 
