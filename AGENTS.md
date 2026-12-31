@@ -89,6 +89,10 @@ the owner must be able to take it over and develop it without agents.
 - A refactor must make the code easier to understand for someone who has not seen the spec: one
   responsibility per function and module, names that say the domain, one error style per module,
   no one-line pass-through helpers, no single-caller helper that exists to cut a line count.
+- A refactor may rearrange files, move functions and redesign large parts of the project without
+  asking, as long as we can be sure the behavior does not change; behavior is what counts. A small
+  cut that did not work means design again, not that the finding stays. A bug found while
+  refactoring goes to `docs/backlog.md`, not into the refactor.
 - Do not grow an oversized test by adding a row; add a named test for the behavior instead. Tests
   say in their names what they pin.
 - Update `docs/` and the module table below in the same commit as a change that moves or adds a
