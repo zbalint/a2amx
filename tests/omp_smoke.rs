@@ -319,6 +319,14 @@ fn content_text(content: &Value) -> String {
         _ => content.to_string(),
     }
 }
+fn requested_spawn_task(record: &RequestRecord) -> Option<&str> {
+    if record.last_role.as_deref() != Some("user") {
+        return None;
+    }
+    let (_, task) = record.last_user.as_deref()?.split_once("SPAWN ")?;
+    Some(task.trim())
+}
+
 fn requested_call(record: &RequestRecord) -> Option<(String, Value)> {
     if record.last_role.as_deref() != Some("user") {
         return None;
@@ -371,21 +379,16 @@ async fn write_completion(stream: &mut TcpStream, record: &RequestRecord) -> std
         send_finish(stream, "stop").await?;
         return send_done(stream).await;
     }
-    if let Some((name, args)) = requested_call(record) {
-        return send_tool_call(stream, &name, &args, "fake-call").await;
-    }
-    if record.last_role.as_deref() == Some("user")
-        && record
-            .last_user
-            .as_deref()
-            .is_some_and(|text| text.contains("SPAWN"))
-    {
+    if let Some(task) = requested_spawn_task(record) {
         let args = json!({
             "i": "Spawning probe",
             "context": "probe context",
-            "tasks": [{"task": "Reply with the word ok", "solutionSpace": "none"}]
+            "tasks": [{"task": task, "solutionSpace": "none"}]
         });
         return send_tool_call(stream, "task", &args, "fake-task").await;
+    }
+    if let Some((name, args)) = requested_call(record) {
+        return send_tool_call(stream, &name, &args, "fake-call").await;
     }
     send_chunk(
         stream,
@@ -723,14 +726,115 @@ async fn native_message_case(home: &Path, server: &FakeServer, scratch: &Path) -
     Ok(())
 }
 
-async fn native_tools_case(home: &Path, server: &FakeServer, scratch: &Path) -> Result<()> {
+const SUBAGENT_TASK_PREFIX: &str = "Reply with the word ok after CALL ";
+const MESSAGING_TOOLS: &[&str] = &["list_agents", "send_message", "message_status"];
+
+struct ToolRoute {
+    label: &'static str,
+    name: &'static str,
+    args: Value,
+    subagent_expected: &'static [&'static str],
+}
+
+impl ToolRoute {
+    fn call_json(&self) -> Value {
+        json!({"name": self.name, "args": self.args})
+    }
+}
+
+fn tool_routes() -> [ToolRoute; 2] {
+    [
+        ToolRoute {
+            label: "bash",
+            name: "bash",
+            args: json!({"command": "list_agents -j '{}'"}),
+            subagent_expected: &["list_agents: command not found"],
+        },
+        ToolRoute {
+            label: "eval",
+            name: "eval",
+            args: json!({"language": "py", "code": "print(await tool.list_agents({}))"}),
+            subagent_expected: &["Unknown tool", "list_agents"],
+        },
+    ]
+}
+
+fn tool_name(tool: &Value) -> Option<&str> {
+    tool.get("function")
+        .and_then(|function| function.get("name"))
+        .and_then(Value::as_str)
+        .or_else(|| tool.get("name").and_then(Value::as_str))
+}
+
+fn tool_array(record: &RequestRecord) -> Result<&Vec<Value>> {
+    let tools = record
+        .request
+        .get("tools")
+        .and_then(Value::as_array)
+        .ok_or_else(|| anyhow::anyhow!("request[\"tools\"] was not an array"))?;
+    let has = |name: &str| tools.iter().any(|tool| tool_name(tool) == Some(name));
+    ensure!(
+        has("bash") && has("eval"),
+        "request tools must contain bash and eval; got {:?}",
+        record.tools
+    );
+    Ok(tools)
+}
+
+fn system_message(record: &RequestRecord, label: &str) -> Result<String> {
+    let first = record
+        .request
+        .get("messages")
+        .and_then(Value::as_array)
+        .and_then(|messages| messages.first())
+        .ok_or_else(|| anyhow::anyhow!("{label}: request[\"messages\"][0] missing"))?;
+    ensure!(
+        first.get("role").and_then(Value::as_str) == Some("system"),
+        "{label}: request[\"messages\"][0] role was not system"
+    );
+    Ok(content_text(first.get("content").unwrap_or(&Value::Null)))
+}
+
+fn ensure_main_lists_tools(record: &RequestRecord, label: &str, names: &[&str]) -> Result<()> {
+    let tools = tool_array(record)?;
+    let system = system_message(record, label)?;
+    for name in names {
+        let prefix = format!("- `{name}`");
+        ensure!(
+            system.lines().any(|line| line.starts_with(&prefix)),
+            "{label}: system message omitted {prefix}"
+        );
+    }
+    let eval_description = tools
+        .iter()
+        .find(|tool| tool_name(tool) == Some("eval"))
+        .and_then(|tool| tool.get("function"))
+        .and_then(|function| function.get("description"))
+        .and_then(Value::as_str)
+        .ok_or_else(|| anyhow::anyhow!("{label}: eval tool had no function.description"))?;
+    let session_tools = eval_description
+        .lines()
+        .find(|line| line.starts_with("Session tool names:"))
+        .ok_or_else(|| {
+            anyhow::anyhow!("{label}: eval tool description omitted \"Session tool names:\"")
+        })?;
+    for name in MESSAGING_TOOLS {
+        ensure!(
+            session_tools.contains(name),
+            "{label}: eval Session tool names line omitted {name}: {session_tools}"
+        );
+    }
+    Ok(())
+}
+
+async fn native_tools_case(
+    home: &Path,
+    server: &FakeServer,
+    scratch: &Path,
+    route: &ToolRoute,
+) -> Result<()> {
     write_models(scratch, server.port())?;
-    launch_omp(
-        home,
-        scratch,
-        r#"CALL {"name":"list_agents","args":{"i":"Listing agents"}}"#,
-    )
-    .await?;
+    launch_omp(home, scratch, &format!("CALL {}", route.call_json())).await?;
     let first = wait_for_record(server, "the messaging-tool request", WAIT, |record| {
         record
             .last_user
@@ -738,33 +842,52 @@ async fn native_tools_case(home: &Path, server: &FakeServer, scratch: &Path) -> 
             .is_some_and(|text| text.contains("CALL "))
     })
     .await?;
-    for name in ["list_agents", "send_message", "message_status"] {
-        ensure!(
-            first.tools.iter().any(|tool| tool == name),
-            "messaging-tool request omitted {name}; request tools: {:?}",
-            first.tools
-        );
-    }
-    let tool_result = wait_for_record(server, "the list_agents tool result", WAIT, |record| {
-        record
-            .tool_messages
-            .iter()
-            .any(|message| message.contains("agent-review@host-a"))
-    })
+    ensure_main_lists_tools(&first, route.label, MESSAGING_TOOLS)?;
+    let tool_result = wait_for_record(
+        server,
+        &format!("the {} list_agents tool result", route.label),
+        WAIT,
+        |record| record.last_role.as_deref() == Some("tool"),
+    )
     .await?;
     ensure!(
         tool_result
             .tool_messages
             .iter()
             .any(|message| message.contains("agent-review@host-a")),
-        "list_agents result did not contain agent-review@host-a"
+        "{} list_agents result did not contain agent-review@host-a: {:?}",
+        route.label,
+        tool_result.tool_messages
     );
     Ok(())
 }
 
-async fn subagent_tools_case(home: &Path, server: &FakeServer, scratch: &Path) -> Result<()> {
+fn ensure_subagent_hides_tools(record: &RequestRecord, label: &str) -> Result<()> {
+    let serialized_tools = serde_json::to_string(tool_array(record)?)?;
+    let system = system_message(record, &format!("{label} subagent"))?;
+    for name in MESSAGING_TOOLS {
+        ensure!(
+            !serialized_tools.contains(name),
+            "{label} subagent request tools mentioned {name}"
+        );
+        let prefix = format!("- `{name}`");
+        ensure!(
+            !system.lines().any(|line| line.starts_with(&prefix)),
+            "{label} subagent system message listed {prefix}"
+        );
+    }
+    Ok(())
+}
+
+async fn subagent_tools_case(
+    home: &Path,
+    server: &FakeServer,
+    scratch: &Path,
+    route: &ToolRoute,
+) -> Result<()> {
     write_models(scratch, server.port())?;
-    launch_omp(home, scratch, "SPAWN a subagent").await?;
+    let task = format!("{SUBAGENT_TASK_PREFIX}{}", route.call_json());
+    launch_omp(home, scratch, &format!("SPAWN {task}")).await?;
     let first = wait_for_record(server, "the main SPAWN request", WAIT, |record| {
         record
             .last_user
@@ -772,27 +895,40 @@ async fn subagent_tools_case(home: &Path, server: &FakeServer, scratch: &Path) -
             .is_some_and(|text| text.contains("SPAWN"))
     })
     .await?;
-    ensure!(
-        first.tools.iter().any(|tool| tool == "send_message"),
-        "main OMP request did not expose send_message; request tools: {:?}",
-        first.tools
-    );
+    ensure_main_lists_tools(&first, "main OMP request", &["send_message"])?;
+    let is_subagent = |record: &RequestRecord| {
+        record
+            .last_user
+            .as_deref()
+            .is_some_and(|text| text.contains(SUBAGENT_TASK_PREFIX) && !text.contains("SPAWN"))
+    };
     let subagent = wait_for_record(
         server,
-        "the subagent request",
+        &format!("the {} subagent request", route.label),
         Duration::from_secs(30),
-        |record| {
-            record
-                .last_user
-                .as_deref()
-                .is_some_and(|text| text.contains("Reply with the word ok"))
-        },
+        is_subagent,
     )
     .await?;
+    ensure_subagent_hides_tools(&subagent, route.label)?;
+    let result = wait_for_record(
+        server,
+        &format!("the {} subagent tool result", route.label),
+        Duration::from_secs(30),
+        |record| record.last_role.as_deref() == Some("tool") && is_subagent(record),
+    )
+    .await?;
+    let text = result.tool_messages.join("\n");
+    for expected in route.subagent_expected {
+        ensure!(
+            text.contains(expected),
+            "{} subagent tool result omitted {expected:?}: {text:?}",
+            route.label
+        );
+    }
     ensure!(
-        !subagent.tools.iter().any(|tool| tool == "send_message"),
-        "subagent OMP request exposed send_message; request tools: {:?}",
-        subagent.tools
+        !text.contains("agent-review@host-a"),
+        "{} subagent tool result unexpectedly contained agent-review@host-a: {text:?}",
+        route.label
     );
     Ok(())
 }
@@ -840,14 +976,17 @@ async fn real_omp_calls_the_messaging_tools_natively() -> Result<()> {
     if !omp_available().await? {
         return Ok(());
     }
-    let (home, daemon) = common::start_daemon().await;
-    let server = FakeServer::start().await?;
-    let scratch = tempfile::tempdir()?;
-    let outcome = native_tools_case(home.path(), &server, scratch.path()).await;
-    let outcome = server.with_request_dump(outcome).await;
-    let server_outcome = server.shutdown().await;
-    let daemon_outcome = daemon.shutdown().await;
-    merge_cleanup_results(outcome, server_outcome, daemon_outcome)
+    for route in tool_routes() {
+        let (home, daemon) = common::start_daemon().await;
+        let server = FakeServer::start().await?;
+        let scratch = tempfile::tempdir()?;
+        let outcome = native_tools_case(home.path(), &server, scratch.path(), &route).await;
+        let outcome = server.with_request_dump(outcome).await;
+        let server_outcome = server.shutdown().await;
+        let daemon_outcome = daemon.shutdown().await;
+        merge_cleanup_results(outcome, server_outcome, daemon_outcome)?;
+    }
+    Ok(())
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -856,12 +995,15 @@ async fn a_subagent_gets_no_messaging_tools() -> Result<()> {
     if !omp_available().await? {
         return Ok(());
     }
-    let (home, daemon) = common::start_daemon().await;
-    let server = FakeServer::start().await?;
-    let scratch = tempfile::tempdir()?;
-    let outcome = subagent_tools_case(home.path(), &server, scratch.path()).await;
-    let outcome = server.with_request_dump(outcome).await;
-    let server_outcome = server.shutdown().await;
-    let daemon_outcome = daemon.shutdown().await;
-    merge_cleanup_results(outcome, server_outcome, daemon_outcome)
+    for route in tool_routes() {
+        let (home, daemon) = common::start_daemon().await;
+        let server = FakeServer::start().await?;
+        let scratch = tempfile::tempdir()?;
+        let outcome = subagent_tools_case(home.path(), &server, scratch.path(), &route).await;
+        let outcome = server.with_request_dump(outcome).await;
+        let server_outcome = server.shutdown().await;
+        let daemon_outcome = daemon.shutdown().await;
+        merge_cleanup_results(outcome, server_outcome, daemon_outcome)?;
+    }
+    Ok(())
 }

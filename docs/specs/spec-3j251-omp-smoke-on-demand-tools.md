@@ -94,3 +94,21 @@ Read the checks of §3 and §4 as:
   message, role `system`, has no line starting "- `NAME`" for any of the three.
 
 The array, `bash`/`eval` entry, result and acceptance rules are unchanged.
+
+## Review record
+
+Models: architect Claude Sonnet 5.6; consultant Codex (GPT-6); developer Antigravity CLI, Gemini Helium
+(Medium); tester OMP, opencode-go/deepseek-v4.1-flash.
+
+BLOCKED/amend cycles: 1.
+
+| Found at | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| Draft review | consultant | the draft executed only the `bash` route, so a hidden but callable `eval` binding would pass | both routes probed and executed |
+| Draft review | consultant | empty or missing `tools` would pass the absence check; the first subagent request has no result | array shape required; separate wait for the result |
+| Implementation | developer | the spec put the command listing in the `bash` tool's description; it is in the system message (the architect's probe searched the whole request) | Amendment 1 |
+| Implementation | developer | the file grows to 1,009 lines, over the 1,000-line goal | split by the next spec, before the push |
+
+Tester pass and architect review: no other problem. Both mutants killed by named assertions. The subagent
+system-message absence check was not reached on its own, because the tools-array check fails first.
+CodeScene from `origin/develop`: no added finding (97 to 96).
