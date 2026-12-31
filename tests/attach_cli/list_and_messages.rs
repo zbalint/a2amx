@@ -271,7 +271,7 @@ async fn messages_cli_prints_a_submitted_row() -> anyhow::Result<()> {
             "--",
             "sh",
             "-c",
-            "printf '\\033[?2004h'; stty raw -echo; cat >/dev/null",
+            "stty raw -echo; printf '\\033[?2004h'; cat >/dev/null",
         ],
     )?;
     assert_eq!(recipient_output.1, 0);

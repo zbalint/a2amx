@@ -50,7 +50,7 @@ async fn scroll_command_and_quit_in_one_write_return_to_live() -> anyhow::Result
     let (dir, _daemon) = common::start_daemon().await;
     let capture = dir.path().join("scroll_quit.bin");
     let script = format!(
-        "printf READY; stty raw -echo; exec cat > {}",
+        "stty raw -echo; printf READY; exec cat > {}",
         capture.display()
     );
 
@@ -77,7 +77,7 @@ async fn detach_drops_the_rest_of_the_write() -> anyhow::Result<()> {
     let (dir, _daemon) = common::start_daemon().await;
     let capture = dir.path().join("detach_drop.bin");
     let script = format!(
-        "printf READY; stty raw -echo; exec cat > {}",
+        "stty raw -echo; printf READY; exec cat > {}",
         capture.display()
     );
 
@@ -105,7 +105,7 @@ async fn literal_prefix_then_command_letter_in_one_write_is_forwarded() -> anyho
     let (dir, _daemon) = common::start_daemon().await;
     let capture = dir.path().join("literal_prefix.bin");
     let script = format!(
-        "printf READY; stty raw -echo; exec cat > {}",
+        "stty raw -echo; printf READY; exec cat > {}",
         capture.display()
     );
 
@@ -130,7 +130,7 @@ async fn bracketed_paste_with_the_prefix_byte_is_forwarded_verbatim() -> anyhow:
     let (dir, _daemon) = common::start_daemon().await;
     let capture = dir.path().join("paste_prefix.bin");
     let script = format!(
-        "printf READY; stty raw -echo; exec cat > {}",
+        "stty raw -echo; printf READY; exec cat > {}",
         capture.display()
     );
 

@@ -113,7 +113,7 @@ async fn status_separator_keeps_session_output_above_the_bar() -> anyhow::Result
     Ok(())
 }
 
-const DEMO_TEAM: &str = "team = \"demo\"\n[[session]]\nname = \"alpha\"\ncommand = [\"sh\", \"-c\", \"printf '\\\\033[?1000h\\\\033[?1006h'; printf ALPHA; stty raw -echo; cat -v\"]\n[[session]]\nname = \"beta\"\ncommand = [\"sh\", \"-c\", \"printf BETA; sleep 30\"]\n[[session]]\nname = \"dead\"\ncommand = [\"sh\", \"-c\", \"exit 0\"]\n";
+const DEMO_TEAM: &str = "team = \"demo\"\n[[session]]\nname = \"alpha\"\ncommand = [\"sh\", \"-c\", \"stty raw -echo; printf '\\\\033[?1000h\\\\033[?1006h'; printf ALPHA; cat -v\"]\n[[session]]\nname = \"beta\"\ncommand = [\"sh\", \"-c\", \"printf BETA; sleep 30\"]\n[[session]]\nname = \"dead\"\ncommand = [\"sh\", \"-c\", \"exit 0\"]\n";
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn team_line_is_drawn_only_when_the_terminal_has_the_rows_for_it() -> anyhow::Result<()> {

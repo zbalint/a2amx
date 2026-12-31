@@ -71,3 +71,25 @@ scratch copy.
 | With the mode switch delayed, delivery ends `unsubmitted` / `screen_not_ready` | forced run of the three tests | probed |
 | The other scripts print before switching mode | `rg 'printf.*; *stty (raw\|-echo)'` over `tests` | read |
 | Timeouts seen in loaded runs of the two delivery tests come from this race | the failure text of those runs was not kept | not verified |
+
+## Amendment 1 (2026-12-31)
+
+In §4 item 4, "none is an acceptable answer" means that the tester may report that no test fails
+with the delay on the old `attach_cli` scripts. It does not require a failure. The tester found
+none, and that satisfies the item.
+
+## Review record
+
+Models: architect Claude Sonnet 5.6; consultant Codex (a2amx-consultant, model not stated);
+developer Antigravity CLI, Gemini Helium (Medium), one model slot; tester OMP,
+`opencode-go/deepseek-v4.1-flash`. BLOCKED/amend cycles: 1 (wording of §4 item 4).
+
+| Found in | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| draft review | consultant | The draft said "every time" for one forced run, restricted the delay loosely and named no CodeScene commands | amended before lock |
+| tester pass | tester | §4 item 4 could be read as requiring a failure | Amendment 1; the architect's wording |
+| tester pass | tester | With the delay, the old `attach_cli` scripts fail nothing: their tests read the terminal's echo as well as child output, so those eight moves are hardening with no demonstrated failure | kept; backlog row added |
+
+With the delay, the old fixture fails 20 of 27 delivery tests and the new one passes all 27.
+CodeScene stays at 98 with nothing added. The change is `engineering`. Consultant did not review
+the built diff.

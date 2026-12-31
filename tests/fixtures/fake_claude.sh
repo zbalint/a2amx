@@ -7,10 +7,10 @@ cols=${size#* }
 rule=
 i=0
 while [ "$i" -lt "$cols" ]; do rule="$rule─"; i=$((i + 1)); done
+stty raw -echo
 printf '\033[2J\033[?2004h\033[2;1H%s\033[3;1H❯ \033[4;1H%s\033[3;3H\033[?25h' "$rule" "$rule"
 printf '%s\n%s\n' "$A2AMX_TOKEN" "$A2AMX_ADDR" > "$OUT.creds.tmp"
 mv "$OUT.creds.tmp" "$OUT.creds"
-stty raw -echo
 dd bs=1 count="$PASTE_LEN" of="$OUT.paste.tmp" 2>/dev/null
 # Take the clock before anything else forks: the daemon's gap starts when it sends the paste, so
 # every millisecond spent here under load is subtracted from the gap this script can observe.

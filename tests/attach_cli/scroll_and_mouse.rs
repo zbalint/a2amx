@@ -122,7 +122,7 @@ async fn mouse_click_reports_are_dropped_without_entering_scroll_mode() -> anyho
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn session_mouse_reporting_forwards_wheel_reports() -> anyhow::Result<()> {
     let (dir, _daemon) = common::start_daemon().await;
-    let script = "printf '\\033[?1000h\\033[?1006h'; printf ready; stty raw -echo; cat -v";
+    let script = "stty raw -echo; printf '\\033[?1000h\\033[?1006h'; printf ready; cat -v";
     let (_, code) = run_cli(dir.path(), &["new", "--detach", "--", "sh", "-c", script])?;
     assert_eq!(code, 0);
 
@@ -140,7 +140,7 @@ async fn session_mouse_reporting_forwards_wheel_reports() -> anyhow::Result<()> 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn mouse_reporting_reset_returns_to_wheel_capture() -> anyhow::Result<()> {
     let (dir, _daemon) = common::start_daemon().await;
-    let script = "printf '\\033[?1000h\\033[?1006h'; printf on; stty raw -echo; read trigger; printf '\\033[?1000l\\033[?1006l'; printf off; cat -v";
+    let script = "stty raw -echo; printf '\\033[?1000h\\033[?1006h'; printf on; read trigger; printf '\\033[?1000l\\033[?1006l'; printf off; cat -v";
     let (_, code) = run_cli(dir.path(), &["new", "--detach", "--", "sh", "-c", script])?;
     assert_eq!(code, 0);
 
