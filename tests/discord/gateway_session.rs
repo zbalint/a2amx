@@ -144,12 +144,12 @@ async fn gateway_resume_skips_identify_gap_and_preserves_identify_timestamp() {
     .await;
     let mut config = DiscordConfig::new("token".into(), "123".into());
     config.gateway_url = fake.url.clone();
-    config.reconnect_base = Duration::from_millis(300);
-    config.identify_gap = Duration::from_millis(700);
+    config.reconnect_base = Duration::from_secs(1);
+    config.identify_gap = Duration::from_millis(2600);
     config.stable_after = Duration::from_secs(30);
     let discord = Discord::new(config);
     let mut watch = discord.watch();
-    let fatal = timeout(Duration::from_secs(2), watch.recv())
+    let fatal = timeout(Duration::from_secs(10), watch.recv())
         .await
         .unwrap()
         .unwrap_err();
@@ -160,10 +160,10 @@ async fn gateway_resume_skips_identify_gap_and_preserves_identify_timestamp() {
         vec![2, 6, 2]
     );
     let resume_gap = handshakes[1].1.duration_since(handshakes[0].1);
-    assert!(resume_gap < Duration::from_millis(550));
+    assert!(resume_gap < Duration::from_millis(2400));
     let identify_after_resume = handshakes[2].1.duration_since(handshakes[1].1);
-    assert!(identify_after_resume >= Duration::from_millis(550));
-    assert!(identify_after_resume < Duration::from_millis(680));
+    assert!(identify_after_resume >= Duration::from_secs(2));
+    assert!(identify_after_resume < Duration::from_millis(2400));
 }
 
 #[tokio::test]

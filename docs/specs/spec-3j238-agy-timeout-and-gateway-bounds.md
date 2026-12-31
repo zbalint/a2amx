@@ -54,3 +54,23 @@ Product code, production timeouts, other tests.
 | Reconnect waits are `base * 2^exponent`, no jitter | `src/chat_ws.rs:29-33`, `src/discord/watch.rs:136-172` | read |
 | The identify gap is measured from the last identify | `src/discord/watch.rs:274-292` | read |
 | With a 300 ms support probe the old Agy test passes and the hanging stub never runs | temporary edit of the test, restored | probed |
+
+## Review record
+
+Models: architect Claude Sonnet 5.6; consultant Codex (a2amx-consultant, model not stated);
+developer Antigravity CLI, Gemini Helium (Medium), for planning, working and advisor; tester OMP,
+`opencode-go/deepseek-v4.1-flash` for planning and working, advisor model not exposed.
+BLOCKED/amend cycles: 0.
+
+| Found in | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| draft review | consultant | The Agy test could pass with the child still alive: the timeout error and the elapsed time do not show a kill | §2 asserts the stub's process is gone |
+| tester pass | tester | Dropping the identify timestamp update, or ignoring `reconnect_base`, survives the gateway test and all of `tests/discord` | outside the two faults the spec claims; verification debt |
+| tester pass | tester | A sibling Agy test leaves an orphan `sleep 60` (older than this change) | backlog I37 |
+| tester pass | tester | Both tests can still fail wrongly on a long enough stall (2 s support probe, 400 ms of slack on the gateway bound) | accepted; noted in backlog I35 |
+| architect review | architect | Skipping the identify-gap wait altogether survives all of `tests/discord`; the spec, the consultant and the tester did not find it | verification debt |
+
+Architect spot check in a scratch copy: removing `child.kill()`, restarting the identify timestamp on
+resume, removing the reconnect wait and tripling `reconnect_base` each fail the new tests; skipping
+the identify-gap wait survives. All changes are `engineering`; none is `cs-driven`.
+

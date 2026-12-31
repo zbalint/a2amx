@@ -326,18 +326,43 @@ fn invalid_plugin_stops_before_install() {
 fn agy_timeout_kills_a_hanging_subcommand() {
     let stub = Stub::new();
     let layout = stub.layout();
-    fs::write(&stub.program, "#!/bin/sh\nsleep 60\n").unwrap();
+    let marker = stub._dir.path().join("agy.pid");
+    fs::write(
+        &stub.program,
+        format!(
+            "#!/bin/sh\necho $$ > '{}'\nexec sleep 60\n",
+            marker.display()
+        ),
+    )
+    .unwrap();
     fs::set_permissions(&stub.program, fs::Permissions::from_mode(0o700)).unwrap();
     let started = std::time::Instant::now();
     let error = agy::install_with_timeout(
         &layout,
         stub.program.as_os_str(),
-        std::time::Duration::from_millis(100),
+        std::time::Duration::from_secs(2),
     )
     .unwrap_err()
     .to_string();
-    assert!(started.elapsed() < std::time::Duration::from_secs(2));
-    assert!(error.contains("timed out"));
+    let elapsed = started.elapsed();
+    let pid = fs::read_to_string(&marker)
+        .ok()
+        .map(|text| text.trim().to_owned());
+    let alive = pid.as_deref().is_some_and(|pid| {
+        !pid.is_empty() && std::path::Path::new(&format!("/proc/{pid}")).exists()
+    });
+    if alive && let Some(pid) = pid.as_deref() {
+        let _ = std::process::Command::new("kill")
+            .args(["-9", pid])
+            .status();
+    }
+    assert!(marker.exists(), "hanging stub never ran");
+    assert!(error.contains("timed out"), "unexpected error: {error}");
+    assert!(
+        elapsed < std::time::Duration::from_secs(30),
+        "timed out after {elapsed:?}"
+    );
+    assert!(!alive, "hanging stub process {pid:?} is still alive");
 }
 
 #[test]
