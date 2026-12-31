@@ -79,3 +79,24 @@ suppression. No helper that exists only to shorten a function.
 | Today `cs check` warns once on `src/codex.rs` and three times on the fake (two on `serve`, one on `answer`) | both files | probed |
 | The two mutant-killing tests exist | `tests/codex/delivery.rs` | read |
 | No test pins the log level sequence | `rg 'receipt lookup failed' tests` | probed |
+
+## Review record
+
+Models: architect Claude Sonnet 5.6; consultant Codex (a2amx-consultant, model not stated);
+developer Antigravity CLI, Gemini Helium (Medium), one model slot; tester OMP,
+`opencode-go/deepseek-v4.1-flash`. BLOCKED/amend cycles: 0.
+
+| Found in | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| draft review | consultant | `git diff --stat` acceptance would miss staged work; a failed `cs check` would look clean; the fake's method test had to stay before its lock | §5, §3 amended before lock |
+| implementation | developer | The specified shape left `serve` over the complexity threshold; the developer moved the notification send into `write_response` to clear it (`cs-driven`, the name no longer fit) and said so | rejected in review; `answer` builds the whole response instead |
+| draft review | architect, consultant | Neither counted the branches left in `serve`, which caused the row above | same |
+| tester pass | tester | `answer` now holds the fake's state lock while building the response; nothing awaits under it | accepted |
+| tester pass | tester | No test asserts a positive `requests_after_close` (test instrumentation) | accepted |
+| architect review | architect | The warned flag is unpinned: no test reads the log | verification debt |
+
+Architect spot check in a scratch copy: a fake that never closes and a fake that does not count
+lookups are caught; never setting the warned flag survives. All changes are `engineering`: the
+four findings showed real design problems and the accepted shape reads better without them.
+Consultant did not review the built diff.
+

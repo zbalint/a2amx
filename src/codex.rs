@@ -57,6 +57,7 @@ struct LinkState {
     awaiting: Option<Awaiting>,
 }
 
+#[derive(Clone)]
 struct Awaiting {
     id: String,
     envelope: String,
@@ -262,44 +263,46 @@ impl Poller {
     /// link mutex.
     async fn settle(&self, rpc: &mut Rpc, observed: &Observed) -> anyhow::Result<(bool, bool)> {
         // Release the link lock before awaiting find_message so the spawned future stays Send.
-        let awaiting = {
-            let state = self.link.lock();
-            state
-                .awaiting
-                .as_ref()
-                .map(|a| (a.id.clone(), a.envelope.clone(), a.since, a.lookup_warned))
-        };
-        let (Some((id, envelope, since, lookup_warned)), Some(thread)) =
-            (&awaiting, &observed.thread)
-        else {
+        let awaiting = self.link.lock().awaiting.clone();
+        let (Some(awaiting), Some(thread)) = (&awaiting, &observed.thread) else {
             return Ok((false, false));
         };
-        let give_up = since.elapsed() >= RECEIPT_GIVE_UP && observed.reason.is_none();
-        match find_message(rpc, thread, id).await {
+        let give_up = awaiting.since.elapsed() >= RECEIPT_GIVE_UP && observed.reason.is_none();
+        match find_message(rpc, thread, &awaiting.id).await {
             Ok(Some(text)) => {
-                if text == *envelope {
-                    crate::daemon::record_receipt(&self.store, &self.boot, &self.session, id)
-                        .await?;
+                if text == awaiting.envelope {
+                    crate::daemon::record_receipt(
+                        &self.store,
+                        &self.boot,
+                        &self.session,
+                        &awaiting.id,
+                    )
+                    .await?;
                 }
                 Ok((true, false))
             }
             Ok(None) => Ok((give_up, false)),
             Err(error) => {
                 let drop_connection = matches!(error, CallError::Transport(_));
-                let detail = log_error_summary(&error);
-                if !lookup_warned {
-                    tracing::error!(thread, message_id = %id, error = ?detail, "Codex receipt lookup failed");
-                    let mut state = self.link.lock();
-                    if let Some(awaiting) = &mut state.awaiting
-                        && awaiting.id == *id
-                    {
-                        awaiting.lookup_warned = true;
-                    }
-                } else {
-                    tracing::debug!(thread, message_id = %id, error = ?detail, "Codex receipt lookup failed");
-                }
+                self.report_lookup_failure(thread, awaiting, &error);
                 Ok((give_up, drop_connection))
             }
+        }
+    }
+
+    /// Logs one failed receipt lookup and records that the first error was warned.
+    fn report_lookup_failure(&self, thread: &str, awaiting: &Awaiting, error: &CallError) {
+        let detail = log_error_summary(error);
+        if !awaiting.lookup_warned {
+            tracing::error!(thread, message_id = %awaiting.id, error = ?detail, "Codex receipt lookup failed");
+            let mut state = self.link.lock();
+            if let Some(current) = &mut state.awaiting
+                && current.id == awaiting.id
+            {
+                current.lookup_warned = true;
+            }
+        } else {
+            tracing::debug!(thread, message_id = %awaiting.id, error = ?detail, "Codex receipt lookup failed");
         }
     }
 

@@ -60,6 +60,95 @@ struct State {
     served: Vec<tokio::task::JoinHandle<()>>,
 }
 
+impl State {
+    fn close_turns_list_if_requested(&mut self) -> bool {
+        if self.close_on_turns_list {
+            self.turns_lookups += 1;
+            true
+        } else {
+            false
+        }
+    }
+
+    fn list_loaded_threads(&self) -> Value {
+        json!({
+            "data": self.threads.iter().map(|t| t.id.clone()).collect::<Vec<_>>(),
+            "nextCursor": null,
+        })
+    }
+
+    fn read_thread(&self, params: &Value) -> Result<Value, String> {
+        let wanted = params["threadId"].as_str().unwrap_or_default();
+        let thread = self
+            .threads
+            .iter()
+            .find(|t| t.id == wanted)
+            .ok_or("no such thread")?;
+        Ok(json!({"thread": {
+            "id": thread.id,
+            "status": thread.status,
+            "updatedAt": thread.updated_at,
+        }}))
+    }
+
+    fn list_turns(&mut self, params: &Value) -> Result<Value, String> {
+        self.turns_lookups += 1;
+        if let Some(message) = &self.reject_turns_list {
+            return Err(message.clone());
+        }
+        let wanted = params["threadId"].as_str().unwrap_or_default();
+        let full = params["itemsView"].as_str() == Some("full");
+        let limit = params["limit"]
+            .as_u64()
+            .and_then(|n| usize::try_from(n).ok())
+            .unwrap_or(usize::MAX);
+        let data: Vec<Value> = self
+            .turns
+            .iter()
+            .enumerate()
+            .rev()
+            .filter(|(_, turn)| turn.thread == wanted)
+            .take(limit)
+            .map(|(index, turn)| {
+                let items = if full { turn.items.clone() } else { Vec::new() };
+                json!({
+                    "id": format!("turn-{}", index + 1),
+                    "items": items,
+                    "status": "completed",
+                })
+            })
+            .collect();
+        Ok(json!({"data": data, "nextCursor": null, "backwardsCursor": null}))
+    }
+
+    fn start_turn(&mut self, params: &Value) -> Result<Value, String> {
+        if let Some(message) = &self.reject_turns {
+            return Err(message.clone());
+        }
+        let thread = params["threadId"].as_str().unwrap_or_default().to_owned();
+        let client_id = params["clientUserMessageId"]
+            .as_str()
+            .unwrap_or_default()
+            .to_owned();
+        let text = params["input"][0]["text"]
+            .as_str()
+            .unwrap_or_default()
+            .to_owned();
+        self.turn_starts.push(TurnStart {
+            thread: thread.clone(),
+            client_id: client_id.clone(),
+            text: text.clone(),
+        });
+        if self.auto_enter {
+            self.turns.push(FakeTurn {
+                thread,
+                items: vec![user_message(&client_id, &text)],
+            });
+        }
+        Ok(json!({"turn": {"id": "turn-1", "items": [], "status": "inProgress"}}))
+    }
+}
+
 pub struct FakeCodex {
     state: Arc<Mutex<State>>,
     task: tokio::task::JoinHandle<()>,
@@ -225,28 +314,11 @@ async fn serve(mut stream: UnixStream, state: Arc<Mutex<State>>) {
             continue;
         };
         let method = request["method"].as_str().unwrap_or_default().to_owned();
-        if method == "thread/turns/list" {
-            let close = {
-                let mut guard = state.lock().unwrap();
-                if guard.close_on_turns_list {
-                    guard.turns_lookups += 1;
-                    true
-                } else {
-                    false
-                }
-            };
-            if close {
-                let _ = stream.shutdown().await;
-                while read_message(&mut stream).await.is_some() {
-                    state.lock().unwrap().requests_after_close += 1;
-                }
-                return;
-            }
+        if method == "thread/turns/list" && state.lock().unwrap().close_turns_list_if_requested() {
+            close_and_count_requests(stream, &state).await;
+            return;
         }
-        let response = match answer(&state, &method, &request["params"]) {
-            Ok(result) => json!({"id": id, "result": result}),
-            Err(message) => json!({"id": id, "error": {"code": -32600, "message": message}}),
-        };
+        let response = answer(&state, id, &request);
         // A notification first proves the client skips what it did not ask for.
         let noise = json!({"method": "thread/status/changed", "params": {}});
         if write_message(&mut stream, &noise).await.is_err() {
@@ -261,83 +333,28 @@ async fn serve(mut stream: UnixStream, state: Arc<Mutex<State>>) {
     }
 }
 
-fn answer(state: &Mutex<State>, method: &str, params: &Value) -> Result<Value, String> {
+async fn close_and_count_requests(mut stream: UnixStream, state: &Mutex<State>) {
+    let _ = stream.shutdown().await;
+    while read_message(&mut stream).await.is_some() {
+        state.lock().unwrap().requests_after_close += 1;
+    }
+}
+
+fn answer(state: &Mutex<State>, id: Value, request: &Value) -> Value {
+    let method = request["method"].as_str().unwrap_or_default();
+    let params = &request["params"];
     let mut state = state.lock().unwrap();
-    match method {
+    let result = match method {
         "initialize" => Ok(json!({"userAgent": "fake", "codexHome": "/nowhere"})),
-        "thread/loaded/list" => Ok(json!({
-            "data": state.threads.iter().map(|t| t.id.clone()).collect::<Vec<_>>(),
-            "nextCursor": null,
-        })),
-        "thread/read" => {
-            let wanted = params["threadId"].as_str().unwrap_or_default();
-            let thread = state
-                .threads
-                .iter()
-                .find(|t| t.id == wanted)
-                .ok_or("no such thread")?;
-            Ok(json!({"thread": {
-                "id": thread.id,
-                "status": thread.status,
-                "updatedAt": thread.updated_at,
-            }}))
-        }
-        "thread/turns/list" => {
-            state.turns_lookups += 1;
-            if let Some(message) = &state.reject_turns_list {
-                return Err(message.clone());
-            }
-            let wanted = params["threadId"].as_str().unwrap_or_default();
-            let full = params["itemsView"].as_str() == Some("full");
-            let limit = params["limit"]
-                .as_u64()
-                .and_then(|n| usize::try_from(n).ok())
-                .unwrap_or(usize::MAX);
-            let data: Vec<Value> = state
-                .turns
-                .iter()
-                .enumerate()
-                .rev()
-                .filter(|(_, turn)| turn.thread == wanted)
-                .take(limit)
-                .map(|(index, turn)| {
-                    let items = if full { turn.items.clone() } else { Vec::new() };
-                    json!({
-                        "id": format!("turn-{}", index + 1),
-                        "items": items,
-                        "status": "completed",
-                    })
-                })
-                .collect();
-            Ok(json!({"data": data, "nextCursor": null, "backwardsCursor": null}))
-        }
-        "turn/start" => {
-            if let Some(message) = &state.reject_turns {
-                return Err(message.clone());
-            }
-            let thread = params["threadId"].as_str().unwrap_or_default().to_owned();
-            let client_id = params["clientUserMessageId"]
-                .as_str()
-                .unwrap_or_default()
-                .to_owned();
-            let text = params["input"][0]["text"]
-                .as_str()
-                .unwrap_or_default()
-                .to_owned();
-            state.turn_starts.push(TurnStart {
-                thread: thread.clone(),
-                client_id: client_id.clone(),
-                text: text.clone(),
-            });
-            if state.auto_enter {
-                state.turns.push(FakeTurn {
-                    thread,
-                    items: vec![user_message(&client_id, &text)],
-                });
-            }
-            Ok(json!({"turn": {"id": "turn-1", "items": [], "status": "inProgress"}}))
-        }
+        "thread/loaded/list" => Ok(state.list_loaded_threads()),
+        "thread/read" => state.read_thread(params),
+        "thread/turns/list" => state.list_turns(params),
+        "turn/start" => state.start_turn(params),
         other => Err(format!("unsupported method {other}")),
+    };
+    match result {
+        Ok(result) => json!({"id": id, "result": result}),
+        Err(message) => json!({"id": id, "error": {"code": -32600, "message": message}}),
     }
 }
 
