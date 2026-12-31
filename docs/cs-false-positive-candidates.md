@@ -187,7 +187,6 @@ still under "Approved exceptions" are the review's false positives, with its rea
 | E123 | `tests/daemon/session_creation.rs:1` file level, Low Cohesion | validation, lifecycle, harness permissions and launch grouped by subject | fixed by spec 3j210 |
 | E125 | `tests/relay/pairing.rs:1` file level, Low Cohesion | CLI pairing process tests separate from state callbacks | fixed by spec 3j211 |
 | E131 | `src/slack.rs:1` file level, String Heavy Function Arguments | spec 3j254 typed the two tokens; see "E131, what remains" below | open |
-| E139 | `src/relay_files.rs:1` file level, Overall Code Complexity | token slot, prefix and optional pairing mixed; named credential loader | open; spec 3j216 trial: a token-slot type leaves the finding unless an error message changes or a method exists only to remove a four-line match |
 | E140 | `src/slack/watch.rs:1` file level, Overall Code Complexity | envelope decoding separate from reconnect and ACK lifecycle | fixed by spec 3j216 |
 | E141 | `tests/omp_extension/delivery_receipts.test.mjs:1` file level, Overall Code Complexity | second server in the same test; split callback order from FIFO order | fixed by spec 3j213 |
 | E145 | `tests/attach_model/main.rs:22` `test_model`, Excess Number of Function Arguments (5) | opaque bool fixture modes; named options | fixed by spec 3j212 |
@@ -366,6 +365,34 @@ better design shows up. The new test also raised a Low Cohesion finding on `test
 removed it by giving the show and template tests their own file.
 
 E155 is fixed by spec 3j249 (the grant tests are split by domain); the scan has 98 findings again.
+
+## Dispositions by the owner's delegate at `26ef283` (2026-12-31)
+
+bot:majel, after reading the code of the rows below. These supersede "open" in the rows above. Accepted rows are
+narrow trade-offs for that row, not a suppression of the rule.
+
+| ID | Accepted, why |
+| --- | --- |
+| E30 | one invocation's argv, file-list and cwd contract in five direct checks; splitting repeats the scan or shares an artifact |
+| E72 | one transition: filter, ignored select on a header, restart |
+| E73 | two backspaces and the restored folded state are one transition |
+| E96 | every invalid input must leave the same fake request log empty; a split adds duplication. Reassess if E131 touches it |
+| E158 | discovery, list, send, receipt ACK and status on one bridge connection are the contract; rename the test if misleading, keep all pins |
+| E159 | literal launch arguments and ordered setup of one heartbeat; a single-caller extraction for line count does not help |
+| E188 | remaining channel, text and tag literals are readable and distinct |
+| E189 | tokens are typed now; three raw envelope fields and JSON literals, which wrapping would hide. Recheck if E131 changes them |
+
+Still open, with the direction to try:
+
+| ID | Direction |
+| --- | --- |
+| E118 | cleanup is chosen by the case's display name: put cleanup intent in the case data, keep the all-cases failure list and cleanup on unexpected success. A remaining Bumpy Road on the resulting collector is acceptable |
+| E167, E168 | try two named table cases with fresh fixtures and explicit limits and reason; only if that reads worse, a narrow trade-off |
+| E178 | split the limit constants from the `MessageState` contract even if the limits block stays reported |
+| E179 | split namespace grammar from local and address parsing, keeping every reserved-name, length and multi-`@` case |
+| E182 | split header and payload safety from the length boundary; the six-property header block may then be accepted |
+
+E139 (`src/relay_files.rs`) was fixed by spec 3j255.
 
 ## Sonar
 

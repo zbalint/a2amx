@@ -67,3 +67,18 @@ In `tests/relay/config_loading.rs` the §4.0 test adds a "Low Cohesion" finding,
 pins a gateway startup that fails, so it goes in `tests/relay/startup_failures.rs` (probed: no finding there).
 §0 and §4.0 name that file instead of `config_loading.rs`, which this spec then leaves unchanged. The test
 itself and its assertions are as §4.0 says.
+
+## Review record
+
+Models: architect Claude Sonnet 5.6; consultant Codex (GPT-6); developer Antigravity CLI, Gemini Helium
+(Medium); tester OMP, opencode-go/deepseek-v4.1-flash.
+
+BLOCKED/amend cycles: 1.
+
+| Found at | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| Draft review | consultant | no test induced a non-`NotFound` inspect error, so one required mutant had no killer | pin added as §4.0 (engineering) |
+| Implementation | developer | the pin added "Low Cohesion" to the named test file, which §4.2 forbids; neither architect nor consultant had run CodeScene with the test in place | Amendment 1 moved it to `startup_failures.rs` |
+
+Tester pass and architect review: no problem found. Four mutants killed, no survivor. The split is engineering.
+CodeScene from `origin/develop`: no added finding (90 to 89).

@@ -330,3 +330,28 @@ async fn the_initial_sync_failure_is_logged_before_the_ready_line() {
     drop(gateway);
     daemon.shutdown().await.unwrap();
 }
+
+#[test]
+fn load_reports_permission_denied_when_pairing_cannot_be_inspected() {
+    let home = tempdir().unwrap();
+    valid_gateway(home.path());
+    let layout = a2amx::layout::Layout::new(home.path().to_path_buf());
+    let gateway_dir = layout.gateway_state_dir();
+    let pairing_path = layout.pairing();
+    fs::set_permissions(&gateway_dir, fs::Permissions::from_mode(0o400)).unwrap();
+    let result = relay_files::load(home.path());
+    fs::set_permissions(&gateway_dir, fs::Permissions::from_mode(0o700)).unwrap();
+    let error = result.unwrap_err();
+    let message = error.to_string();
+    assert!(
+        message.contains("cannot inspect") && message.contains(&pairing_path.display().to_string()),
+        "{message}"
+    );
+    assert_eq!(
+        error
+            .downcast_ref::<std::io::Error>()
+            .map(std::io::Error::kind),
+        Some(std::io::ErrorKind::PermissionDenied),
+        "{error:?}"
+    );
+}

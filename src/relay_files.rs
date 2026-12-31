@@ -77,6 +77,42 @@ pub struct Pairing {
     pub user_id: String,
 }
 
+/// The provider's tokens, each read from its own file with its prefix rule (bot before app).
+fn load_credentials(layout: &Layout, provider: Provider) -> anyhow::Result<Credentials> {
+    let paths = token_files(layout, provider);
+    match provider {
+        Provider::Discord => Ok(Credentials::Discord(crate::discord::Token::new(
+            read_token_file(&paths[0], None)?,
+        ))),
+        Provider::Slack => Ok(Credentials::Slack {
+            bot: crate::slack::BotToken::new(read_token_file(&paths[0], Some("xoxb-"))?),
+            app: crate::slack::AppToken::new(read_token_file(&paths[1], Some("xapp-"))?),
+        }),
+    }
+}
+
+/// The pairing record, or `None` when there is no pairing file.
+fn load_pairing(
+    layout: &Layout,
+    provider: Provider,
+    workspace_id: &str,
+) -> anyhow::Result<Option<Pairing>> {
+    let pairing_path = layout.pairing();
+    match fs::symlink_metadata(&pairing_path) {
+        Ok(_) => {
+            let bytes = read_secure(&pairing_path)?;
+            let pairing: Pairing = serde_json::from_slice(&bytes)
+                .with_context(|| format!("invalid pairing file {}", pairing_path.display()))?;
+            validate_pairing(&pairing, provider, workspace_id, &pairing_path)?;
+            Ok(Some(pairing))
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => {
+            Err(error).with_context(|| format!("cannot inspect {}", pairing_path.display()))
+        }
+    }
+}
+
 pub fn load(home: &Path) -> anyhow::Result<Loaded> {
     let layout = crate::layout::Layout::new(home.to_owned());
     let gateway_dir = layout.gateway_state_dir();
@@ -89,16 +125,7 @@ pub fn load(home: &Path) -> anyhow::Result<Loaded> {
         );
     }
     let loaded_config = crate::config::load_gateway(&layout)?;
-    let paths = token_files(&layout, loaded_config.provider);
-    let credentials = match loaded_config.provider {
-        Provider::Discord => Credentials::Discord(crate::discord::Token::new(read_token_file(
-            &paths[0], None,
-        )?)),
-        Provider::Slack => Credentials::Slack {
-            bot: crate::slack::BotToken::new(read_token_file(&paths[0], Some("xoxb-"))?),
-            app: crate::slack::AppToken::new(read_token_file(&paths[1], Some("xapp-"))?),
-        },
-    };
+    let credentials = load_credentials(&layout, loaded_config.provider)?;
     let config_path = layout.gateway_config();
     let workspace_id = loaded_config.workspace_id.clone().ok_or_else(|| {
         let hint = match loaded_config.provider {
@@ -107,27 +134,7 @@ pub fn load(home: &Path) -> anyhow::Result<Loaded> {
         };
         crate::config::file_error(&config_path, "workspace_id", hint)
     })?;
-
-    let pairing_path = layout.pairing();
-    let pairing = match fs::symlink_metadata(&pairing_path) {
-        Ok(_) => {
-            let bytes = read_secure(&pairing_path)?;
-            let pairing: Pairing = serde_json::from_slice(&bytes)
-                .with_context(|| format!("invalid pairing file {}", pairing_path.display()))?;
-            validate_pairing(
-                &pairing,
-                loaded_config.provider,
-                &workspace_id,
-                &pairing_path,
-            )?;
-            Some(pairing)
-        }
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
-        Err(error) => {
-            return Err(error)
-                .with_context(|| format!("cannot inspect {}", pairing_path.display()));
-        }
-    };
+    let pairing = load_pairing(&layout, loaded_config.provider, &workspace_id)?;
     Ok(Loaded {
         layout,
         credentials,
