@@ -60,3 +60,10 @@ beyond §4's pin; no change to the `relay` fixtures.
 | the split clears the file's only finding | scratch copy, `cs check` | probed |
 | bot-before-app order is pinned | `tests/relay/config_loading.rs:528-550` | read (consultant) |
 | no test induces a non-`NotFound` inspect error; the symlink tests fail later | `config_loading.rs:179-209` | read (consultant) |
+
+## Amendment 1 (2026-12-31): where the pin lives
+
+In `tests/relay/config_loading.rs` the §4.0 test adds a "Low Cohesion" finding, which §4.2 forbids. The test
+pins a gateway startup that fails, so it goes in `tests/relay/startup_failures.rs` (probed: no finding there).
+§0 and §4.0 name that file instead of `config_loading.rs`, which this spec then leaves unchanged. The test
+itself and its assertions are as §4.0 says.
