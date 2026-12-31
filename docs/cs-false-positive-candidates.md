@@ -313,6 +313,20 @@ Six findings, all waiting on backlog I33, because a change there needs a real OM
 five in `tests/omp_smoke.rs`, and `extension/omp.ts:1` Overall Code Complexity. The latter is not claimed to be a
 false positive.
 
+## Accounting of the whole-tree scan at `1126674` (98 findings)
+
+Made by matching path and rule with the rows above; line numbers and function names were not compared, and no
+finding was re-read for it.
+
+| Disposition | Findings | Rows |
+| --- | --- | --- |
+| Approved exception | 53 | under "Approved exceptions" |
+| Awaiting the owner's decision | 16 | E5, E6, E42, E43, E46, E47, E50, E51, E56, E109, E110, E111, E127, E155, E176, E177 |
+| Open: a change was proposed; some were trialled and did not clear the finding | 20 | E7, E30, E34, E72, E73, E96, E118, E130, E131, E139, E158, E159, E162, E167, E168, E178, E179, E182, E188, E189 |
+| Marked to investigate | 2 | E18, E142 |
+| Blocked on backlog I33 | 6 | five in `tests/omp_smoke.rs`, `extension/omp.ts` Overall Code Complexity |
+| Noted, not yet approved | 1 | `tests/daemon_cli/main.rs` String Heavy Function Arguments |
+
 ## Sonar
 
 | # | Finding | Why | Recorded in | Status |
