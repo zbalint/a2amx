@@ -58,3 +58,18 @@ to `grants_credentials.rs`.
 | `assert_lifted_writable` and `gh_config_dir` are used only by credential and git tests | search of `tests/` | read |
 | Among code, scripts and workflows only `tests/confine/main.rs` names the module; `docs/verification-debt.md` names the file twice | search | read |
 | 18 tests (4 Docker, 6 credential, 8 cache) and two helpers used only by credential tests | `grants_runtime.rs` | read (consultant) |
+
+## Review record
+
+Models: architect Claude Sonnet 5.6; consultant Codex (GPT-6); developer Antigravity CLI, Gemini Helium
+(Medium), one model slot; tester OMP, openai-codex/gpt-6.1-terra.
+
+BLOCKED/amend cycles: 0.
+
+| Found at | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| Draft review | consultant | the debt ledger names `grants_runtime.rs`; the draft said it named an older file (the architect's search had replaced the match in its output) | rows added to scope and retargeted |
+| Draft review | consultant | sorted-line comparison would pass swapped bodies or a misplaced item | §4.3 compares ordered line ranges |
+
+Implementation, tester pass and architect review: no problems found. 288 confine tests pass with bubblewrap
+required; CodeScene 99 to 98, no new finding (E155 is gone).

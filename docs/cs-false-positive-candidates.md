@@ -354,6 +354,8 @@ better design shows up. One new finding:
 | --- | --- | --- | --- |
 | E191 | `tests/config/daemon_file.rs` file level, Low Cohesion | independent tests of one subject, the daemon config file; same shape as the approved test-file cases | awaiting owner |
 
+E155 is fixed by spec 3j249 (the grant tests are split by domain); the scan has 98 findings again.
+
 ## Sonar
 
 | # | Finding | Why | Recorded in | Status |
