@@ -81,3 +81,19 @@ decision once this has run for a while), any change to start or shutdown order.
 | An `flock` survives closing one descriptor while a duplicate is open, and `LOCK_UN` through any copy releases it | Python probe on this machine | probed |
 | A forked child's copy keeps the lock after the parent closes, and `LOCK_UN` frees it while the child lives | consultant's Python probe with a fork | probed |
 | This caused the observed test failures | the comment in `start_daemon_in` calls it suspected | not verified |
+
+## Review record
+
+Models: architect Claude Sonnet 5.6; consultant Codex (a2amx-consultant, model not stated);
+developer Antigravity CLI, Gemini Helium (Medium), one model slot; tester OMP,
+`opencode-go/deepseek-v4.1-flash`. BLOCKED/amend cycles: 0.
+
+| Found in | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| draft review | consultant | A cancelled start could drop a bare locked file; the test's descriptor handling and the cause's certainty were loosely stated | amended before lock |
+
+The new test fails on the old code and with an empty `Drop` body (developer, tester, rerun by the
+architect); a shared instead of exclusive lock fails the exclusivity test (tester). Releasing on
+drop without `shutdown` has no test of its own: the guard type gives it. That this race caused
+the past test failures is not verified. CodeScene stays at 98 with nothing added. The change is
+`engineering`. Consultant did not review the built diff.

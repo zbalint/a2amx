@@ -256,9 +256,19 @@ impl Drop for Daemon {
     }
 }
 
-async fn acquire_lock(layout: &Layout) -> anyhow::Result<File> {
+pub(super) struct DaemonLock(File);
+
+impl Drop for DaemonLock {
+    fn drop(&mut self) {
+        if let Err(error) = rustix::fs::flock(&self.0, rustix::fs::FlockOperation::Unlock) {
+            tracing::warn!(%error, "failed to unlock daemon lock");
+        }
+    }
+}
+
+async fn acquire_lock(layout: &Layout) -> anyhow::Result<DaemonLock> {
     let lock_path = layout.daemon_lock();
-    tokio::task::spawn_blocking(move || -> anyhow::Result<File> {
+    tokio::task::spawn_blocking(move || -> anyhow::Result<DaemonLock> {
         let lock = OpenOptions::new()
             .read(true)
             .write(true)
@@ -269,7 +279,7 @@ async fn acquire_lock(layout: &Layout) -> anyhow::Result<File> {
         rustix::fs::flock(&lock, rustix::fs::FlockOperation::NonBlockingLockExclusive).map_err(
             |_| anyhow::anyhow!("another a2amx daemon is running for this a2amx directory"),
         )?;
-        Ok(lock)
+        Ok(DaemonLock(lock))
     })
     .await?
 }

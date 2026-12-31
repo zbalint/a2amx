@@ -392,3 +392,45 @@ async fn start_rejects_invalid_host_name_with_literal_error() {
     assert!(!root.join("run/admin.token").exists());
     assert!(!root.join("run/addr").exists());
 }
+
+#[tokio::test]
+async fn shutdown_releases_the_lock_even_while_a_copy_of_its_descriptor_is_open() {
+    use std::os::fd::{BorrowedFd, RawFd};
+
+    let (dir, daemon) = common::start_daemon().await;
+    let lock_path = std::fs::canonicalize(dir.path().join("run/daemon.lock")).unwrap();
+    let mut duplicate = None;
+    for entry in std::fs::read_dir("/proc/self/fd").unwrap() {
+        let entry = entry.unwrap();
+        let target = match std::fs::read_link(entry.path()) {
+            Ok(target) => target,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(error) => panic!("reading {}: {error}", entry.path().display()),
+        };
+        if target == lock_path {
+            let raw: RawFd = entry.file_name().to_str().unwrap().parse().unwrap();
+            // SAFETY: `raw` is an open descriptor in `/proc/self/fd` currently owned by
+            // `daemon`, and the borrow is used only for the immediate `try_clone_to_owned`.
+            duplicate = Some(
+                unsafe { BorrowedFd::borrow_raw(raw) }
+                    .try_clone_to_owned()
+                    .unwrap(),
+            );
+            break;
+        }
+    }
+    let duplicate = duplicate.expect("open descriptor for run/daemon.lock");
+    daemon.shutdown().await.unwrap();
+    let restarted = Daemon::start(DaemonConfig {
+        root: dir.path().to_owned(),
+        listen: vec!["127.0.0.1:0".parse().unwrap()],
+        host_name: Some("host-a".into()),
+        limits: a2amx::messaging::Limits::default(),
+        bwrap_path: Some(dir.path().join("bwrap-path").into_os_string()),
+        env_path: None,
+    })
+    .await
+    .unwrap();
+    restarted.shutdown().await.unwrap();
+    drop(duplicate);
+}

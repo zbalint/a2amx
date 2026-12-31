@@ -33,6 +33,7 @@ All notable user-visible changes are listed here. The format follows
 
 ### Fixed
 
+- A daemon start right after a daemon stopped is no longer refused now and then with "another a2amx daemon is running" while a child of the old daemon was still starting.
 - With Codex 0.180.0 a Codex session took one message and then held every later one as `app_server_down` until it was restarted. Delivery is now confirmed with `thread/turns/list`, and a failing confirmation no longer marks the app-server down. The first app-server poll or confirmation failure is logged as an error.
 - `a2amx daemon start --foreground` now installs its SIGTERM and SIGINT handlers before it prints `listening on`. A stop signal sent as soon as the line appears, or while writing it is blocked, shuts the daemon down cleanly; before, it could kill the daemon without cleanup or be lost and leave it running.
 

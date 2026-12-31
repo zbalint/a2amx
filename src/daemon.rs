@@ -32,7 +32,7 @@ mod serve;
 mod session_request;
 mod trust;
 mod views;
-use lifecycle::Tasks;
+use lifecycle::{DaemonLock, Tasks};
 use omp_usage::OmpUsage;
 use registry::Sessions;
 use remote::Leases;
@@ -64,7 +64,7 @@ pub struct Daemon {
     shutdown: watch::Sender<bool>,
     tasks: Option<Tasks>,
     layout: crate::layout::Layout,
-    lock: Option<File>,
+    lock: Option<DaemonLock>,
 }
 
 struct Runtime {
