@@ -73,3 +73,9 @@ BLOCKED/amend cycles: 0.
 
 Implementation, tester pass and architect review: no problems found. 288 confine tests pass with bubblewrap
 required; CodeScene 99 to 98, no new finding (E155 is gone).
+
+## Amendment 1 (2026-12-31): §4.4 wording
+
+The sentence in §4.4 that allowed keeping the split with a finding on a new file is withdrawn: a change may
+introduce no CodeScene finding. A split that introduces one is redesigned or not done. The implemented split
+introduced none.
