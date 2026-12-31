@@ -173,7 +173,7 @@ still under "Approved exceptions" are the review's false positives, with its rea
 | E91 | `tests/delivery.rs:366` `human_draft_survives_detach_and_release_resumes_delivery`, Large Assertion Blocks (1) | one summary snapshot before detach | fixed by spec 3j214 |
 | E94 | `tests/delivery.rs:797` `two_rejections_retire_one_message_and_allow_the_next`, Large Assertion Blocks (1) | name the terminal rejection verdict and shared retry prelude | fixed by spec 3j214 |
 | E95 | `tests/delivery.rs:873` `three_corruptions_hold_until_release_even_after_human_submit`, Large Assertion Blocks (1) | shared retry and verdict, id parameter instead of string substitution | fixed by spec 3j214 |
-| E96 | `tests/discord/rest.rs:125` `rest_rejects_path_injection_and_oversized_text_without_requests`, Large Assertion Blocks (1) | invalid channel, name and text are separate contracts | open |
+| E96 | `tests/discord/rest.rs:125` `rest_rejects_path_injection_and_oversized_text_without_requests`, Large Assertion Blocks (1) | invalid channel, name and text are separate contracts | open; 2026-12-31 trial: splitting channel ids, names and text into three tests clears this block and raises Code Duplication findings, not adopted |
 | E107 | `tests/slack/watch/credentials.rs:55` `watch_treats_ratelimited_and_server_errors_as_transient`, Code Duplication | share recovery plumbing and error script with E108 | fixed by spec 3j200 |
 | E108 | `tests/slack/watch/credentials.rs:249` `watch_retries_a_non_fatal_error_code`, Code Duplication | as E107 | fixed by spec 3j200 |
 | E112 | `tests/quota/omp_usage_daemon.rs:332` `failed_omp_usage_poll_is_not_retried_every_check`, Code Duplication | OMP fake-session setup and cleanup repeated; narrow owned fixture | fixed by spec 3j200 |
@@ -231,8 +231,8 @@ still under "Approved exceptions" are the review's false positives, with its rea
 
 | Id | Finding | Review note | Status |
 | --- | --- | --- | --- |
-| E18 | `tests/status/team_line.rs:1` file level, Duplicated Assertion Blocks | actual duplicate spans not established; get them or split truncation and overflow tests | investigate |
-| E142 | `src/prefix.rs:1` file level, Primitive Obsession | public u8 prefix does not carry the validity contract; clarify arbitrary-byte intent | investigate |
+| E18 | `tests/status/team_line.rs:1` file level, Duplicated Assertion Blocks | actual duplicate spans not established; get them or split truncation and overflow tests | investigated 2026-12-31: the blocks span the team-rule, worked-example and empty-members tests (removing any of the three clears it); moving the one-column checks into their own test leaves it; open |
+| E142 | `src/prefix.rs:1` file level, Primitive Obsession | public u8 prefix does not carry the validity contract; clarify arbitrary-byte intent | investigated 2026-12-31: the `u8` arguments are raw input bytes; production prefixes only come from `parse_prefix`, and a prefix type would leave the byte-stream functions; open, dismissal is the owner's call |
 
 ### Tradeoffs awaiting explicit acceptance
 
