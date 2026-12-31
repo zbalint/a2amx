@@ -9,7 +9,7 @@ use std::path::Path;
 use std::process::{Child, Command};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use a2amx::client::{AttachMode, Attachment, BridgeLink, Client};
+use a2amx::client::{AttachMode, AttachOptions, Attachment, BridgeLink, Client};
 use a2amx::emulator::Size;
 use a2amx::harness::{Deliver, Harness};
 use a2amx::messaging::Limits;
@@ -352,9 +352,7 @@ async fn attach_and_type(dir: &Path, target: &str, input: &[u8]) -> Attachment {
         .unwrap()
         .attach(
             target,
-            false,
-            Size { cols: 40, rows: 10 },
-            AttachMode::Plain,
+            AttachOptions::new(Size { cols: 40, rows: 10 }, AttachMode::Plain),
         )
         .await
         .unwrap();

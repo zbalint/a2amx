@@ -8,7 +8,10 @@ async fn resize_detach_and_disconnect_keep_the_session_running() {
     let mut attached = Client::connect(dir.path())
         .await
         .unwrap()
-        .attach(&id, false, Size { cols: 40, rows: 5 }, AttachMode::Plain)
+        .attach(
+            &id,
+            AttachOptions::new(Size { cols: 40, rows: 5 }, AttachMode::Plain),
+        )
         .await
         .unwrap();
     assert!(matches!(next(&mut attached).await, ServerFrame::Data(_)));
@@ -50,7 +53,10 @@ async fn resize_detach_and_disconnect_keep_the_session_running() {
     let reattached = Client::connect(dir.path())
         .await
         .unwrap()
-        .attach(&id, false, Size { cols: 40, rows: 5 }, AttachMode::Plain)
+        .attach(
+            &id,
+            AttachOptions::new(Size { cols: 40, rows: 5 }, AttachMode::Plain),
+        )
         .await
         .unwrap();
     drop(reattached);
@@ -71,7 +77,10 @@ async fn detached_queries_environment_and_final_output_are_preserved() {
     let mut attachment = Client::connect(dir.path())
         .await
         .unwrap()
-        .attach(&id, false, Size { cols: 40, rows: 5 }, AttachMode::Plain)
+        .attach(
+            &id,
+            AttachOptions::new(Size { cols: 40, rows: 5 }, AttachMode::Plain),
+        )
         .await
         .unwrap();
     let mut emu = Emulator::new(Size { cols: 40, rows: 5 });
@@ -111,7 +120,10 @@ async fn live_exit_sends_last_screen_before_status_and_retains_it() {
     let mut attachment = Client::connect(dir.path())
         .await
         .unwrap()
-        .attach(&id, false, Size { cols: 40, rows: 5 }, AttachMode::Plain)
+        .attach(
+            &id,
+            AttachOptions::new(Size { cols: 40, rows: 5 }, AttachMode::Plain),
+        )
         .await
         .unwrap();
     let mut emu = Emulator::new(Size { cols: 40, rows: 5 });
@@ -137,7 +149,10 @@ async fn live_exit_sends_last_screen_before_status_and_retains_it() {
     let mut late = Client::connect(dir.path())
         .await
         .unwrap()
-        .attach(&id, false, Size { cols: 40, rows: 5 }, AttachMode::Plain)
+        .attach(
+            &id,
+            AttachOptions::new(Size { cols: 40, rows: 5 }, AttachMode::Plain),
+        )
         .await
         .unwrap();
     match next(&mut late).await {
@@ -159,7 +174,10 @@ async fn detached_output_snapshot_and_scroll_history_are_model_renders() {
     let mut first = Client::connect(dir.path())
         .await
         .unwrap()
-        .attach(&id, false, Size { cols: 40, rows: 5 }, AttachMode::Plain)
+        .attach(
+            &id,
+            AttachOptions::new(Size { cols: 40, rows: 5 }, AttachMode::Plain),
+        )
         .await
         .unwrap();
     let mut emu = Emulator::new(Size { cols: 40, rows: 5 });
@@ -169,7 +187,10 @@ async fn detached_output_snapshot_and_scroll_history_are_model_renders() {
     let mut attached = Client::connect(dir.path())
         .await
         .unwrap()
-        .attach(&id, false, Size { cols: 40, rows: 5 }, AttachMode::Plain)
+        .attach(
+            &id,
+            AttachOptions::new(Size { cols: 40, rows: 5 }, AttachMode::Plain),
+        )
         .await
         .unwrap();
     match next(&mut attached).await {
@@ -243,24 +264,17 @@ async fn large_final_snapshot_is_split_at_the_data_limit_and_precedes_exit() {
         panic!("created session");
     };
     eventually_sessions(&mut client, |sessions| sessions[0].exit_code == Some(0)).await;
+    let size = Size {
+        cols: 512,
+        rows: 256,
+    };
     let mut attached = Client::connect(dir.path())
         .await
         .unwrap()
-        .attach(
-            &id,
-            false,
-            Size {
-                cols: 512,
-                rows: 256,
-            },
-            AttachMode::Plain,
-        )
+        .attach(&id, AttachOptions::new(size, AttachMode::Plain))
         .await
         .unwrap();
-    let mut emulator = Emulator::new(Size {
-        cols: 512,
-        rows: 256,
-    });
+    let mut emulator = Emulator::new(size);
     let mut total = 0;
     loop {
         match next(&mut attached).await {
@@ -298,7 +312,10 @@ async fn scrolled_exited_session_withholds_exit_until_client_frame_and_ignores_r
     let mut attached = Client::connect(dir.path())
         .await
         .unwrap()
-        .attach(&id, false, Size { cols: 40, rows: 5 }, AttachMode::Plain)
+        .attach(
+            &id,
+            AttachOptions::new(Size { cols: 40, rows: 5 }, AttachMode::Plain),
+        )
         .await
         .unwrap();
     let mut emu = Emulator::new(Size { cols: 40, rows: 5 });

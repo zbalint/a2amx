@@ -124,6 +124,7 @@ function or test names and file size, not every body. Rows marked as parts of ro
 | E144 | `tests/common/pty.rs:83` `spawn_inner`, Excess Number of Function Arguments (5) | the inputs of a spawn: program, argv, home, cwd, environment; review: false positive, recognizably distinct adapter inputs | 32 |
 | E146 | `extension/omp.ts:285` `expireReceipts`, Complex Method (9) | one explicit receipt-expiry state machine; review: false positive, distinct expiry guards | 37 |
 | E147 | `extension/omp.ts:625` `session_start`, Complex Method (9) | the session-start guards in their required order; review: false positive, ordered checks (does not waive I33) | 37 |
+| E192 | `extension/omp.ts:1` file level, Overall Code Complexity | a file-wide average: receipt expiry and session start are short ordered guards (E146, E147) and the other callbacks share the per-session bridge and receipt state; splitting only to lower the average adds a loading and state boundary; review: justified aggregate-metric exception, not a claim that the file is optimal (bot:majel, 2026-12-31, read at `ad7a952`) | 37 |
 | E160 | `tests/messaging/paste_and_teams.rs:135` `team_visibility_is_symmetric_and_defaults_to_public_for_ungrouped`, Large Method (88) | one visibility truth table with shared symmetric assertions; the length is input rows; review: false positive, one symmetric visibility table | queue, 2026-12-23 |
 | E180 | `tests/discord/rest.rs:14` Large Assertion Blocks (approved 2026-12-24, line at `d3d4c43`) | the shared helper holds the literal request body, order, kind and parent checks; review: false positive, one channel creation oracle | 31 |
 | E185 | `tests/picker/view.rs:1` file level, Duplicated Assertion Blocks (approved 2026-12-24, line at `d3d4c43`) | three distinct filter-state transitions that state the literal state; review: false positive, independent transitions, explicit oracle; no longer reported since `1162e60` | 31 |
@@ -140,7 +141,6 @@ still under "Approved exceptions" are the review's false positives, with its rea
 | --- | --- | --- | --- |
 | E5 | `src/store.rs:804` `open_system_message`, Code Duplication | open-state predicate (pending/delivering) duplicated; name it, keep both queries and plans | predicate defined once (spec 3j195); the finding still reports: the two queries differ and stay separate; awaiting owner |
 | E6 | `src/store.rs:839` `has_earlier_open`, Code Duplication | same predicate as E5; keep earlier-seq order | as E5 (spec 3j195); awaiting owner |
-| E7 | `src/client.rs:155` `Client::attach`, Excess Number of Function Arguments (5) | bare `force` bool at call sites; named takeover option, wire and public API unchanged | open; 2026-12-26 trial: folding takeover into `AttachMode` mixes two independent choices and was rejected; a `Takeover` parameter keeps five arguments and changes the public `Client::attach` signature, a proposal for the owner |
 | E17 | `tests/status/styling_and_edges.rs:1` file level, Duplicated Assertion Blocks | same bar construction for three geometries; small labelled table | fixed by spec 3j216 |
 | E25 | `tests/prefix.rs:38` `formats_prefixes_and_round_trips`, Large Assertion Blocks (1) | split the round-trip property from the canonical and fallback format table | open; no longer reported since `1162e60`, the design point still stands |
 | E27 | `tests/prefix.rs:238` `status_line_command_survives_split_reads_and_flushes_input`, Large Assertion Blocks (1) | split prior-byte forwarding order from split prefix and resume | open; no longer reported since `1162e60`, the design point still stands |
@@ -311,7 +311,11 @@ None. The five decided on 2026-12-24 are exceptions E185 to E189 (E189 was the n
 
 None. I33 was resolved on 2026-12-31 (spec 3j251). Of the six findings that waited on it, spec 3j251 removed one
 Large Method and spec 3j252 the other four in `tests/omp_smoke.rs`; `extension/omp.ts:1` Overall Code Complexity
-is open and no longer blocked. The accounting below is of the `1126674` scan, taken before that.
+is exception E192. The accounting below is of the `1126674` scan, taken before that.
+
+E7 (`Client::attach`, five arguments) was fixed by spec 3j253 on 2026-12-31. The `client` module is an internal
+seam (AGENTS.md, Versioning; `publish = false`), so the earlier note calling the signature change an owner
+proposal was wrong.
 
 ## Accounting of the whole-tree scan at `1126674` (98 findings)
 

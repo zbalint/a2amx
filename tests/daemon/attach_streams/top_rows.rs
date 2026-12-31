@@ -126,9 +126,13 @@ async fn client_attach_negotiates_top_rows_for_status_and_viewer() {
         .unwrap()
         .attach(
             &id,
-            true,
-            Size { cols: 40, rows: 5 },
-            AttachMode::Status { top_rows: 1 },
+            AttachOptions {
+                force: true,
+                ..AttachOptions::new(
+                    Size { cols: 40, rows: 5 },
+                    AttachMode::Status { top_rows: 1 },
+                )
+            },
         )
         .await
         .unwrap();
@@ -143,9 +147,13 @@ async fn client_attach_negotiates_top_rows_for_status_and_viewer() {
         .unwrap()
         .attach(
             &id,
-            true,
-            Size { cols: 40, rows: 5 },
-            AttachMode::Viewer { top_rows: 1 },
+            AttachOptions {
+                force: true,
+                ..AttachOptions::new(
+                    Size { cols: 40, rows: 5 },
+                    AttachMode::Viewer { top_rows: 1 },
+                )
+            },
         )
         .await
         .unwrap();

@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::mpsc as std_mpsc;
 
-use a2amx::client::{AttachMode, Client};
+use a2amx::client::{AttachMode, AttachOptions, Client};
 use a2amx::confine::{self, ConfineRequest, Host};
 use a2amx::daemon::{Daemon, DaemonConfig};
 use a2amx::emulator::Size;

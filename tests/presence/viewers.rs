@@ -60,7 +60,13 @@ async fn attach_viewer(dir: &Path, id: &str, take_over: bool, size: Size) -> Att
     Client::connect(dir)
         .await
         .unwrap()
-        .attach(id, take_over, size, AttachMode::Viewer { top_rows: 0 })
+        .attach(
+            id,
+            AttachOptions {
+                force: take_over,
+                ..AttachOptions::new(size, AttachMode::Viewer { top_rows: 0 })
+            },
+        )
         .await
         .unwrap()
 }
@@ -174,7 +180,10 @@ async fn release_clears_interactive_hold_but_viewer_release_is_ignored() {
     let mut interactive = Client::connect(dir.path())
         .await
         .unwrap()
-        .attach(&id, false, Size { cols: 40, rows: 10 }, AttachMode::Plain)
+        .attach(
+            &id,
+            AttachOptions::new(Size { cols: 40, rows: 10 }, AttachMode::Plain),
+        )
         .await
         .unwrap();
     interactive
@@ -232,9 +241,7 @@ async fn unchanged_mode_frame_does_not_double_count_presence() {
         .unwrap()
         .attach(
             &session,
-            false,
-            Size { cols: 80, rows: 24 },
-            AttachMode::Plain,
+            AttachOptions::new(Size { cols: 80, rows: 24 }, AttachMode::Plain),
         )
         .await
         .unwrap();

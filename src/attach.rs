@@ -121,12 +121,14 @@ async fn open_attachment(
     let mut attachment = client
         .attach(
             &request.session,
-            request.force,
-            Size {
-                cols: request.viewport.cols,
-                rows: request.viewport.pty_rows(requested_top),
+            crate::client::AttachOptions {
+                size: Size {
+                    cols: request.viewport.cols,
+                    rows: request.viewport.pty_rows(requested_top),
+                },
+                mode,
+                force: request.force,
             },
-            mode,
         )
         .await?;
     let top_rows = attachment.top_rows();

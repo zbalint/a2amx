@@ -140,13 +140,12 @@ async fn list_attached_cell_shows_viewer_and_interactive_modes() -> anyhow::Resu
         response => anyhow::bail!("session creation failed: {response:?}"),
     };
 
+    let size = Size { cols: 80, rows: 20 };
     let viewer = Client::connect(dir.path())
         .await?
         .attach(
             &id,
-            false,
-            Size { cols: 80, rows: 20 },
-            AttachMode::Viewer { top_rows: 0 },
+            AttachOptions::new(size, AttachMode::Viewer { top_rows: 0 }),
         )
         .await?;
     let listed = run_binary(dir.path(), &["list", "--details"], &[])?;
@@ -165,7 +164,7 @@ async fn list_attached_cell_shows_viewer_and_interactive_modes() -> anyhow::Resu
 
     let interactive = Client::connect(dir.path())
         .await?
-        .attach(&id, false, Size { cols: 80, rows: 20 }, AttachMode::Plain)
+        .attach(&id, AttachOptions::new(size, AttachMode::Plain))
         .await?;
     let listed = run_binary(dir.path(), &["list", "--details"], &[])?;
     anyhow::ensure!(listed.status.success(), "list failed: {:?}", listed);

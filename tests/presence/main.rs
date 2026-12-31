@@ -3,7 +3,7 @@
 #[path = "../common/mod.rs"]
 mod common;
 
-use a2amx::client::{AttachMode, Attachment, Client};
+use a2amx::client::{AttachMode, AttachOptions, Attachment, Client};
 use a2amx::confine::ConfineRequest;
 use a2amx::emulator::{Scroll, Size};
 use a2amx::harness::{Deliver, Harness};
@@ -23,7 +23,7 @@ impl RemoteFixture {
         Client::connect(self.dir.path())
             .await
             .unwrap()
-            .attach(session, false, size, AttachMode::Plain)
+            .attach(session, AttachOptions::new(size, AttachMode::Plain))
             .await
             .unwrap()
     }

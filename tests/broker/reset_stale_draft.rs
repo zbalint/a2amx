@@ -111,9 +111,7 @@ async fn start_omp_esc_hold(
         .unwrap()
         .attach(
             &reset.target,
-            false,
-            Size { cols: 40, rows: 10 },
-            AttachMode::Plain,
+            AttachOptions::new(Size { cols: 40, rows: 10 }, AttachMode::Plain),
         )
         .await
         .unwrap();
@@ -368,9 +366,7 @@ async fn reset_stale_draft_clears_during_final_step_wait() {
         .unwrap()
         .attach(
             &target,
-            false,
-            Size { cols: 40, rows: 10 },
-            AttachMode::Plain,
+            AttachOptions::new(Size { cols: 40, rows: 10 }, AttachMode::Plain),
         )
         .await
         .unwrap();

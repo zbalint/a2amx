@@ -120,9 +120,7 @@ async fn legacy_attachment_receives_no_status_frames() {
         .unwrap()
         .attach(
             &other,
-            false,
-            Size { cols: 40, rows: 10 },
-            AttachMode::Plain,
+            AttachOptions::new(Size { cols: 40, rows: 10 }, AttachMode::Plain),
         )
         .await
         .unwrap();
@@ -197,9 +195,10 @@ async fn viewer_attach_receives_initial_status_frame() {
         .unwrap()
         .attach(
             &id,
-            false,
-            Size { cols: 40, rows: 5 },
-            AttachMode::Viewer { top_rows: 0 },
+            AttachOptions::new(
+                Size { cols: 40, rows: 5 },
+                AttachMode::Viewer { top_rows: 0 },
+            ),
         )
         .await
         .unwrap();

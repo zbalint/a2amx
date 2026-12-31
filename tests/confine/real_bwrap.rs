@@ -96,9 +96,7 @@ impl ConfinedShell {
             .context("connect attach client")?
             .attach(
                 &self.session_id,
-                false,
-                Size { cols: 80, rows: 24 },
-                AttachMode::Plain,
+                AttachOptions::new(Size { cols: 80, rows: 24 }, AttachMode::Plain),
             )
             .await
             .context("attach confined session")?;

@@ -2,7 +2,7 @@
 
 mod common;
 
-use a2amx::client::{AttachMode, Client};
+use a2amx::client::{AttachMode, AttachOptions, Client};
 use a2amx::emulator::Size;
 use a2amx::gateway::{Gateway, MAX_CHAT_CHARS, Next, Outbound};
 use a2amx::messaging::{HUMAN_SESSION, HUMAN_SUBJECT, RemoteMode};
@@ -100,9 +100,7 @@ async fn gateway_outbound_has_no_tags_while_the_agent_is_attached() {
         .unwrap()
         .attach(
             &fx.session,
-            false,
-            Size { cols: 80, rows: 24 },
-            AttachMode::Plain,
+            AttachOptions::new(Size { cols: 80, rows: 24 }, AttachMode::Plain),
         )
         .await
         .unwrap();

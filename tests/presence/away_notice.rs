@@ -85,12 +85,13 @@ async fn attach_viewer(fx: &RemoteFixture, session: &str) -> Attachment {
         .unwrap()
         .attach(
             session,
-            false,
-            Size {
-                cols: 120,
-                rows: 10,
-            },
-            AttachMode::Viewer { top_rows: 0 },
+            AttachOptions::new(
+                Size {
+                    cols: 120,
+                    rows: 10,
+                },
+                AttachMode::Viewer { top_rows: 0 },
+            ),
         )
         .await
         .unwrap()
@@ -274,12 +275,16 @@ async fn away_notice_is_not_repeated_when_the_owner_returns_with_take_over() {
         .unwrap()
         .attach(
             &sender_id,
-            true,
-            Size {
-                cols: 120,
-                rows: 10,
+            AttachOptions {
+                force: true,
+                ..AttachOptions::new(
+                    Size {
+                        cols: 120,
+                        rows: 10,
+                    },
+                    AttachMode::Plain,
+                )
             },
-            AttachMode::Plain,
         )
         .await
         .unwrap();

@@ -46,9 +46,10 @@ async fn attach_status(fx: &RemoteFixture, session: &str) -> Attachment {
         .unwrap()
         .attach(
             session,
-            false,
-            Size { cols: 40, rows: 10 },
-            AttachMode::Status { top_rows: 0 },
+            AttachOptions::new(
+                Size { cols: 40, rows: 10 },
+                AttachMode::Status { top_rows: 0 },
+            ),
         )
         .await
         .unwrap()
@@ -176,9 +177,7 @@ async fn remote_ineligible_sender_is_refused_during_owner_presence() {
         .unwrap()
         .attach(
             &sender_id,
-            false,
-            Size { cols: 80, rows: 24 },
-            AttachMode::Plain,
+            AttachOptions::new(Size { cols: 80, rows: 24 }, AttachMode::Plain),
         )
         .await
         .unwrap();

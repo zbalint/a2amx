@@ -12,7 +12,7 @@ use std::sync::{
 };
 use std::time::{Duration, Instant};
 
-use a2amx::client::{AttachMode, Client};
+use a2amx::client::{AttachMode, AttachOptions, Client};
 use a2amx::emulator::Size;
 use a2amx::harness::{Deliver, Harness};
 use a2amx::messaging::TeamScope;

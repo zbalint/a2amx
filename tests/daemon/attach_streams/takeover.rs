@@ -8,14 +8,20 @@ async fn a_second_attach_is_refused_and_a_forced_attach_takes_over_the_first() {
     let mut first = Client::connect(dir.path())
         .await
         .unwrap()
-        .attach(&id, false, Size { cols: 40, rows: 5 }, AttachMode::Plain)
+        .attach(
+            &id,
+            AttachOptions::new(Size { cols: 40, rows: 5 }, AttachMode::Plain),
+        )
         .await
         .unwrap();
     assert!(matches!(next(&mut first).await, ServerFrame::Data(_)));
     let error = Client::connect(dir.path())
         .await
         .unwrap()
-        .attach(&id, false, Size { cols: 40, rows: 5 }, AttachMode::Plain)
+        .attach(
+            &id,
+            AttachOptions::new(Size { cols: 40, rows: 5 }, AttachMode::Plain),
+        )
         .await
         .err()
         .unwrap()
@@ -27,7 +33,13 @@ async fn a_second_attach_is_refused_and_a_forced_attach_takes_over_the_first() {
     let mut second = Client::connect(dir.path())
         .await
         .unwrap()
-        .attach(&id, true, Size { cols: 60, rows: 8 }, AttachMode::Plain)
+        .attach(
+            &id,
+            AttachOptions {
+                force: true,
+                ..AttachOptions::new(Size { cols: 60, rows: 8 }, AttachMode::Plain)
+            },
+        )
         .await
         .unwrap();
     let reason = tokio::time::timeout(Duration::from_secs(10), async {
@@ -52,17 +64,24 @@ async fn repeated_force_takeovers_close_each_previous_controller_before_registra
     let (dir, daemon) = common::start_daemon().await;
     let mut client = Client::connect(dir.path()).await.unwrap();
     let id = create(&mut client, &["cat"], vec![]).await;
+    let takeover = |cols, rows| AttachOptions {
+        force: true,
+        ..AttachOptions::new(Size { cols, rows }, AttachMode::Plain)
+    };
     let mut first = Client::connect(dir.path())
         .await
         .unwrap()
-        .attach(&id, false, Size { cols: 40, rows: 5 }, AttachMode::Plain)
+        .attach(
+            &id,
+            AttachOptions::new(Size { cols: 40, rows: 5 }, AttachMode::Plain),
+        )
         .await
         .unwrap();
     next(&mut first).await;
     let mut second = Client::connect(dir.path())
         .await
         .unwrap()
-        .attach(&id, true, Size { cols: 60, rows: 8 }, AttachMode::Plain)
+        .attach(&id, takeover(60, 8))
         .await
         .unwrap();
     assert_eq!(
@@ -80,7 +99,7 @@ async fn repeated_force_takeovers_close_each_previous_controller_before_registra
     let mut third = Client::connect(dir.path())
         .await
         .unwrap()
-        .attach(&id, true, Size { cols: 30, rows: 6 }, AttachMode::Plain)
+        .attach(&id, takeover(30, 6))
         .await
         .unwrap();
     assert_eq!(
@@ -125,7 +144,10 @@ async fn takeover_waits_for_received_input_to_enqueue_under_backpressure() {
     let mut first = Client::connect(dir.path())
         .await
         .unwrap()
-        .attach(&id, false, Size { cols: 40, rows: 5 }, AttachMode::Plain)
+        .attach(
+            &id,
+            AttachOptions::new(Size { cols: 40, rows: 5 }, AttachMode::Plain),
+        )
         .await
         .unwrap();
     let mut screen = Emulator::new(Size { cols: 40, rows: 5 });
@@ -138,8 +160,13 @@ async fn takeover_waits_for_received_input_to_enqueue_under_backpressure() {
         "input should be backpressured while the child does not read"
     );
     let force_client = Client::connect(dir.path()).await.unwrap();
-    let mut forced =
-        Box::pin(force_client.attach(&id, true, Size { cols: 60, rows: 8 }, AttachMode::Plain));
+    let mut forced = Box::pin(force_client.attach(
+        &id,
+        AttachOptions {
+            force: true,
+            ..AttachOptions::new(Size { cols: 60, rows: 8 }, AttachMode::Plain)
+        },
+    ));
     assert!(
         tokio::time::timeout(Duration::from_millis(200), forced.as_mut())
             .await

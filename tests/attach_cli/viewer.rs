@@ -34,9 +34,10 @@ async fn attach_viewer_sends_no_resize_frame() -> anyhow::Result<()> {
         .await?
         .attach(
             "s1",
-            false,
-            Size { cols: 80, rows: 24 },
-            AttachMode::Viewer { top_rows: 0 },
+            AttachOptions::new(
+                Size { cols: 80, rows: 24 },
+                AttachMode::Viewer { top_rows: 0 },
+            ),
         )
         .await?;
     let resize_or_other_frame = server.await??;

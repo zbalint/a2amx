@@ -101,7 +101,10 @@ async fn cwd_environment_and_argument_boundaries_reach_the_child() {
     let mut attachment = Client::connect(dir.path())
         .await
         .unwrap()
-        .attach(&id, false, Size { cols: 100, rows: 5 }, AttachMode::Plain)
+        .attach(
+            &id,
+            AttachOptions::new(Size { cols: 100, rows: 5 }, AttachMode::Plain),
+        )
         .await
         .unwrap();
     let mut emu = Emulator::new(Size { cols: 100, rows: 5 });

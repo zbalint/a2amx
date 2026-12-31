@@ -17,7 +17,10 @@ async fn output_drains_when_the_attached_client_never_reads() {
     let mut stalled = Client::connect(dir.path())
         .await
         .unwrap()
-        .attach(&id, false, Size { cols: 40, rows: 5 }, AttachMode::Plain)
+        .attach(
+            &id,
+            AttachOptions::new(Size { cols: 40, rows: 5 }, AttachMode::Plain),
+        )
         .await
         .unwrap();
     stalled
@@ -42,7 +45,10 @@ async fn input_backpressure_preserves_bytes_and_keeps_control_requests_responsiv
     let mut attached = Client::connect(dir.path())
         .await
         .unwrap()
-        .attach(&id, false, Size { cols: 40, rows: 5 }, AttachMode::Plain)
+        .attach(
+            &id,
+            AttachOptions::new(Size { cols: 40, rows: 5 }, AttachMode::Plain),
+        )
         .await
         .unwrap();
     let mut emulator = Emulator::new(Size { cols: 40, rows: 5 });

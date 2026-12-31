@@ -51,6 +51,28 @@ pub enum AttachMode {
     Viewer { top_rows: u16 },
 }
 
+/// How a client attaches to a session.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AttachOptions {
+    /// The size the session's PTY takes on attach; an interactive client has already subtracted the
+    /// rows it reserves.
+    pub size: Size,
+    pub mode: AttachMode,
+    /// Take the session over from a client that is already attached.
+    pub force: bool,
+}
+
+impl AttachOptions {
+    /// An attach that leaves an already attached client in place.
+    pub fn new(size: Size, mode: AttachMode) -> Self {
+        Self {
+            size,
+            mode,
+            force: false,
+        }
+    }
+}
+
 pub struct Client {
     connection: Framed,
 }
@@ -155,11 +177,9 @@ impl Client {
     pub async fn attach(
         mut self,
         session: &str,
-        force: bool,
-        size: Size,
-        mode: AttachMode,
+        options: AttachOptions,
     ) -> anyhow::Result<Attachment> {
-        let (status, top_rows, viewer) = match mode {
+        let (status, top_rows, viewer) = match options.mode {
             AttachMode::Plain => (false, 0, false),
             AttachMode::Status { top_rows } => (true, top_rows, false),
             AttachMode::Viewer { top_rows } => (true, top_rows, true),
@@ -167,9 +187,9 @@ impl Client {
         match self
             .request(Request::Attach {
                 session: session.to_owned(),
-                force,
-                cols: size.cols,
-                rows: size.rows,
+                force: options.force,
+                cols: options.size.cols,
+                rows: options.size.rows,
                 status,
                 top_rows,
                 viewer,

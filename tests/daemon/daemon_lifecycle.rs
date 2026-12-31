@@ -121,7 +121,10 @@ async fn kill_removes_running_session_and_shutdown_disconnects_attachments() {
     let mut attachment = Client::connect(dir.path())
         .await
         .unwrap()
-        .attach(&id, false, Size { cols: 40, rows: 5 }, AttachMode::Plain)
+        .attach(
+            &id,
+            AttachOptions::new(Size { cols: 40, rows: 5 }, AttachMode::Plain),
+        )
         .await
         .unwrap();
     next(&mut attachment).await;
@@ -255,7 +258,10 @@ async fn kill_escalates_ignored_hangup_and_reports_the_signal_exit() {
     let mut attachment = Client::connect(dir.path())
         .await
         .unwrap()
-        .attach(&id, false, Size { cols: 40, rows: 5 }, AttachMode::Plain)
+        .attach(
+            &id,
+            AttachOptions::new(Size { cols: 40, rows: 5 }, AttachMode::Plain),
+        )
         .await
         .unwrap();
     let mut emu = Emulator::new(Size { cols: 40, rows: 5 });

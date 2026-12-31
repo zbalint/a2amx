@@ -10,7 +10,7 @@ pub mod gateway_stack;
 pub mod pty;
 pub mod remote_fixture;
 
-use a2amx::client::{AttachMode, Attachment, Client};
+use a2amx::client::{AttachMode, AttachOptions, Attachment, Client};
 use a2amx::confine::ConfineRequest;
 use a2amx::daemon::{Daemon, DaemonConfig};
 use a2amx::emulator::{Emulator, Screen, Size};
@@ -550,7 +550,7 @@ pub async fn attach_ready(home: &Path, session: &str, size: Size, wait: Duration
     let mut attachment = Client::connect(home)
         .await
         .unwrap()
-        .attach(session, false, size, AttachMode::Plain)
+        .attach(session, AttachOptions::new(size, AttachMode::Plain))
         .await
         .unwrap();
     let mut mirror = Emulator::new(size);

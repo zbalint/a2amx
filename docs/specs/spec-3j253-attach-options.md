@@ -90,3 +90,19 @@ that does not take over uses `AttachOptions::new(size, mode)`; a takeover writes
 `AttachOptions { force: true, ..AttachOptions::new(size, mode) }` (`force: take_over` in
 `tests/presence/viewers.rs`). `src/attach.rs` keeps the full literal, because its `force` comes from the
 request. §5.3 applies to the whole tree, tests included.
+
+## Review record
+
+Models: architect Claude Sonnet 5.6; consultant Codex (GPT-6); developer Antigravity CLI, Gemini Helium
+(Medium); tester OMP, opencode-go/deepseek-v4.1-flash.
+
+BLOCKED/amend cycles: 0 (one amendment after implementation).
+
+| Found at | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| Draft review | consultant | the size field's doc suggested the whole terminal; pins and isolation were unnamed; rejecting `Takeover` on argument count alone was cs-driven | wording and reason fixed |
+| Implementation | architect | a three-field literal at every call lengthened tests into nine new findings; the draft had not counted the line growth | Amendment 1, `AttachOptions::new` (engineering: it states the ordinary attach once) |
+| Architect review | bot:majel | the spec did not show why a `pub` signature may change | contract recorded: `publish = false`, no documented library use, AGENTS.md excludes internal modules from the public interface |
+
+Tester pass and architect review: no other problem. Four mutants killed, every test call keeps its old values.
+CodeScene from `origin/develop`: no added finding (92 to 91).

@@ -215,9 +215,10 @@ async fn viewer_only_remote_session_can_message_owner() {
         .unwrap()
         .attach(
             &session,
-            false,
-            Size { cols: 80, rows: 24 },
-            AttachMode::Viewer { top_rows: 0 },
+            AttachOptions::new(
+                Size { cols: 80, rows: 24 },
+                AttachMode::Viewer { top_rows: 0 },
+            ),
         )
         .await
         .unwrap();
@@ -249,9 +250,10 @@ async fn force_takeover_replaces_presence_without_double_counting() {
         .unwrap()
         .attach(
             &sender_id,
-            true,
-            Size { cols: 40, rows: 10 },
-            AttachMode::Plain,
+            AttachOptions {
+                force: true,
+                ..AttachOptions::new(Size { cols: 40, rows: 10 }, AttachMode::Plain)
+            },
         )
         .await
         .unwrap();

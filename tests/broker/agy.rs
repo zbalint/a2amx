@@ -131,9 +131,7 @@ impl AgyFixture {
             .unwrap()
             .attach(
                 &self.target,
-                false,
-                Size { cols: 40, rows: 10 },
-                AttachMode::Plain,
+                AttachOptions::new(Size { cols: 40, rows: 10 }, AttachMode::Plain),
             )
             .await
             .unwrap();

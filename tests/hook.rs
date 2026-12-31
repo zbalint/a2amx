@@ -10,7 +10,7 @@ use std::sync::mpsc;
 use std::thread;
 use std::time::Duration;
 
-use a2amx::client::{AttachMode, Attachment, Client};
+use a2amx::client::{AttachMode, AttachOptions, Attachment, Client};
 use a2amx::daemon::Daemon;
 use a2amx::emulator::{Emulator, Size};
 use a2amx::harness::{Deliver, Harness};
@@ -108,9 +108,7 @@ impl HookCase {
             .unwrap()
             .attach(
                 &self.recipient,
-                false,
-                Size { cols: 40, rows: 10 },
-                AttachMode::Plain,
+                AttachOptions::new(Size { cols: 40, rows: 10 }, AttachMode::Plain),
             )
             .await
             .unwrap();

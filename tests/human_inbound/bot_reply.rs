@@ -1,4 +1,4 @@
-use a2amx::client::AttachMode;
+use a2amx::client::{AttachMode, AttachOptions};
 use a2amx::emulator::Size;
 
 use super::*;
@@ -17,9 +17,7 @@ async fn bot_reply_from_both_session_queues_with_bot_to_and_no_owner_present() {
         .unwrap()
         .attach(
             &sender_id,
-            false,
-            Size { cols: 80, rows: 24 },
-            AttachMode::Plain,
+            AttachOptions::new(Size { cols: 80, rows: 24 }, AttachMode::Plain),
         )
         .await
         .unwrap();

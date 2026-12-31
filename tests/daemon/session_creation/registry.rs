@@ -71,7 +71,10 @@ async fn failed_spawns_and_zero_sizes_leave_no_sessions() {
         Client::connect(dir.path())
             .await
             .unwrap()
-            .attach(&id, false, Size { cols: 0, rows: 5 }, AttachMode::Plain)
+            .attach(
+                &id,
+                AttachOptions::new(Size { cols: 0, rows: 5 }, AttachMode::Plain)
+            )
             .await
             .is_err()
     );
@@ -81,9 +84,7 @@ async fn failed_spawns_and_zero_sizes_leave_no_sessions() {
             .unwrap()
             .attach(
                 "unknown",
-                false,
-                Size { cols: 40, rows: 5 },
-                AttachMode::Plain,
+                AttachOptions::new(Size { cols: 40, rows: 5 }, AttachMode::Plain)
             )
             .await
             .is_err()

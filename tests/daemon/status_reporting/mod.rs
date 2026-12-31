@@ -18,7 +18,13 @@ async fn attach_status(dir: &Path, id: &str, force: bool, size: Size) -> (Attach
     let mut attachment = Client::connect(dir)
         .await
         .unwrap()
-        .attach(id, force, size, AttachMode::Status { top_rows: 0 })
+        .attach(
+            id,
+            AttachOptions {
+                force,
+                ..AttachOptions::new(size, AttachMode::Status { top_rows: 0 })
+            },
+        )
         .await
         .unwrap();
     assert!(matches!(next(&mut attachment).await, ServerFrame::Data(_)));
