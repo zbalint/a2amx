@@ -36,4 +36,5 @@ fn source_all(loaded: &config::LoadedDaemon, source: Source) {
 
 mod client_file;
 mod daemon_file;
+mod daemon_show;
 mod gateway_file;

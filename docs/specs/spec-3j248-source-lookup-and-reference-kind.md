@@ -86,3 +86,9 @@ BLOCKED/amend cycles: 0.
 
 Verification: §6.2 (a) to (c) behaved as stated; the new test passes on the old code. Architect rerun of
 §6.1 green. `resolve_limits` (Large Method) and `resolve.rs` (String Heavy) findings remain.
+
+## Amendment 2 (2026-12-31)
+
+Amendment 1 is withdrawn: a change may introduce no CodeScene finding, so keeping the Low Cohesion finding
+was not acceptable (found by the owner's assistant before the push; the architect missed it). Spec 3j250
+removes it.

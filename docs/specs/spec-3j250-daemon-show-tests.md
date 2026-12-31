@@ -65,3 +65,19 @@ Renaming tests, changing bodies, moving helpers out of `main.rs`, any other spli
 | 48 tests, 18 of them in `daemon_file` | `cargo test --test config -- --list`; `#[test]` count | probed |
 | `layout` and `empty_overrides` come from the parent module | `tests/config/main.rs:13-39` | read |
 | both halves score 10.0 | `cs review` on the two split texts | probed |
+
+## Review record
+
+Models: architect Claude Sonnet 5.6; consultant Codex (GPT-6); developer Antigravity CLI, Gemini Helium
+(Medium); tester OMP, opencode-go/deepseek-v4.1-flash.
+
+BLOCKED/amend cycles: 0.
+
+| Found at | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| Draft review | consultant | §5.1 would report a false difference: stripping prefixes changes the list order | compare sorted |
+| Draft review | consultant | §5.4 did not exercise the env source, the daemon template or the gateway template | mutants added |
+| Draft review | consultant | no claims table | added |
+
+Implementation, tester pass and architect review: no problems found. Every §5.4 mutant was killed by the
+named test; no survivors. CodeScene from `0bc5ab2`: no added finding.
