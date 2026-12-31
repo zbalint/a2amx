@@ -457,17 +457,18 @@ fn scan_killed_by_term_removes_its_work_directory_and_its_cs_child() {
         .env("FAKE_CS_PID_FILE", &pid_file)
         .spawn()
         .unwrap();
-    for _ in 0..200 {
-        if pid_file.exists() {
+    let mut pid_text = None;
+    for _ in 0..600 {
+        if let Ok(text) = fs::read_to_string(&pid_file)
+            && text.bytes().filter(|byte| *byte == b'\n').count() == 2
+        {
+            pid_text = Some(text);
             break;
         }
         thread::sleep(Duration::from_millis(50));
     }
-    let pids = fs::read_to_string(&pid_file)
-        .expect("fake cs pids")
-        .lines()
-        .map(str::to_owned)
-        .collect::<Vec<_>>();
+    let pid_text = pid_text.expect("fake cs pid file did not get two lines within 30 seconds");
+    let pids = pid_text.lines().map(str::to_owned).collect::<Vec<_>>();
     assert_eq!(pids.len(), 2);
     let status = Command::new("kill")
         .args(["-TERM", &child.id().to_string()])

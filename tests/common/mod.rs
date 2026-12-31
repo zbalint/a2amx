@@ -326,7 +326,7 @@ pub fn spawn_daemon_process_with_env(
         child,
         state: state.to_owned(),
     };
-    let deadline = Instant::now() + Duration::from_secs(10);
+    let deadline = Instant::now() + Duration::from_secs(30);
     loop {
         if let Some(status) = process.child.try_wait().expect("poll foreground daemon") {
             panic!("foreground daemon exited during startup: {status}");
@@ -345,7 +345,7 @@ pub fn spawn_daemon_process_with_env(
         }
         assert!(
             Instant::now() < deadline,
-            "foreground daemon did not become ready within 10 seconds"
+            "foreground daemon did not become ready within 30 seconds"
         );
         std::thread::sleep(Duration::from_millis(20));
     }
@@ -405,7 +405,7 @@ where
     F: FnMut() -> Fut,
     Fut: Future<Output = Option<T>>,
 {
-    tokio::time::timeout(Duration::from_secs(10), async {
+    tokio::time::timeout(Duration::from_secs(30), async {
         loop {
             if let Some(value) = check().await {
                 return value;

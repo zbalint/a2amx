@@ -417,6 +417,10 @@ async fn status_toggle_reattaches_to_resize_the_session() -> anyhow::Result<()> 
     let mut attached = PtyHarness::spawn(&cli_args(dir.path(), &["attach", "s1"]), dir.path())?;
     attached.wait_for_text("alpha@host-a", WAIT)?;
     attached.send(&[2, b's'])?;
+    common::eventually(|| async {
+        (daemon.attach_count.load(Ordering::SeqCst) >= 2).then_some(())
+    })
+    .await;
     tokio::time::sleep(Duration::from_millis(500)).await;
     assert_eq!(daemon.attach_count.load(Ordering::SeqCst), 2);
     attached.send(&[2, b'd'])?;

@@ -514,7 +514,7 @@ async fn background_gateway_stop_removes_process_and_pid_file_and_allows_restart
     let status = gateway_command(home.path(), &["gateway", "status"]).await;
     assert_eq!(status.status.code(), Some(1));
     assert!(String::from_utf8_lossy(&status.stdout).contains("not running"));
-    for _ in 0..100 {
+    for _ in 0..3000 {
         if !Path::new(&format!("/proc/{pid}")).exists() {
             break;
         }

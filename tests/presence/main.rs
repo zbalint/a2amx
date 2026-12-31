@@ -39,7 +39,7 @@ impl RemoteFixture {
             response => panic!("session creation failed: {response:?}"),
         };
         let mut exited = false;
-        for _ in 0..100 {
+        for _ in 0..1500 {
             let response = self.admin.request(Request::List).await.unwrap();
             let Response::Sessions { sessions } = response else {
                 panic!("list failed");
@@ -97,7 +97,7 @@ async fn receive_data(attachment: &mut Attachment) {
 }
 
 async fn poll_until(mut check: impl AsyncFnMut() -> bool) -> bool {
-    for _ in 0..100 {
+    for _ in 0..1500 {
         if check().await {
             return true;
         }

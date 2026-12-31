@@ -6,6 +6,7 @@ import { mock } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const realSetTimeout = globalThis.setTimeout;
+const realClearTimeout = globalThis.clearTimeout;
 const root = path.dirname(fileURLToPath(import.meta.url));
 const fakeBridge = path.join(root, "fake_bridge.mjs");
 
@@ -61,8 +62,12 @@ export function makeCtx(overrides = {}) {
   return ctx;
 }
 
-function timeout(message) {
-  return new Promise((_, reject) => realSetTimeout(() => reject(new Error(message)), 5000));
+function withTimeout(promise, message, limitMs = 30_000) {
+  let timer;
+  const deadline = new Promise((_, reject) => {
+    timer = realSetTimeout(() => reject(new Error(message)), limitMs);
+  });
+  return Promise.race([promise, deadline]).finally(() => realClearTimeout(timer));
 }
 
 function deliverLine(connection, line) {
@@ -107,27 +112,31 @@ export async function startServer() {
     close(connection) { connection.socket.destroy(); },
     async waitForConnection(number) {
       const started = process.hrtime.bigint();
-      while (Number(process.hrtime.bigint() - started) < 5_000_000_000) {
+      while (Number(process.hrtime.bigint() - started) < 30_000_000_000) {
         const found = connections[number - 1];
         if (found) return found;
         await new Promise((resolve) => realSetTimeout(resolve, 5));
       }
       throw new Error(`timed out waiting for bridge connection ${number}`);
     },
-    async waitForFrame(connection, predicate, start = 0) {
+    async waitForFrame(connection, predicate, start = 0, limitMs = 30_000) {
       const found = connection.frames.slice(start).find(predicate);
       if (found) return found;
-      return Promise.race([new Promise((resolve) => connection.waiters.push({ predicate, resolve })), timeout("timed out waiting for bridge frame")]);
+      return withTimeout(
+        new Promise((resolve) => connection.waiters.push({ predicate, resolve })),
+        "timed out waiting for bridge frame",
+        limitMs,
+      );
     },
     async waitForNewFrame(connection, predicate, start = connection.frames.length) {
       return this.waitForFrame(connection, predicate, start);
     },
     async shutdown() {
       for (const connection of connections) connection.socket.destroy();
-      await Promise.race([
+      await withTimeout(
         new Promise((resolve) => server.close(resolve)),
-        timeout("timed out closing test server"),
-      ]);
+        "timed out closing test server",
+      );
     },
   };
 }
@@ -158,7 +167,7 @@ export async function startExtension({ server, env = {}, tools = true, pi, ctx }
     pidDir,
     async waitForBridgeExit(number) {
       const started = process.hrtime.bigint();
-      while (Number(process.hrtime.bigint() - started) < 5_000_000_000) {
+      while (Number(process.hrtime.bigint() - started) < 30_000_000_000) {
         const files = fs.readdirSync(pidDir).map(Number).filter(Number.isFinite).sort((a, b) => a - b);
         if (files.length >= number) {
           const pid = files[number - 1];

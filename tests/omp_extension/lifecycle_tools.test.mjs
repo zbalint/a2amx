@@ -16,6 +16,17 @@ async function ready(server, options = {}) {
   return result;
 }
 
+const realSetTimeout = globalThis.setTimeout;
+
+async function waitForNotifications(ctx, count) {
+  const started = process.hrtime.bigint();
+  while (Number(process.hrtime.bigint() - started) < 30_000_000_000) {
+    if (ctx.notifications.length >= count) return;
+    await new Promise((resolve) => realSetTimeout(resolve, 10));
+  }
+  throw new Error(`timed out waiting for ${count} notification(s), got ${ctx.notifications.length}`);
+}
+
 // shortcut: the fixed real-time sleeps below wait for effects that send no frame (a refusal is final
 // and silent); replace them if the extension gains an observable signal for "refusal handled".
 test("12 refusals notify final reasons, while duplicate attachment retries", async (t) => {
@@ -31,7 +42,7 @@ test("12 refusals notify final reasons, while duplicate attachment retries", asy
     await server.waitForFrame(connection, (frame) => frame.type === "state");
     const beforeRefusal = connection.frames.length;
     server.send(connection, { type: "refused", reason });
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await waitForNotifications(h.ctx, 1);
     assert.equal(h.ctx.notifications.length, 1);
     assert.match(h.ctx.notifications[0].message, pattern);
     h.ctx.idle = false;
@@ -41,20 +52,24 @@ test("12 refusals notify final reasons, while duplicate attachment retries", asy
     await h.waitForBridgeExit(1);
     await new Promise((resolve) => setTimeout(resolve, 350));
     assert.equal(server.connections.length, 1);
+    assert.equal(h.ctx.notifications.length, 1);
   }
 
   const unknownServer = await startServer();
   const unknown = await connected(unknownServer);
   t.after(async () => unknown.h.teardown());
+  let expected = 0;
   for (const reason of ["daemon said no", "daemon said later"]) {
+    expected += 1;
     unknownServer.send(unknown.connection, { type: "refused", reason });
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await waitForNotifications(unknown.h.ctx, expected);
   }
   assert.deepEqual(unknown.h.ctx.notifications.map((notice) => notice.message), ["daemon said no", "daemon said later"]);
   unknownServer.close(unknown.connection);
   await unknown.h.waitForBridgeExit(1);
   await new Promise((resolve) => setTimeout(resolve, 350));
   assert.equal(unknownServer.connections.length, 1);
+  assert.deepEqual(unknown.h.ctx.notifications.map((notice) => notice.message), ["daemon said no", "daemon said later"]);
 
   enableTimers(mock);
   const duplicateServer = await startServer();

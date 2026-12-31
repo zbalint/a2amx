@@ -3,7 +3,7 @@ import net from "node:net";
 import { test } from "node:test";
 import { startServer } from "./harness.mjs";
 
-test("a connection reset by the bridge side does not fail the run", { timeout: 10000 }, async (t) => {
+test("a connection reset by the bridge side does not fail the run", { timeout: 60000 }, async (t) => {
   const server = await startServer();
   let client;
   t.after(async () => {
@@ -16,7 +16,7 @@ test("a connection reset by the bridge side does not fail the run", { timeout: 1
   // Do not use events.once: it attaches an error listener that would mask the missing server handler.
   const closed = new Promise((resolve) => connection.socket.once("close", resolve));
   const frameRejected = assert.rejects(
-    server.waitForFrame(connection, () => false),
+    server.waitForFrame(connection, () => false, 0, 5000),
     /timed out waiting for bridge frame/,
   );
 
@@ -26,7 +26,7 @@ test("a connection reset by the bridge side does not fail the run", { timeout: 1
   await frameRejected;
 });
 
-test("a socket error other than a reset is thrown", { timeout: 10000 }, async (t) => {
+test("a socket error other than a reset is thrown", { timeout: 30000 }, async (t) => {
   const server = await startServer();
   let client;
   t.after(async () => {

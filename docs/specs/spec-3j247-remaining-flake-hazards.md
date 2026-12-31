@@ -92,3 +92,21 @@ program takes longer than 5 s); tests that assert absence over a window; paused-
 | Test 12's two positive assertions follow fixed 50 ms sleeps | `lifecycle_tools.test.mjs` | read |
 | `poll_until` callers all expect `true` | `tests/presence/viewers.rs` | read (consultant) |
 | One timer helper serves frame waits and shutdown; one test expects it to fire | `harness.mjs`, `harness.test.mjs` | read |
+
+## Review record
+
+Models: architect Claude Sonnet 5.6; consultant Codex (model not reported); developer Antigravity CLI,
+Gemini Helium (Medium), no advisor reported; tester OMP, opencode-go/deepseek-v4.1-flash.
+
+BLOCKED/amend cycles: 0.
+
+| Found at | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| Draft review | consultant | a single 30 s Node timer would have broken `harness.test.mjs`, which expects a frame wait to time out | §4: optional limit, cleared timer, file added to scope |
+| Draft review | consultant | missed sites: the fixed 500 ms in the attach status test and the 10 s of `eventually` | §3 and §4a |
+| Draft review | consultant | §7 claimed the scan script waits for its cs child; it waits for `timeout`, and only a successful wait counts | claim corrected |
+| Tester pass | tester | test 12 asserted as soon as the count was reached, so a duplicate shortly after would pass (spec, consultant and architect read missed it) | exact assertions repeated after the absence windows |
+| Tester pass | tester | the scan test leaves its processes behind if the pid check fails before `kill` (pre-existing) | left as is: failure path of a test |
+
+Verification: §6.2a and §6.2b fail on the old tests and pass on the new ones; §6.3 fails after 30 s;
+two production mutants killed. Architect rerun of §6.1 green; CodeScene 98 before and after.

@@ -215,7 +215,7 @@ async fn list_and_list_agents_report_omp_usage_percentages() {
         .await
         .unwrap();
     let mut cleared = false;
-    for _ in 0..100 {
+    for _ in 0..1500 {
         if summary(&mut admin, &id).await.quota.is_none() {
             cleared = true;
             break;
