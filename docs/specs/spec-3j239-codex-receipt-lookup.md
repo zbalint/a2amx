@@ -106,4 +106,4 @@ OMP, `openai-codex/gpt-6.1-terra`, other model slots not stated. BLOCKED/amend c
 | tester pass | tester | Keeping a dead connection after a transport failure survived the tests | the fake counts requests after close |
 | tester pass | tester | Limit 2 survived; the second-newest test could pass with a newest-only lookup | third-newest turn inserted under one lock |
 | tester pass | tester | Log levels and the 200-character bound have no test | verification debt |
-| after the push | architect | CodeScene advisory: `answer` in `tests/common/fake_codex.rs` is now a Large Method (79 lines) | open, part of the CodeScene refactor |
+| after the push | architect | Four new CodeScene findings were pushed (98 to 102): Bumpy Road in `src/codex.rs`; Bumpy Road, Complex Method and Large Method (79 lines) on `answer` in `tests/common/fake_codex.rs` | open; to be fixed by their own spec |
