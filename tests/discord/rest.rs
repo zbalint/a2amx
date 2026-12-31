@@ -170,19 +170,20 @@ async fn rest_send_has_headers_and_disabled_mentions() {
 
 #[tokio::test]
 async fn rest_send_passes_text_of_the_maximum_length_whole() {
-    let fake = http_fake(vec![HttpReply::json(200, json!({"id":"11"}))]);
+    let fake = http_fake(vec![
+        HttpReply::json(200, json!({"id":"11"})),
+        HttpReply::json(200, json!({"id":"12"})),
+    ]);
     let discord = discord_for_http(&fake);
-    discord
-        .send("10", &"x".repeat(MAX_CHAT_CHARS))
-        .await
-        .unwrap();
+    let expected = "x".repeat(MAX_CHAT_CHARS);
+    discord.send("10", "first").await.unwrap();
+    discord.send("10", &expected).await.unwrap();
     let requests = fake.requests.lock().unwrap();
-    assert_eq!(requests.len(), 1);
-    let exact = serde_json::from_str::<Value>(&requests[0].body).unwrap();
-    assert_eq!(
-        exact["content"].as_str().unwrap().chars().count(),
-        MAX_CHAT_CHARS
-    );
+    assert_eq!(requests.len(), 2);
+    let exact = serde_json::from_str::<Value>(&requests[1].body).unwrap();
+    let content = exact["content"].as_str().unwrap();
+    assert_eq!(content.chars().count(), MAX_CHAT_CHARS);
+    assert_eq!(content, expected);
 }
 
 #[tokio::test]

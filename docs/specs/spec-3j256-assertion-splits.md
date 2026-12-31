@@ -169,3 +169,7 @@ take the content length from the second (`requests[1]`), also asserting that con
 
 Acceptance: `cargo test --test discord`, clippy and fmt pass; CodeScene adds nothing. A mutant in a scratch
 copy that makes a client send its first body again fails this test.
+
+Review record of this amendment: the owner's delegate found the dropped pin after the push of `ed2f67a`
+(architect's miss; the consultant had offered the literal form). Developer and tester: no problem found; the
+repeated-first-body mutant and a same-length corruption mutant were killed. CodeScene: unchanged (86).
