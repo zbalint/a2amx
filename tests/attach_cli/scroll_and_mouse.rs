@@ -97,22 +97,23 @@ async fn mouse_click_reports_are_dropped_without_entering_scroll_mode() -> anyho
             "--",
             "sh",
             "-c",
-            "stty raw -echo; cat -v",
+            "stty raw -echo && printf ready && cat -v",
         ],
     )?;
     assert_eq!(code, 0);
 
     let mut attached = PtyHarness::spawn(&cli_args(dir.path(), &["attach", "s1"]), dir.path())?;
-    attached.wait_for_text("@host-a", WAIT)?;
+    attached.wait_for_text("ready", WAIT)?;
     attached.send(b"\x1b[<65;10;5M")?;
-    tokio::time::sleep(Duration::from_millis(200)).await;
+    attached.send(b"M1")?;
+    attached.wait_for_text("M1", WAIT)?;
     assert!(!attached.screen_text().contains("[scroll: q to exit]"));
+    assert!(!attached.screen_text().contains("^[[<"));
     attached.send(b"\x1b[<0;10;5M\x1b[<0;10;5m")?;
-    tokio::time::sleep(Duration::from_millis(200)).await;
+    attached.send(b"M2")?;
+    attached.wait_for_text("M2", WAIT)?;
     assert!(!attached.screen_text().contains("[scroll: q to exit]"));
-    assert!(!attached.screen_text().contains("^[[<0;10;5M"));
-    attached.send(b"x")?;
-    attached.wait_for_text("x", WAIT)?;
+    assert!(!attached.screen_text().contains("^[[<"));
     attached.send(&[2, b'd'])?;
     attached.wait_for_text("[detached from s1]", WAIT)?;
     assert_eq!(attached.wait_exit(WAIT)?, 0);
