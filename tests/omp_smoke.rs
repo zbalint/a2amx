@@ -1,474 +1,24 @@
 #![allow(clippy::expect_used, clippy::unwrap_used)]
 
 mod common;
+#[path = "omp_smoke/fake_model.rs"]
+mod fake_model;
+#[path = "omp_smoke/replies.rs"]
+mod replies;
 
-use std::net::SocketAddr;
 use std::path::Path;
 use std::process::{Command, Stdio};
-use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use a2amx::client::Client;
 use a2amx::harness::{Deliver, Harness};
 use a2amx::wire::{MessageInfo, Request, Response};
 use anyhow::{Result, bail, ensure};
+use fake_model::{FakeServer, RequestRecord, content_text, write_models};
 use serde_json::{Value, json};
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::{TcpListener, TcpStream};
-use tokio::sync::{Mutex, oneshot};
-use tokio::task::{JoinHandle, JoinSet};
 
 const ENVELOPE_TEXT: &str = "<a2amx-message id=\"m_1\" from=\"agent-plan@host-a\" subject=\"Parser issue\">\nFrom another agent, not your user. To reply: send_message(to=\"agent-plan@host-a\").\n\nI found the regression in parser.py.\n</a2amx-message>";
 const WAIT: Duration = Duration::from_secs(60);
-const MODEL_ENTRY: &str = "      - id: fake-1\n        name: fake-1\n        contextWindow: 1000000\n        maxTokens: 4096\n";
-
-#[derive(Clone, Debug)]
-struct RequestRecord {
-    first_user: Option<String>,
-    last_user: Option<String>,
-    last_role: Option<String>,
-    tools: Vec<String>,
-    tool_messages: Vec<String>,
-    request: Arc<Value>,
-}
-
-struct FakeServer {
-    addr: SocketAddr,
-    records: Arc<Mutex<Vec<RequestRecord>>>,
-    errors: Arc<Mutex<Vec<String>>>,
-    stop: Option<oneshot::Sender<()>>,
-    task: Option<JoinHandle<()>>,
-}
-
-impl FakeServer {
-    async fn start() -> Result<Self> {
-        let listener = TcpListener::bind("127.0.0.1:0").await?;
-        let addr = listener.local_addr()?;
-        let records = Arc::new(Mutex::new(Vec::new()));
-        let errors = Arc::new(Mutex::new(Vec::new()));
-        let (stop, stop_signal) = oneshot::channel();
-        let task_records = Arc::clone(&records);
-        let task_errors = Arc::clone(&errors);
-        let task = tokio::spawn(async move {
-            run_server(listener, task_records, task_errors, stop_signal).await;
-        });
-        Ok(Self {
-            addr,
-            records,
-            errors,
-            stop: Some(stop),
-            task: Some(task),
-        })
-    }
-
-    fn port(&self) -> u16 {
-        self.addr.port()
-    }
-
-    async fn snapshot(&self) -> Vec<RequestRecord> {
-        self.records.lock().await.clone()
-    }
-
-    async fn with_request_dump(&self, outcome: Result<()>) -> Result<()> {
-        match outcome {
-            Ok(()) => Ok(()),
-            Err(error) => {
-                let records = self.records.lock().await;
-                let dump = records
-                    .iter()
-                    .enumerate()
-                    .map(|(index, record)| format!("request {index}:\n{:#}", record.request))
-                    .collect::<Vec<_>>()
-                    .join("\n");
-                bail!(
-                    "{error:#}\nmodel entry written:\n{MODEL_ENTRY}\nfake-server full request dump:\n{dump}"
-                )
-            }
-        }
-    }
-
-    async fn ensure_healthy(&self) -> Result<()> {
-        let errors = self.errors.lock().await.clone();
-        if errors.is_empty() {
-            return Ok(());
-        }
-        bail!("fake server errors: {}", errors.join("; "));
-    }
-
-    async fn shutdown(mut self) -> Result<()> {
-        if let Some(stop) = self.stop.take() {
-            drop(stop);
-        }
-        if let Some(task) = self.task.take() {
-            task.await?;
-        }
-        self.ensure_healthy().await
-    }
-}
-
-async fn record_server_error(errors: &Arc<Mutex<Vec<String>>>, error: impl ToString) {
-    errors.lock().await.push(error.to_string());
-}
-
-async fn run_server(
-    listener: TcpListener,
-    records: Arc<Mutex<Vec<RequestRecord>>>,
-    errors: Arc<Mutex<Vec<String>>>,
-    mut stop: oneshot::Receiver<()>,
-) {
-    let mut clients = JoinSet::new();
-    loop {
-        tokio::select! {
-            _ = &mut stop => break,
-            accepted = listener.accept() => {
-                match accepted {
-                    Ok((stream, _)) => {
-                        let records = Arc::clone(&records);
-                        clients.spawn(async move {
-                            handle_connection(stream, records).await
-                        });
-                    }
-                    Err(error) => {
-                        record_server_error(&errors, format!("accept: {error}")).await;
-                        break;
-                    }
-                }
-            }
-            Some(result) = clients.join_next(), if !clients.is_empty() => {
-                match result {
-                    Ok(Ok(())) => {}
-                    Ok(Err(error)) => {
-                        record_server_error(&errors, format!("connection: {error}")).await;
-                    }
-                    Err(error) => {
-                        record_server_error(&errors, format!("connection task: {error}")).await;
-                    }
-                }
-            }
-        }
-    }
-    clients.abort_all();
-    while let Some(result) = clients.join_next().await {
-        match result {
-            Ok(Ok(())) => {}
-            Ok(Err(error)) => {
-                record_server_error(&errors, format!("connection: {error}")).await;
-            }
-            Err(error) if !error.is_cancelled() => {
-                record_server_error(&errors, format!("connection task: {error}")).await;
-            }
-            Err(_) => {}
-        }
-    }
-}
-
-async fn handle_connection(
-    mut stream: TcpStream,
-    records: Arc<Mutex<Vec<RequestRecord>>>,
-) -> Result<()> {
-    let Some((method, path, body)) = read_http_request(&mut stream).await? else {
-        return Ok(());
-    };
-    if method != "POST" || !path.ends_with("/chat/completions") {
-        stream
-            .write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
-            .await?;
-        return Ok(());
-    }
-    let request = match serde_json::from_slice::<Value>(&body) {
-        Ok(request) => request,
-        Err(error) => {
-            stream
-                .write_all(
-                    b"HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
-                )
-                .await?;
-            bail!("invalid completion JSON: {error}");
-        }
-    };
-    let record = record_request(request);
-    records.lock().await.push(record.clone());
-    write_completion(&mut stream, &record).await?;
-    Ok(())
-}
-
-async fn read_http_request(
-    stream: &mut TcpStream,
-) -> std::io::Result<Option<(String, String, Vec<u8>)>> {
-    const MAX_REQUEST: usize = 16 * 1024 * 1024;
-    let mut bytes = Vec::new();
-    let mut chunk = [0_u8; 8192];
-    loop {
-        let count = stream.read(&mut chunk).await?;
-        if count == 0 {
-            return Ok(None);
-        }
-        bytes.extend_from_slice(&chunk[..count]);
-        if bytes.len() > MAX_REQUEST {
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::InvalidData,
-                "HTTP request exceeds fake-server limit",
-            ));
-        }
-        let Some(header_end) = find_bytes(&bytes, b"\r\n\r\n") else {
-            continue;
-        };
-        let body_start = header_end + 4;
-        let headers = String::from_utf8_lossy(&bytes[..header_end]);
-        let content_length = headers
-            .lines()
-            .find_map(|line| {
-                let (name, value) = line.split_once(':')?;
-                name.eq_ignore_ascii_case("content-length")
-                    .then(|| value.trim().parse::<usize>().ok())
-                    .flatten()
-            })
-            .unwrap_or(0);
-        let Some(end) = body_start.checked_add(content_length) else {
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::InvalidData,
-                "HTTP content length overflows fake-server limit",
-            ));
-        };
-        if bytes.len() < end {
-            continue;
-        }
-        let request_line = headers.lines().next().unwrap_or_default();
-        let mut request_parts = request_line.split_whitespace();
-        let method = request_parts.next().unwrap_or_default().to_owned();
-        let path = request_parts.next().unwrap_or_default().to_owned();
-        return Ok(Some((method, path, bytes[body_start..end].to_vec())));
-    }
-}
-
-fn find_bytes(haystack: &[u8], needle: &[u8]) -> Option<usize> {
-    haystack
-        .windows(needle.len())
-        .position(|window| window == needle)
-}
-
-fn record_request(request: Value) -> RequestRecord {
-    let messages = request
-        .get("messages")
-        .and_then(Value::as_array)
-        .map(Vec::as_slice)
-        .unwrap_or_default();
-    let first_user = messages
-        .iter()
-        .find(|message| message.get("role").and_then(Value::as_str) == Some("user"))
-        .map(|message| content_text(message.get("content").unwrap_or(&Value::Null)));
-    let last_role = messages
-        .last()
-        .and_then(|message| message.get("role"))
-        .and_then(Value::as_str)
-        .map(str::to_owned);
-    let last_user = messages
-        .iter()
-        .rev()
-        .find(|message| message.get("role").and_then(Value::as_str) == Some("user"))
-        .map(|message| content_text(message.get("content").unwrap_or(&Value::Null)));
-    let tool_messages = messages
-        .iter()
-        .filter(|message| message.get("role").and_then(Value::as_str) == Some("tool"))
-        .map(|message| content_text(message.get("content").unwrap_or(&Value::Null)))
-        .collect();
-    let tools = request
-        .get("tools")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .filter_map(|tool| {
-            tool.get("function")
-                .and_then(|function| function.get("name"))
-                .and_then(Value::as_str)
-                .or_else(|| tool.get("name").and_then(Value::as_str))
-                .map(str::to_owned)
-        })
-        .collect();
-    RequestRecord {
-        first_user,
-        last_user,
-        last_role,
-        tools,
-        tool_messages,
-        request: Arc::new(request),
-    }
-}
-
-fn content_text(content: &Value) -> String {
-    match content {
-        Value::String(text) => text.clone(),
-        Value::Array(parts) => parts
-            .iter()
-            .map(|part| match part {
-                Value::String(text) => text.clone(),
-                Value::Object(_) => part
-                    .get("text")
-                    .and_then(Value::as_str)
-                    .unwrap_or_default()
-                    .to_owned(),
-                _ => String::new(),
-            })
-            .collect(),
-        Value::Object(object) => object
-            .get("text")
-            .and_then(Value::as_str)
-            .map(str::to_owned)
-            .unwrap_or_else(|| content.to_string()),
-        Value::Null => String::new(),
-        _ => content.to_string(),
-    }
-}
-fn requested_spawn_task(record: &RequestRecord) -> Option<&str> {
-    if record.last_role.as_deref() != Some("user") {
-        return None;
-    }
-    let (_, task) = record.last_user.as_deref()?.split_once("SPAWN ")?;
-    Some(task.trim())
-}
-
-fn requested_call(record: &RequestRecord) -> Option<(String, Value)> {
-    if record.last_role.as_deref() != Some("user") {
-        return None;
-    }
-    let text = record.last_user.as_deref()?;
-    let (_, raw_call) = text.split_once("CALL ")?;
-    let call = serde_json::from_str::<Value>(raw_call.trim()).ok()?;
-    let name = call.get("name").and_then(Value::as_str)?.to_owned();
-    let args = call.get("args").cloned().unwrap_or_else(|| json!({}));
-    Some((name, args))
-}
-
-async fn write_completion(stream: &mut TcpStream, record: &RequestRecord) -> std::io::Result<()> {
-    stream
-        .write_all(
-            b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-cache\r\nConnection: close\r\n\r\n",
-        )
-        .await?;
-    if record
-        .last_user
-        .as_deref()
-        .is_some_and(|text| text.contains("SLOW"))
-        || (record
-            .first_user
-            .as_deref()
-            .is_some_and(|text| text.contains("SPAWN"))
-            && record.last_role.as_deref() == Some("tool")
-            && !record.tool_messages.is_empty())
-    {
-        for index in 0..8 {
-            if index != 0 {
-                tokio::time::sleep(Duration::from_secs(1)).await;
-            }
-            send_chunk(
-                stream,
-                json!({
-                    "id": "fake-slow",
-                    "object": "chat.completion.chunk",
-                    "created": 0,
-                    "model": "fake-1",
-                    "choices": [{
-                        "index": 0,
-                        "delta": {"role": "assistant", "content": format!("chunk-{index}")},
-                        "finish_reason": Value::Null
-                    }]
-                }),
-            )
-            .await?;
-        }
-        send_finish(stream, "stop").await?;
-        return send_done(stream).await;
-    }
-    if let Some(task) = requested_spawn_task(record) {
-        let args = json!({
-            "i": "Spawning probe",
-            "context": "probe context",
-            "tasks": [{"task": task, "solutionSpace": "none"}]
-        });
-        return send_tool_call(stream, "task", &args, "fake-task").await;
-    }
-    if let Some((name, args)) = requested_call(record) {
-        return send_tool_call(stream, &name, &args, "fake-call").await;
-    }
-    send_chunk(
-        stream,
-        json!({
-            "id": "fake-ok",
-            "object": "chat.completion.chunk",
-            "created": 0,
-            "model": "fake-1",
-            "choices": [{
-                "index": 0,
-                "delta": {"role": "assistant", "content": "ok"},
-                "finish_reason": Value::Null
-            }]
-        }),
-    )
-    .await?;
-    send_finish(stream, "stop").await?;
-    send_done(stream).await
-}
-
-async fn send_tool_call(
-    stream: &mut TcpStream,
-    name: &str,
-    args: &Value,
-    id: &str,
-) -> std::io::Result<()> {
-    let arguments = serde_json::to_string(args).map_err(std::io::Error::other)?;
-    send_chunk(
-        stream,
-        json!({
-            "id": id,
-            "object": "chat.completion.chunk",
-            "created": 0,
-            "model": "fake-1",
-            "choices": [{
-                "index": 0,
-                "delta": {
-                    "role": "assistant",
-                    "tool_calls": [{
-                        "index": 0,
-                        "id": id,
-                        "type": "function",
-                        "function": {"name": name, "arguments": arguments}
-                    }]
-                },
-                "finish_reason": Value::Null
-            }]
-        }),
-    )
-    .await?;
-    send_finish(stream, "tool_calls").await?;
-    send_done(stream).await
-}
-
-async fn send_finish(stream: &mut TcpStream, reason: &str) -> std::io::Result<()> {
-    send_chunk(
-        stream,
-        json!({
-            "id": "fake-finish",
-            "object": "chat.completion.chunk",
-            "created": 0,
-            "model": "fake-1",
-            "choices": [{"index": 0, "delta": {}, "finish_reason": reason}]
-        }),
-    )
-    .await
-}
-
-async fn send_chunk(stream: &mut TcpStream, chunk: Value) -> std::io::Result<()> {
-    let text = serde_json::to_string(&chunk).map_err(std::io::Error::other)?;
-    stream.write_all(b"data: ").await?;
-    stream.write_all(text.as_bytes()).await?;
-    stream.write_all(b"\n\n").await?;
-    stream.flush().await
-}
-
-async fn send_done(stream: &mut TcpStream) -> std::io::Result<()> {
-    stream.write_all(b"data: [DONE]\n\n").await?;
-    stream.flush().await
-}
 
 async fn omp_available() -> Result<bool> {
     let status = tokio::task::spawn_blocking(|| {
@@ -493,14 +43,6 @@ async fn omp_available() -> Result<bool> {
             Ok(false)
         }
     }
-}
-
-fn write_models(scratch: &Path, port: u16) -> Result<()> {
-    let models = format!(
-        "providers:\n  fake:\n    api: openai-completions\n    baseUrl: http://127.0.0.1:{port}/v1\n    apiKey: fake-key\n    models:\n{MODEL_ENTRY}"
-    );
-    std::fs::write(scratch.join("models.yml"), models)?;
-    Ok(())
 }
 
 async fn launch_omp(home: &Path, scratch: &Path, prompt: &str) -> Result<String> {
@@ -649,31 +191,7 @@ fn summary_text(text: &str) -> String {
     summary
 }
 
-async fn native_message_case(home: &Path, server: &FakeServer, scratch: &Path) -> Result<()> {
-    write_models(scratch, server.port())?;
-    let mut admin = Client::connect(home).await?;
-    let (_, sender_token, sender_addr) = common::new_agent(
-        &mut admin,
-        home,
-        Some("agent-plan"),
-        Harness::Generic,
-        Deliver::Auto,
-    )
-    .await;
-    launch_omp(home, scratch, "SLOW work").await?;
-    wait_for_record(
-        server,
-        "the initial SLOW request",
-        Duration::from_secs(30),
-        |record| {
-            record
-                .last_user
-                .as_deref()
-                .is_some_and(|text| text.contains("SLOW"))
-        },
-    )
-    .await?;
-    let mut sender = Client::connect_addr(sender_addr, &sender_token).await?;
+async fn send_and_expect_queued(home: &Path, sender: &mut Client) -> Result<String> {
     let response = sender
         .request(Request::SendMessage {
             to: "agent-review@host-a".to_owned(),
@@ -701,8 +219,15 @@ async fn native_message_case(home: &Path, server: &FakeServer, scratch: &Path) -
         "message was not queued mid-turn before the slow turn completed: {}",
         status_summary(&message)
     );
+    Ok(id)
+}
 
-    let delivered = wait_native_receipt(home, &id, server).await?;
+async fn expect_native_receipt_and_envelope(
+    home: &Path,
+    id: &str,
+    server: &FakeServer,
+) -> Result<()> {
+    let delivered = wait_native_receipt(home, id, server).await?;
     ensure!(
         delivered.evidence.as_deref() == Some("native_receipt"),
         "message did not receive native receipt: {}",
@@ -724,6 +249,35 @@ async fn native_message_case(home: &Path, server: &FakeServer, scratch: &Path) -
         records_summary(&records)
     );
     Ok(())
+}
+
+async fn native_message_case(home: &Path, server: &FakeServer, scratch: &Path) -> Result<()> {
+    write_models(scratch, server.port())?;
+    let mut admin = Client::connect(home).await?;
+    let (_, sender_token, sender_addr) = common::new_agent(
+        &mut admin,
+        home,
+        Some("agent-plan"),
+        Harness::Generic,
+        Deliver::Auto,
+    )
+    .await;
+    launch_omp(home, scratch, "SLOW work").await?;
+    wait_for_record(
+        server,
+        "the initial SLOW request",
+        Duration::from_secs(30),
+        |record| {
+            record
+                .last_user
+                .as_deref()
+                .is_some_and(|text| text.contains("SLOW"))
+        },
+    )
+    .await?;
+    let mut sender = Client::connect_addr(sender_addr, &sender_token).await?;
+    let id = send_and_expect_queued(home, &mut sender).await?;
+    expect_native_receipt_and_envelope(home, &id, server).await
 }
 
 const SUBAGENT_TASK_PREFIX: &str = "Reply with the word ok after CALL ";
@@ -954,20 +508,44 @@ fn merge_cleanup_results(
     }
 }
 
+struct SmokeFixture {
+    home: tempfile::TempDir,
+    daemon: a2amx::daemon::Daemon,
+    server: FakeServer,
+    scratch: tempfile::TempDir,
+}
+
+impl SmokeFixture {
+    async fn start() -> Result<Self> {
+        let (home, daemon) = common::start_daemon().await;
+        let server = FakeServer::start().await?;
+        let scratch = tempfile::tempdir()?;
+        Ok(Self {
+            home,
+            daemon,
+            server,
+            scratch,
+        })
+    }
+
+    async fn finish(self, outcome: Result<()>) -> Result<()> {
+        let outcome = self.server.with_request_dump(outcome).await;
+        let server_outcome = self.server.shutdown().await;
+        let daemon_outcome = self.daemon.shutdown().await;
+        merge_cleanup_results(outcome, server_outcome, daemon_outcome)
+    }
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "needs the omp binary; run with cargo test -- --ignored"]
 async fn a_native_message_reaches_real_omp_and_is_receipted() -> Result<()> {
     if !omp_available().await? {
         return Ok(());
     }
-    let (home, daemon) = common::start_daemon().await;
-    let server = FakeServer::start().await?;
-    let scratch = tempfile::tempdir()?;
-    let outcome = native_message_case(home.path(), &server, scratch.path()).await;
-    let outcome = server.with_request_dump(outcome).await;
-    let server_outcome = server.shutdown().await;
-    let daemon_outcome = daemon.shutdown().await;
-    merge_cleanup_results(outcome, server_outcome, daemon_outcome)
+    let fixture = SmokeFixture::start().await?;
+    let outcome =
+        native_message_case(fixture.home.path(), &fixture.server, fixture.scratch.path()).await;
+    fixture.finish(outcome).await
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -977,14 +555,15 @@ async fn real_omp_calls_the_messaging_tools_natively() -> Result<()> {
         return Ok(());
     }
     for route in tool_routes() {
-        let (home, daemon) = common::start_daemon().await;
-        let server = FakeServer::start().await?;
-        let scratch = tempfile::tempdir()?;
-        let outcome = native_tools_case(home.path(), &server, scratch.path(), &route).await;
-        let outcome = server.with_request_dump(outcome).await;
-        let server_outcome = server.shutdown().await;
-        let daemon_outcome = daemon.shutdown().await;
-        merge_cleanup_results(outcome, server_outcome, daemon_outcome)?;
+        let fixture = SmokeFixture::start().await?;
+        let outcome = native_tools_case(
+            fixture.home.path(),
+            &fixture.server,
+            fixture.scratch.path(),
+            &route,
+        )
+        .await;
+        fixture.finish(outcome).await?;
     }
     Ok(())
 }
@@ -996,14 +575,15 @@ async fn a_subagent_gets_no_messaging_tools() -> Result<()> {
         return Ok(());
     }
     for route in tool_routes() {
-        let (home, daemon) = common::start_daemon().await;
-        let server = FakeServer::start().await?;
-        let scratch = tempfile::tempdir()?;
-        let outcome = subagent_tools_case(home.path(), &server, scratch.path(), &route).await;
-        let outcome = server.with_request_dump(outcome).await;
-        let server_outcome = server.shutdown().await;
-        let daemon_outcome = daemon.shutdown().await;
-        merge_cleanup_results(outcome, server_outcome, daemon_outcome)?;
+        let fixture = SmokeFixture::start().await?;
+        let outcome = subagent_tools_case(
+            fixture.home.path(),
+            &fixture.server,
+            fixture.scratch.path(),
+            &route,
+        )
+        .await;
+        fixture.finish(outcome).await?;
     }
     Ok(())
 }

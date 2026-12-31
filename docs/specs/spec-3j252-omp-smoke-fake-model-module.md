@@ -100,3 +100,21 @@ bytes.
 | the four findings and their lines | `cs check tests/omp_smoke.rs` | probed |
 | a subdirectory without `main.rs` adds no test crate | Cargo auto-discovery; `tests/status_layout.rs:1` uses the `#[path]` form | read |
 | nothing outside docs names the file | `rg omp_smoke` outside `docs/specs` | probed |
+
+## Review record
+
+Models: architect Claude Sonnet 5.6; consultant Codex (GPT-6); developer Antigravity CLI, Gemini Helium
+(Medium); tester OMP, openai-codex/gpt-6.1-terra.
+
+BLOCKED/amend cycles: 0.
+
+| Found at | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| Draft review | consultant | the six pins would not catch a swapped spawn/call order, the latest-user variant of the follow-up rule, or a call taken from an earlier user message | pins 7-9 added |
+| Draft review | consultant | the receipt split could drop the clients before the receipt | clients stay in the caller |
+| Implementation | developer, architect | the split raised duplication findings in the root and the pins, and left a Bumpy Road in the server loop (engineering fixes: one fixture owner, one place records a client result) | fixed before the tester pass |
+| Implementation | developer, architect | a String Heavy finding on the pins' helpers; it now returns the decoded call (cs-driven, and clearer: each pin compares one literal) | architect edit, checked by the tester |
+
+Tester pass and architect review: no other problem. All mutants killed, including three on the tool-call
+fields; the cancelled join-error arm is unobservable from the pins. CodeScene from `origin/develop`: no
+added finding (97 to 92).

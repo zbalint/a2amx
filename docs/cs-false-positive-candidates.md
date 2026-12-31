@@ -309,9 +309,9 @@ None. The five decided on 2026-12-24 are exceptions E185 to E189 (E189 was the n
 
 ## Blocked (not exceptions)
 
-Six findings, all waiting on backlog I33, because a change there needs a real OMP smoke run that passes:
-five in `tests/omp_smoke.rs`, and `extension/omp.ts:1` Overall Code Complexity. The latter is not claimed to be a
-false positive.
+None. I33 was resolved on 2026-12-31 (spec 3j251). Of the six findings that waited on it, spec 3j251 removed one
+Large Method and spec 3j252 the other four in `tests/omp_smoke.rs`; `extension/omp.ts:1` Overall Code Complexity
+is open and no longer blocked. The accounting below is of the `1126674` scan, taken before that.
 
 ## Accounting of the whole-tree scan at `1126674` (98 findings)
 
