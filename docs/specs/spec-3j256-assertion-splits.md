@@ -156,3 +156,16 @@ BLOCKED/amend cycles: 0.
 Developer, tester and architect review: no problem found. Tester: eight mutants killed. Architect: four more
 killed (label length 64, unknown state parsing, bare local part, address built without the host). The splits
 are engineering. CodeScene from `origin/develop`: no added finding (89 to 88).
+
+## Amendment 1 (2027-01-01): the second send on one client stays pinned
+
+Found after the push by the owner's delegate. §1 accepted losing "a second send on the same client carries its
+own text" because `send` keeps no body today. That is no reason to drop a regression pin; it is restored.
+
+Scope: `tests/discord/rest.rs`. In `rest_send_passes_text_of_the_maximum_length_whole`: script a second reply
+(`{"id":"12"}`), send `"first"` to channel `"10"` before the maximum-length send, assert two requests, and
+take the content length from the second (`requests[1]`), also asserting that content equals
+`"x".repeat(MAX_CHAT_CHARS)`. The other Discord test is unchanged.
+
+Acceptance: `cargo test --test discord`, clippy and fmt pass; CodeScene adds nothing. A mutant in a scratch
+copy that makes a client send its first body again fails this test.
