@@ -7,7 +7,7 @@ const WORKED_BODY: &str = "I found the regression in parser.py.";
 const WORKED_ENVELOPE: &str = "<a2amx-message id=\"m_1\" from=\"agent-plan@host-a\" subject=\"Parser issue\">\nFrom another agent, not your user. To reply: send_message(to=\"agent-plan@host-a\").\n\nI found the regression in parser.py.\n</a2amx-message>";
 
 #[test]
-fn limits_and_message_states_have_locked_values() {
+fn limits_have_locked_values() {
     assert_eq!(MAX_SUBJECT_BYTES, 200);
     assert_eq!(MAX_MESSAGE_BYTES, 32 * 1024);
     assert_eq!(MAX_HUMAN_BODY_BYTES, 8000);
@@ -20,6 +20,10 @@ fn limits_and_message_states_have_locked_values() {
     assert_eq!(Limits::default().human_outbound_per_minute, 30);
     assert_eq!(Limits::default().max_stored_messages, 10_000);
     assert_eq!(Limits::default().retention_secs, 7 * 24 * 3600);
+}
+
+#[test]
+fn message_states_round_trip_and_report_openness() {
     let states = [
         (MessageState::Pending, "pending", true),
         (MessageState::Delivering, "delivering", true),
@@ -238,37 +242,48 @@ fn malformed_sgr_mouse_reports_count_as_typing() {
 }
 
 #[test]
-fn names_hosts_and_addresses_follow_reserved_namespace_rules() {
-    assert!(validate_name("agent-plan").is_ok());
-    assert!(validate_name("a").is_ok());
-    assert!(validate_name(&"a".repeat(63)).is_ok());
-    assert!(validate_host("agent-plan").is_ok());
-    assert!(validate_host("a").is_ok());
-    assert!(validate_host(&"a".repeat(63)).is_ok());
-
+fn names_and_hosts_share_one_grammar() {
+    let longest = "a".repeat(63);
+    for value in ["agent-plan", "a", longest.as_str()] {
+        assert!(validate_name(value).is_ok(), "name {value:?}");
+        assert!(validate_host(value).is_ok(), "host {value:?}");
+    }
     let too_long = "a".repeat(64);
     for value in ["Agent", "-a", too_long.as_str()] {
         assert!(validate_name(value).is_err(), "name {value:?}");
         assert!(validate_host(value).is_err(), "host {value:?}");
     }
+    assert!(validate_host(&default_host_name()).is_ok());
+}
+
+#[test]
+fn the_session_id_form_is_reserved_for_names_only() {
     let reserved = validate_name("s12").expect_err("session id is reserved for names");
     assert!(reserved.to_string().contains("session"));
     assert!(validate_name("s12x").is_ok());
     assert!(validate_host("s12").is_ok());
+}
 
+#[test]
+fn addresses_join_the_name_or_session_id_to_the_host() {
     assert_eq!(
         address(Some("agent-plan"), "s1", "host-a"),
         "agent-plan@host-a"
     );
     assert_eq!(address(None, "s1", "host-a"), "s1@host-a");
-    assert_eq!(local_part("agent-plan", "host-a"), Some("agent-plan"));
-    assert_eq!(
-        local_part("agent-plan@host-a", "host-a"),
-        Some("agent-plan")
-    );
-    assert_eq!(local_part("agent-plan@host-b", "host-a"), None);
-    assert_eq!(local_part("a@b@host-a", "host-a"), Some("a@b"));
-    assert!(validate_host(&default_host_name()).is_ok());
+}
+
+#[test]
+fn local_part_accepts_only_this_host() {
+    let cases = [
+        ("agent-plan", Some("agent-plan")),
+        ("agent-plan@host-a", Some("agent-plan")),
+        ("agent-plan@host-b", None),
+        ("a@b@host-a", Some("a@b")),
+    ];
+    for (value, expected) in cases {
+        assert_eq!(local_part(value, "host-a"), expected, "value {value:?}");
+    }
 }
 
 #[test]

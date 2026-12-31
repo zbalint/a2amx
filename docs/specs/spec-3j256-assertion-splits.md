@@ -140,3 +140,19 @@ All new tests are contract tests: they pass on the current code. No red phase.
 | `validate_host` has no session-id reservation | `src/messaging/validation.rs:64-69` | read |
 | `cargo test --test messaging limits_and_envelopes` 12 passed; `--test discord rest` 17 passed | run 2026-12-31 | probed |
 | The §2 shape removes both E179 reports and adds none; the §3 shape adds none | `cs check` on copies under a `tests/` path (a copy elsewhere scores 10.00 and proves nothing) | probed |
+
+## Review record
+
+Models: architect Claude Sonnet 5.6; consultant Codex (GPT-6); developer Antigravity CLI, Gemini Helium
+(Medium); tester OMP, opencode-go/deepseek-v4.1-flash.
+
+BLOCKED/amend cycles: 0.
+
+| Found at | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| Draft review | consultant | the split dropped the "two requests on one client" count and the draft claimed nothing was weakened | each new test asserts one request; the dropped second-send content pin is stated in §1 |
+| Draft review | consultant | two mutants were not precise enough to be killed for certain | §5.3 names the value and the byte |
+
+Developer, tester and architect review: no problem found. Tester: eight mutants killed. Architect: four more
+killed (label length 64, unknown state parsing, bare local part, address built without the host). The splits
+are engineering. CodeScene from `origin/develop`: no added finding (89 to 88).

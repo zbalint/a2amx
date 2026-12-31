@@ -216,9 +216,6 @@ still under "Approved exceptions" are the review's false positives, with its rea
 | E173 | `tests/slack/bots.rs:274` Code Duplication (approved 2026-12-24, line at `17df600`) | repeated actor and envelope construction; keep raw literals | fixed by spec 3j202 |
 | E174 | `tests/slack/bots.rs:193` Code Duplication (approved 2026-12-24, line at `17df600`) | split invalid input from valid mention formatting | fixed by spec 3j202 |
 | E175 | `tests/slack/bots.rs:222` Code Duplication (approved 2026-12-24, line at `17df600`) | as E174 | fixed by spec 3j202 |
-| E178 | `tests/messaging/limits_and_envelopes.rs:10` Large Assertion Blocks (approved 2026-12-24, line at `17df600`) | limit constants separate from the MessageState round trip | open; split tried 2026-12-26 and not adopted: the limits half stays flagged |
-| E179 | `tests/messaging/limits_and_envelopes.rs:225` Large Assertion Blocks (approved 2026-12-24, line at `17df600`) | namespace grammar separate from address local part | open; split tried 2026-12-26 and not adopted: the two blocks stay flagged and the new address test is flagged too |
-| E182 | `tests/discord/rest.rs:132` Large Assertion Blocks (approved 2026-12-24, line at `d3d4c43`) | header safety and maximum payload are separate requests | open; 2026-12-26 trial: splitting the two requests keeps the finding on the headers test, which checks six properties of one request |
 | E183 | `tests/quota/daemon_limits.rs:185` Code Duplication (approved 2026-12-24, line at `d3d4c43`) | shared post-ready invariant with E184 | fixed by spec 3j208 |
 | E184 | `tests/quota/daemon_limits.rs:218` Code Duplication (approved 2026-12-24, line at `d3d4c43`) | as E183 | fixed by spec 3j208 |
 | E186 | `tests/explain.rs:1` file level, Low Cohesion (approved 2026-12-24, line at `d3d4c43`) | command tests group five behaviours; split by behaviour | fixed by spec 3j209 |
@@ -388,11 +385,11 @@ Still open, with the direction to try:
 | --- | --- |
 | E118 | cleanup is chosen by the case's display name: put cleanup intent in the case data, keep the all-cases failure list and cleanup on unexpected success. A remaining Bumpy Road on the resulting collector is acceptable |
 | E167, E168 | try two named table cases with fresh fixtures and explicit limits and reason; only if that reads worse, a narrow trade-off |
-| E178 | split the limit constants from the `MessageState` contract even if the limits block stays reported |
-| E179 | split namespace grammar from local and address parsing, keeping every reserved-name, length and multi-`@` case |
-| E182 | split header and payload safety from the length boundary; the six-property header block may then be accepted |
 
 E139 (`src/relay_files.rs`) was fixed by spec 3j255.
+
+Spec 3j256 split these: E179 is fixed. E178 (the limits block) and E182 (the header block of one request) are
+split, and what stays reported is accepted as the direction above allows.
 
 ## Sonar
 

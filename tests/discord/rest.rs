@@ -140,17 +140,10 @@ async fn rest_counts_members() {
 }
 
 #[tokio::test]
-async fn rest_send_has_headers_mentions_and_fixed_limits() {
-    let fake = http_fake(vec![
-        HttpReply::json(200, json!({"id":"10"})),
-        HttpReply::json(200, json!({"id":"11"})),
-    ]);
+async fn rest_send_has_headers_and_disabled_mentions() {
+    let fake = http_fake(vec![HttpReply::json(200, json!({"id":"10"}))]);
     let discord = discord_for_http(&fake);
     discord.send("10", "hello @everyone").await.unwrap();
-    discord
-        .send("10", &"x".repeat(MAX_CHAT_CHARS))
-        .await
-        .unwrap();
     let request = fake.requests.lock().unwrap()[0].clone();
     assert_eq!(request.path, "/channels/10/messages");
     assert_eq!(
@@ -172,9 +165,20 @@ async fn rest_send_has_headers_mentions_and_fixed_limits() {
         serde_json::from_str::<Value>(&request.body).unwrap(),
         json!({"content":"hello @everyone","allowed_mentions":{"parse":[]}})
     );
+    assert_eq!(fake.requests.lock().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn rest_send_passes_text_of_the_maximum_length_whole() {
+    let fake = http_fake(vec![HttpReply::json(200, json!({"id":"11"}))]);
+    let discord = discord_for_http(&fake);
+    discord
+        .send("10", &"x".repeat(MAX_CHAT_CHARS))
+        .await
+        .unwrap();
     let requests = fake.requests.lock().unwrap();
-    assert_eq!(requests.len(), 2);
-    let exact = serde_json::from_str::<Value>(&requests[1].body).unwrap();
+    assert_eq!(requests.len(), 1);
+    let exact = serde_json::from_str::<Value>(&requests[0].body).unwrap();
     assert_eq!(
         exact["content"].as_str().unwrap().chars().count(),
         MAX_CHAT_CHARS
