@@ -180,7 +180,7 @@ still under "Approved exceptions" are the review's false positives, with its rea
 | E113 | `tests/quota/omp_usage_daemon.rs:492` `omp_wrapper_named_bun_is_not_polled`, Code Duplication | same fixture as E112; keep executable name and zero polls | fixed by spec 3j200 |
 | E116 | `tests/refs_and_list.rs:110` `kill_exited_removes_only_exited_sessions_and_frees_names`, Large Method (76) | named helper for the incidental detached-shell launch | fixed by spec 3j214 |
 | E117 | `tests/agy_plugin.rs:75` `Stub::new`, Large Method (98) | embedded fake CLI script and 16 replacements; a script fixture | fixed by spec 3j214 |
-| E118 | `tests/privilege.rs:85` `check_root_refusal`, Bumpy Road Ahead (2) | display name controls cleanup; typed case data, keep aggregation | open; spec 3j214 trial: a typed case struct stops the display name from controlling cleanup but leaves the finding |
+| E118 | `tests/privilege.rs:85` `check_root_refusal`, Bumpy Road Ahead (2) | display name controls cleanup; typed case data, keep aggregation | accepted 2026-12-31 (delegate): spec 3j257 made cleanup intent explicit; the Bumpy Road stays |
 | E120 | `tests/team/parse_sessions.rs:1` file level, Low Cohesion | CLI flag grammar and confinement parsing are independent modules | fixed by spec 3j216 |
 | E121 | `tests/config/gateway_file.rs:1` file level, Low Cohesion | file IO, provider identity and bot policy are separate modules | fixed by spec 3j211 |
 | E122 | `tests/confine/harness_config.rs:1` file level, Low Cohesion | separate real bwrap write tests from plan-only tests | fixed by spec 3j211 |
@@ -207,8 +207,6 @@ still under "Approved exceptions" are the review's false positives, with its rea
 | E164 | `tests/daemon/attach_streams.rs:1` file level, Overall Function Size (approved 2026-12-24 at `f5c25c8`) | share the attach success setup | fixed by spec 3j210 |
 | E165 | `tests/slack/watch/reconnect.rs:23` Code Duplication (approved 2026-12-24, line at `17df600`) | share the recovery server script | fixed by spec 3j201 |
 | E166 | `tests/slack/watch/reconnect.rs:440` Code Duplication (approved 2026-12-24, line at `17df600`) | as E165; keep the trigger | fixed by spec 3j201 |
-| E167 | `tests/human_inbound/bot_reply.rs:156` Code Duplication (approved 2026-12-24, line at `17df600`) | share the send-limit setup with E168; spec 3j201 trials: four helper shapes left the finding or raised a new one | open |
-| E168 | `tests/human_inbound/bot_reply.rs:231` Code Duplication (approved 2026-12-24, line at `17df600`) | as E167; spec 3j201 trials: four helper shapes left the finding or raised a new one | open |
 | E169 | `tests/human_inbound/rate_limits.rs:125` Code Duplication (approved 2026-12-24, line at `17df600`) | share the third-owner-send steps | fixed by spec 3j201 |
 | E170 | `tests/human_inbound/rate_limits.rs:170` Code Duplication (approved 2026-12-24, line at `17df600`) | as E169; keep both windows and the code | fixed by spec 3j201 |
 | E171 | `tests/slack/bots.rs:89` Code Duplication (approved 2026-12-24, line at `17df600`) | human sentinel repeated; named fixture | fixed by spec 3j202 |
@@ -384,9 +382,11 @@ Still open, with the direction to try:
 | ID | Direction |
 | --- | --- |
 | E118 | cleanup is chosen by the case's display name: put cleanup intent in the case data, keep the all-cases failure list and cleanup on unexpected success. A remaining Bumpy Road on the resulting collector is acceptable |
-| E167, E168 | try two named table cases with fresh fixtures and explicit limits and reason; only if that reads worse, a narrow trade-off |
 
 E139 (`src/relay_files.rs`) was fixed by spec 3j255.
+
+Spec 3j257 fixed E167 and E168 (one table of the two send windows) and gave E118 explicit cleanup intent; its
+remaining Bumpy Road is accepted as the direction above allows.
 
 Spec 3j256 split these: E179 is fixed. E178 (the limits block) and E182 (the header block of one request) are
 split, and what stays reported is accepted as the direction above allows.

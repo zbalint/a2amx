@@ -119,3 +119,19 @@ These are contract tests: they pass on the current code.
 | A bot reply is admitted against the sender window and the human outbound window | `src/daemon/admission.rs:100-108` | read |
 | `Limits::rate_per_minute` and `human_outbound_per_minute` are `u32` | `src/messaging.rs:157-159` | read |
 | The §2 shape keeps one Bumpy Road and adds nothing; the §3 shape leaves the file at 10.00 | `cs check` on copies under a `tests/` path | probed |
+
+## Review record
+
+Models: architect Claude Sonnet 5.6; consultant Codex (GPT-6); developer Antigravity CLI, Gemini Helium
+(Medium); tester OMP, opencode-go/deepseek-v4.1-flash.
+
+BLOCKED/amend cycles: 0.
+
+| Found at | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| Draft review | consultant | the draft declared the two limits as `usize`; `Limits` holds `u32`, so the code would not compile | fixed before lock |
+| Draft review | consultant | a skipped fixture would have ended the whole table with `return` | `continue` |
+
+Developer, tester and architect review: no problem found. Tester: four mutants killed. Architect: three more
+killed (refusal skipped for `hook`, sender window one higher, outbound window one higher). Both changes are
+engineering. CodeScene: two findings cleared, none added (88 to 86).

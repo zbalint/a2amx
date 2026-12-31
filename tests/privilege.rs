@@ -82,14 +82,22 @@ fn stderr(output: &Output) -> String {
     String::from_utf8_lossy(&output.stderr).into_owned()
 }
 
-fn check_root_refusal(name: &str, args: &[&str], assert_empty: bool) -> Vec<String> {
+struct RootRefusal {
+    args: &'static [&'static str],
+    home_stays_empty: bool,
+    /// A daemon that was not refused is left running and has to be stopped.
+    starts_daemon: bool,
+}
+
+fn check_root_refusal(case: &RootRefusal) -> Vec<String> {
+    let name = case.args.join(" ");
     let mut failures = Vec::new();
     let directory = tempfile::tempdir().expect("temporary home");
-    let output = run_root(directory.path(), args);
-    if name == "daemon start" && output.status.success() {
+    let output = run_root(directory.path(), case.args);
+    if case.starts_daemon && output.status.success() {
         let cleanup = run_root(directory.path(), &["daemon", "stop", "--yes"]);
         if !cleanup.status.success() {
-            failures.push(format!("daemon start cleanup failed: {}", stderr(&cleanup)));
+            failures.push(format!("{name} cleanup failed: {}", stderr(&cleanup)));
         }
     }
     if output.status.code() != Some(1) {
@@ -101,7 +109,7 @@ fn check_root_refusal(name: &str, args: &[&str], assert_empty: bool) -> Vec<Stri
     if !stderr(&output).contains(REFUSAL) {
         failures.push(format!("{name}: stderr was {:?}", stderr(&output)));
     }
-    if assert_empty {
+    if case.home_stays_empty {
         let entries = fs::read_dir(directory.path())
             .expect("read temporary home")
             .collect::<Result<Vec<_>, _>>()
@@ -120,16 +128,33 @@ fn root_commands_are_refused() {
     }
 
     let cases = [
-        ("list", ["list"].as_slice(), true),
-        ("daemon status", ["daemon", "status"].as_slice(), true),
-        ("daemon start", ["daemon", "start"].as_slice(), true),
-        ("mcp", ["mcp"].as_slice(), false),
-        ("hook", ["hook"].as_slice(), false),
+        RootRefusal {
+            args: &["list"],
+            home_stays_empty: true,
+            starts_daemon: false,
+        },
+        RootRefusal {
+            args: &["daemon", "status"],
+            home_stays_empty: true,
+            starts_daemon: false,
+        },
+        RootRefusal {
+            args: &["daemon", "start"],
+            home_stays_empty: true,
+            starts_daemon: true,
+        },
+        RootRefusal {
+            args: &["mcp"],
+            home_stays_empty: false,
+            starts_daemon: false,
+        },
+        RootRefusal {
+            args: &["hook"],
+            home_stays_empty: false,
+            starts_daemon: false,
+        },
     ];
-    let failures: Vec<String> = cases
-        .into_iter()
-        .flat_map(|(name, args, assert_empty)| check_root_refusal(name, args, assert_empty))
-        .collect();
+    let failures: Vec<String> = cases.iter().flat_map(check_root_refusal).collect();
     assert!(failures.is_empty(), "root refusal failures: {failures:#?}");
 }
 

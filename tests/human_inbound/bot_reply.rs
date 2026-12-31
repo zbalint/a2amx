@@ -151,35 +151,6 @@ async fn bot_reply_refuses_non_remote_and_send_only_sessions_with_not_permitted(
 }
 
 #[tokio::test]
-async fn bot_reply_counts_against_the_human_outbound_window() {
-    let limits = Limits {
-        rate_per_minute: 5,
-        human_outbound_per_minute: 2,
-        ..Limits::default()
-    };
-    let Some(mut fx) = RemoteFixture::start(limits, "rate-bot-team").await else {
-        return;
-    };
-    let (_sender_id, mut sender) = fx.sender("rate-bot-sender", RemoteMode::Both).await;
-    let _gateway = fx.pair().await;
-
-    accepted_id(send_to_owner(&mut sender, "ok", "within limit").await);
-    accepted_id(send_to(&mut sender, "bot:majel", "ok", "within limit").await);
-    assert_refused(
-        send_to(
-            &mut sender,
-            "bot:majel",
-            "over",
-            "over human outbound window",
-        )
-        .await,
-        code::RATE_LIMITED,
-        "human outbound rate limit reached",
-    );
-    fx.shutdown().await;
-}
-
-#[tokio::test]
 async fn bot_reply_without_a_team_is_refused_with_not_permitted() {
     let Some((dir, daemon)) = start_confined_daemon().await else {
         return;
@@ -225,31 +196,48 @@ async fn bot_reply_without_an_active_lease_is_refused_until_the_lease_is_issued(
     fx.shutdown().await;
 }
 
-#[tokio::test]
-async fn bot_reply_shares_sender_rate_window_with_human_outbound() {
-    let limits = Limits {
-        rate_per_minute: 2,
-        human_outbound_per_minute: 10,
-        ..Limits::default()
-    };
-    let Some(mut fx) = RemoteFixture::start(limits, "shared-rate-team").await else {
-        return;
-    };
-    let (_sender_id, mut sender) = fx.sender("shared-rate-sender", RemoteMode::Both).await;
-    let _gateway = fx.pair().await;
+struct SendWindow {
+    team: &'static str,
+    rate_per_minute: u32,
+    human_outbound_per_minute: u32,
+    reason: &'static str,
+}
 
-    accepted_id(send_to_owner(&mut sender, "ok", "within shared sender limit").await);
-    accepted_id(send_to(&mut sender, "bot:majel", "ok", "within shared sender limit").await);
-    assert_refused(
-        send_to(
-            &mut sender,
-            "bot:majel",
-            "over",
-            "third send hits shared sender window",
-        )
-        .await,
-        code::RATE_LIMITED,
-        "sender rate limit reached",
-    );
-    fx.shutdown().await;
+#[tokio::test]
+async fn a_bot_reply_fills_the_same_send_windows_as_an_owner_message() {
+    let cases = [
+        SendWindow {
+            team: "rate-bot-team",
+            rate_per_minute: 5,
+            human_outbound_per_minute: 2,
+            reason: "human outbound rate limit reached",
+        },
+        SendWindow {
+            team: "shared-rate-team",
+            rate_per_minute: 2,
+            human_outbound_per_minute: 10,
+            reason: "sender rate limit reached",
+        },
+    ];
+    for case in cases {
+        let limits = Limits {
+            rate_per_minute: case.rate_per_minute,
+            human_outbound_per_minute: case.human_outbound_per_minute,
+            ..Limits::default()
+        };
+        let Some(mut fx) = RemoteFixture::start(limits, case.team).await else {
+            continue;
+        };
+        let (_sender_id, mut sender) = fx.sender("rate-sender", RemoteMode::Both).await;
+        let _gateway = fx.pair().await;
+
+        accepted_id(send_to_owner(&mut sender, "ok", "within limit").await);
+        accepted_id(send_to(&mut sender, "bot:majel", "ok", "within limit").await);
+        assert_refused(
+            send_to(&mut sender, "bot:majel", "over", "over limit").await,
+            code::RATE_LIMITED,
+            case.reason,
+        );
+        fx.shutdown().await;
+    }
 }
