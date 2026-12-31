@@ -4,7 +4,7 @@ async fn remote_status_until(
     attachment: &mut a2amx::client::Attachment,
     predicate: impl Fn(&RemoteStatus) -> bool,
 ) -> RemoteStatus {
-    tokio::time::timeout(Duration::from_secs(5), async {
+    tokio::time::timeout(Duration::from_secs(30), async {
         loop {
             match attachment.recv().await.unwrap() {
                 Some(ServerFrame::Status(info)) => {
@@ -25,7 +25,7 @@ async fn remote_status_until(
 }
 
 async fn status_once(attachment: &mut a2amx::client::Attachment) -> a2amx::wire::StatusInfo {
-    tokio::time::timeout(Duration::from_secs(5), async {
+    tokio::time::timeout(Duration::from_secs(30), async {
         loop {
             match attachment.recv().await.unwrap() {
                 Some(ServerFrame::Status(info)) => return info,

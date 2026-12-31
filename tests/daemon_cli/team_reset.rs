@@ -277,7 +277,7 @@ fn team_reset_characterizes_attached_skip_and_preview() {
         daemon.dir.path(),
     )
     .unwrap();
-    let wait = Duration::from_secs(5);
+    let wait = Duration::from_secs(30);
     attached_pty.wait_for_text("[s1]", wait).ok();
 
     // Without --include-attached, cfg-alpha is skipped with exact line.
@@ -322,7 +322,7 @@ fn team_reset_answering_no_prints_not_reset_and_exits_zero() {
         &format!("team = \"cfg\"\n{}", composer_session("alpha", &fixture)),
     );
 
-    let wait = Duration::from_secs(5);
+    let wait = Duration::from_secs(30);
     let mut pty = PtyHarness::spawn(
         &[
             "--home".to_string(),

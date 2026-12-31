@@ -421,7 +421,7 @@ async fn killing_pair_launcher_does_not_leave_pair_step_running() {
     let (mut child, _stdin, _stderr, _code) = spawn_pair_waiting(home.path(), &[], None).await;
     child.kill().await.unwrap();
     child.wait().await.unwrap();
-    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(2);
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(30);
     let survivors = loop {
         let pids = pair_only_pids(home.path());
         if pids.is_empty() || tokio::time::Instant::now() >= deadline {

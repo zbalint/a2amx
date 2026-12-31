@@ -23,12 +23,12 @@ async fn shutdown_replies_ok_once_then_closes() {
         .await
         .unwrap();
     assert_eq!(raw_response(&mut socket).await, Response::Ok);
-    tokio::time::timeout(Duration::from_secs(5), daemon.stop_requested())
+    tokio::time::timeout(Duration::from_secs(30), daemon.stop_requested())
         .await
         .expect("stop_requested notified");
     daemon.shutdown().await.unwrap();
     let mut byte = [0u8; 1];
-    let read = tokio::time::timeout(Duration::from_secs(5), socket.read(&mut byte))
+    let read = tokio::time::timeout(Duration::from_secs(30), socket.read(&mut byte))
         .await
         .expect("eof within deadline")
         .unwrap();
@@ -56,7 +56,7 @@ async fn bridge_midstream_hello_closes_the_bridge() {
     let hello = bridge_hello(&mut link).await;
     link.send(hello).await.unwrap();
     assert_eq!(
-        tokio::time::timeout(Duration::from_secs(5), link.recv())
+        tokio::time::timeout(Duration::from_secs(30), link.recv())
             .await
             .expect("close within deadline")
             .unwrap(),
@@ -140,7 +140,7 @@ async fn bridge_hello(link: &mut a2amx::client::BridgeLink) -> BridgeUp {
     };
     link.send(hello.clone()).await.unwrap();
     assert_eq!(
-        tokio::time::timeout(Duration::from_secs(5), link.recv())
+        tokio::time::timeout(Duration::from_secs(30), link.recv())
             .await
             .expect("ready within deadline")
             .unwrap(),
@@ -210,7 +210,7 @@ async fn bridge_receipt_clears_in_flight_without_state_frame() {
     let mut sender = Client::connect_addr(addr, &sender_token).await.unwrap();
     assert_eq!(send_bridge_message(&mut sender, "first").await, "m_1");
     assert_eq!(
-        tokio::time::timeout(Duration::from_secs(5), link.recv())
+        tokio::time::timeout(Duration::from_secs(30), link.recv())
             .await
             .expect("first deliver within deadline")
             .unwrap(),
@@ -227,7 +227,7 @@ async fn bridge_receipt_clears_in_flight_without_state_frame() {
 
     assert_eq!(send_bridge_message(&mut sender, "second").await, "m_2");
     assert_eq!(
-        tokio::time::timeout(Duration::from_secs(5), link.recv())
+        tokio::time::timeout(Duration::from_secs(30), link.recv())
             .await
             .expect("second deliver within deadline")
             .unwrap(),
@@ -257,7 +257,7 @@ async fn exited_generic_explain_reports_closed_wire_fields() {
         panic!("expected created");
     };
 
-    let info = tokio::time::timeout(Duration::from_secs(5), async {
+    let info = tokio::time::timeout(Duration::from_secs(30), async {
         loop {
             if let Response::Explain { info } = admin
                 .request(Request::Explain {

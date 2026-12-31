@@ -30,7 +30,7 @@ async fn gateway_reconnect_backoff_is_capped() {
     config.stable_after = Duration::from_secs(30);
     let discord = Discord::new(config);
     let mut watch = discord.watch();
-    let fatal = timeout(Duration::from_secs(2), watch.recv())
+    let fatal = timeout(Duration::from_secs(30), watch.recv())
         .await
         .unwrap()
         .unwrap_err();
@@ -104,7 +104,7 @@ async fn gateway_op7_reconnects_with_resume() {
     }).await;
     let discord = discord_for_ws(&fake.url, "123");
     let _watch = discord.watch();
-    timeout(Duration::from_secs(1), async {
+    timeout(Duration::from_secs(30), async {
         loop {
             if ops.lock().unwrap().len() == 2 {
                 break;
@@ -142,7 +142,7 @@ async fn gateway_zombie_close_uses_code_4000() {
     config.stable_after = Duration::from_secs(30);
     let discord = Discord::new(config);
     let _watch = discord.watch();
-    timeout(Duration::from_secs(1), async {
+    timeout(Duration::from_secs(30), async {
         loop {
             if close_code.lock().unwrap().is_some() {
                 break;
@@ -175,7 +175,7 @@ async fn gateway_rejects_untrusted_resume_url_and_reports_fatal_once() {
     }).await;
     let discord = discord_for_ws(&fake.url, "123");
     let mut watch = discord.watch();
-    let fatal = timeout(Duration::from_secs(1), watch.recv())
+    let fatal = timeout(Duration::from_secs(30), watch.recv())
         .await
         .unwrap()
         .unwrap_err();
@@ -204,7 +204,7 @@ async fn gateway_reconnects_with_resume_after_unacknowledged_heartbeat() {
     }).await;
     let discord = discord_for_ws(&fake.url, "123");
     let mut watch = discord.watch();
-    let fatal = timeout(Duration::from_secs(1), watch.recv())
+    let fatal = timeout(Duration::from_secs(30), watch.recv())
         .await
         .unwrap()
         .unwrap_err();
@@ -232,7 +232,7 @@ async fn gateway_fatal_close_codes_are_persistent_errors() {
         .await;
         let discord = discord_for_ws(&fake.url, "123");
         let mut watch = discord.watch();
-        let fatal = timeout(Duration::from_secs(1), watch.recv())
+        let fatal = timeout(Duration::from_secs(30), watch.recv())
             .await
             .unwrap()
             .unwrap_err();

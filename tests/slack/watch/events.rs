@@ -19,7 +19,7 @@ async fn watch_forwards_a_channel_message_and_acknowledges_it() {
     let http = http_fake(vec![auth_ok(), open_ok(server.ws_url())]);
     let slack = slack_for_watch(&http.base);
     let mut watch = slack.watch();
-    let event = timeout(Duration::from_secs(2), ChatWatch::recv(&mut watch))
+    let event = timeout(Duration::from_secs(30), ChatWatch::recv(&mut watch))
         .await
         .unwrap()
         .unwrap();

@@ -37,7 +37,7 @@ fn a_tools_call_notification_runs_the_tool_and_sends_no_reply() {
         r#"{"jsonrpc":"2.0","method":"tools/call","params":{"name":"message_status","arguments":{"id":"m_notif"}}}"#,
     );
     let forwarded = rx
-        .recv_timeout(Duration::from_secs(5))
+        .recv_timeout(Duration::from_secs(30))
         .expect("notification must still execute tool");
     assert_eq!(
         forwarded,

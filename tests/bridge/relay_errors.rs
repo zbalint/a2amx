@@ -18,9 +18,9 @@ impl Drop for ChildGuard {
 }
 
 async fn wait_for_exit(process: &mut BridgeProcess) -> ExitStatus {
-    tokio::time::timeout(Duration::from_secs(2), process.exit())
+    tokio::time::timeout(Duration::from_secs(30), process.exit())
         .await
-        .expect("bridge should exit within 2 seconds")
+        .expect("bridge should exit within 30 seconds")
 }
 
 fn take_stderr(child: &mut Child) -> String {
@@ -90,9 +90,9 @@ async fn an_mcp_request_that_grows_past_the_frame_limit_when_reserialised_is_rej
 }
 
 async fn assert_refused(mut process: BridgeProcess, reason: &str) {
-    let frame = tokio::time::timeout(Duration::from_secs(2), process.read())
+    let frame = tokio::time::timeout(Duration::from_secs(30), process.read())
         .await
-        .expect("refused frame within 2 seconds");
+        .expect("refused frame within 30 seconds");
     assert_eq!(frame, json!({"type":"refused","reason":reason}));
     assert_eq!(wait_for_exit(&mut process).await.code(), Some(0));
 }
@@ -120,12 +120,12 @@ async fn a_bridge_for_a_non_omp_session_is_refused_and_exits_zero() {
 }
 
 fn wait_child_exit(child: &mut Child) -> ExitStatus {
-    let deadline = Instant::now() + Duration::from_secs(2);
+    let deadline = Instant::now() + Duration::from_secs(30);
     loop {
         if let Some(status) = child.try_wait().expect("poll bridge exit") {
             return status;
         }
-        assert!(Instant::now() < deadline, "bridge did not exit within 2s");
+        assert!(Instant::now() < deadline, "bridge did not exit within 30s");
         std::thread::sleep(Duration::from_millis(10));
     }
 }
@@ -188,7 +188,7 @@ fn a_clean_close_of_the_daemon_link_ends_the_bridge_with_an_error() {
     let server = std::thread::spawn(move || {
         let (mut stream, _) = listener.accept().expect("accept bridge");
         stream
-            .set_read_timeout(Some(Duration::from_secs(2)))
+            .set_read_timeout(Some(Duration::from_secs(30)))
             .expect("set read timeout");
         assert!(matches!(
             read_daemon_request(&mut stream),

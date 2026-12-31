@@ -320,7 +320,7 @@ async fn exited_claude_session_reports_no_quota() {
     )
     .await;
 
-    let exited = tokio::time::timeout(Duration::from_secs(5), async {
+    let exited = tokio::time::timeout(Duration::from_secs(30), async {
         loop {
             let latest = summary(&mut admin, &id).await;
             if latest.exit_code.is_some() {

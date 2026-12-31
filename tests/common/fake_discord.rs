@@ -25,7 +25,7 @@ mod tests {
         let mut watch = Discord::new(fake.discord_config()).watch();
 
         let first_id = fake.push_message("100", "456", "first").await.unwrap();
-        let first = tokio::time::timeout(Duration::from_secs(2), watch.recv())
+        let first = tokio::time::timeout(Duration::from_secs(30), watch.recv())
             .await
             .unwrap()
             .unwrap();
@@ -34,7 +34,7 @@ mod tests {
         assert!(fake.close_gateway().await);
 
         let second_id = fake.push_message("100", "456", "second").await.unwrap();
-        let second = tokio::time::timeout(Duration::from_secs(2), watch.recv())
+        let second = tokio::time::timeout(Duration::from_secs(30), watch.recv())
             .await
             .unwrap()
             .unwrap();

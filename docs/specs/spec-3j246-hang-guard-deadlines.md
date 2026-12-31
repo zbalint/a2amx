@@ -74,3 +74,41 @@ Elapsed-time assertions and their margins; production timeouts; rewriting waits;
 | Widening cannot make a correct run fail; it can let a wrong run pass when another timer or event sits in the gap | §2 | read (consultant sampled two reconnect tests); not probed |
 | Production timeouts that can sit between a bound and 30 s exist | `src/delivery.rs` `ACK_TIMEOUT`, `src/session/exit.rs` `GRACEFUL_TIMEOUT`, `src/confine/bwrap.rs` `PROBE_TIMEOUT`, `src/hook.rs` `HOOK_TIMEOUT`, `src/daemon/omp_usage.rs` | read (constant search) |
 | Short guards caused the past "deadline elapsed" failures | backlog I35 | not verified |
+
+## Amendment 1 (acceptance)
+
+A failure message that names the old duration is updated with it (§2 allowed only durations).
+Two kept sites are hang guards and are widened: the fake's `close_gateway` wait and the
+`done_rx` wait in `tests/mcp/transport_retry.rs` (a longer wait only holds the first stream
+longer). The daemon-start lock retry budget in `tests/common/mod.rs` stays at 5 s: a longer one
+would let a lock that is held for many seconds pass. The shared Slack `next_event` helper stays
+at 2 s: some callers have a fake that reconnects by itself.
+
+`tests/daemon/serve_protocol.rs`'s wait on a silent connection stays at 7 s: it is the check on
+the daemon's 5 s hello timeout.
+
+§2's question means a behavior the test claims to check, or a different path to the awaited
+event. Every guard also bounds total duration by accident; widening gives that up, so an
+absurdly slow backoff or retry that no assertion names would now pass. The pacing tests
+(capped backoff, growing identify gaps, Slack backoff) keep their own lower-bound and relative
+assertions unchanged.
+
+## Review record
+
+Models: architect Claude Sonnet 5.6; consultant Codex (model not stated); developer Gemini Helium
+(Medium), single slot; tester `opencode-go/deepseek-v4.1-flash`, single model.
+BLOCKED/amend cycles: 0 (one amendment at acceptance).
+
+| Found at | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| Draft review | consultant | The rule's production-timer test missed fakes that close or answer by themselves, immediate and tick checks, and shared helpers | §2 rewritten around the slower-passing-run question |
+| Tester pass | tester | The wait on a silent connection was widened past the 5 s hello timeout it checks (missed by developer and by the tester's first report) | Restored to 7 s |
+| Tester pass | tester | Four failure messages still named the old duration | Updated |
+| Tester pass | tester | Two hang guards were kept | Widened |
+| Tester pass | tester | §2's question, read literally, forbids any widening of a pacing test | Amendment 1 defines it; the pacing tests stay widened |
+
+Result: 120 waits widened. Full `cargo test` by the developer: 2426 passed, 0 failed, 3 ignored.
+After the last edits the architect ran the bridge, daemon, mcp, discord and slack test binaries,
+daemon again after the 7 s restore, clippy and fmt. Mutants: delivery submit outcome, exit waiter
+notification and `exit_code` (tester), exit waiter notification again (architect), each failing
+at a widened deadline. CodeScene 98 before and after, nothing added. All changes engineering.

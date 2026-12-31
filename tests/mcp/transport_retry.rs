@@ -169,7 +169,7 @@ fn mcp_reconnects_after_an_unparseable_daemon_reply() {
         assert!(matches!(read_request(&mut first), Request::ListAgents));
         write_raw_frame(&mut first, b"not json");
 
-        if let Some(mut second) = accept_within(&listener, Duration::from_secs(5)) {
+        if let Some(mut second) = accept_within(&listener, Duration::from_secs(30)) {
             let _ = second_tx.send(());
             expect_hello(&mut second);
             assert!(matches!(read_request(&mut second), Request::ListAgents));
@@ -182,7 +182,7 @@ fn mcp_reconnects_after_an_unparseable_daemon_reply() {
             );
         }
         // Keep the first stream open until done_rx: dropping it would let the not-cleared mutant see an I/O error, retry, and survive.
-        let _ = done_rx.recv_timeout(Duration::from_secs(5));
+        let _ = done_rx.recv_timeout(Duration::from_secs(30));
         drop(first);
     });
 
@@ -192,7 +192,7 @@ fn mcp_reconnects_after_an_unparseable_daemon_reply() {
 
     let second = mcp.send(call_tool(2, "list_agents", json!({})));
     second_rx
-        .recv_timeout(Duration::from_secs(5))
+        .recv_timeout(Duration::from_secs(30))
         .expect("second call must open a new connection");
     assert_eq!(tool_result(&second), json!({"agents": []}));
     drop(done_tx);

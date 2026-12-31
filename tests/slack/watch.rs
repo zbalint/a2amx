@@ -54,7 +54,7 @@ pub(super) async fn next_event(watch: &mut Watch) -> Event {
 }
 
 async fn next_error(watch: &mut Watch) -> String {
-    timeout(Duration::from_secs(2), watch.recv())
+    timeout(Duration::from_secs(30), watch.recv())
         .await
         .unwrap()
         .unwrap_err()
@@ -112,7 +112,7 @@ impl AckingServer {
     }
 
     pub(super) async fn wait_for_acks(&self, count: usize) {
-        timeout(Duration::from_secs(2), async {
+        timeout(Duration::from_secs(30), async {
             while self.acks.lock().unwrap().len() < count {
                 tokio::time::sleep(Duration::from_millis(5)).await;
             }

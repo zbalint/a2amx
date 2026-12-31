@@ -142,7 +142,7 @@ async fn watch_backoff_grows_after_short_connections_and_resets_after_a_stable_o
     config.ping_every = Duration::from_secs(30);
     config.request_timeout = Duration::from_secs(1);
     let mut watch = Slack::new(config).watch();
-    let _ = timeout(Duration::from_secs(3), watch.recv())
+    let _ = timeout(Duration::from_secs(30), watch.recv())
         .await
         .unwrap()
         .unwrap_err();
@@ -188,7 +188,7 @@ async fn watch_backs_off_after_repeated_immediate_disconnects() {
     config.ping_every = Duration::from_secs(30);
     config.request_timeout = Duration::from_secs(1);
     let mut watch = Slack::new(config).watch();
-    let _ = timeout(Duration::from_secs(2), watch.recv())
+    let _ = timeout(Duration::from_secs(30), watch.recv())
         .await
         .unwrap()
         .unwrap_err();
@@ -251,7 +251,7 @@ async fn watch_applies_backpressure_when_the_queue_is_full_and_loses_nothing() {
     config.request_timeout = Duration::from_secs(1);
     let mut watch = Slack::new(config).watch();
 
-    timeout(Duration::from_secs(2), async {
+    timeout(Duration::from_secs(30), async {
         while acks.lock().unwrap().is_empty() {
             tokio::time::sleep(Duration::from_millis(5)).await;
         }
@@ -267,7 +267,7 @@ async fn watch_applies_backpressure_when_the_queue_is_full_and_loses_nothing() {
     assert_eq!(e1.text, "one");
     assert_eq!(e2.text, "two");
     assert_eq!(e3.text, "three");
-    timeout(Duration::from_secs(2), async {
+    timeout(Duration::from_secs(30), async {
         while acks.lock().unwrap().len() < 3 {
             tokio::time::sleep(Duration::from_millis(5)).await;
         }
@@ -383,7 +383,7 @@ async fn dropping_the_watch_stops_the_task() {
     let watch = slack.watch();
     tokio::time::sleep(Duration::from_millis(100)).await;
     drop(watch);
-    timeout(Duration::from_secs(2), async {
+    timeout(Duration::from_secs(30), async {
         while !*closed.lock().unwrap() {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }

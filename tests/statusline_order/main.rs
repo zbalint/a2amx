@@ -217,7 +217,7 @@ fn assert_reports_before_output(mut command: Command, token: &str, expected_stdo
         .unwrap();
     let (status, first_output, output, stderr) =
         read_first_stdout_byte(child, &payload(now_unix() + 3600));
-    let report_arrival = report_rx.recv_timeout(Duration::from_secs(2)).unwrap();
+    let report_arrival = report_rx.recv_timeout(Duration::from_secs(30)).unwrap();
     server.join().unwrap();
     assert!(status.success());
     assert_child_done(&stderr);

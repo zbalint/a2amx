@@ -129,7 +129,7 @@ async fn global_auto_rejects_worktree_git_config_fifo_without_hanging() {
         let _ = sender.send(suggest_cmd.output());
     });
     let output = receiver
-        .recv_timeout(Duration::from_secs(5))
+        .recv_timeout(Duration::from_secs(30))
         .expect("auto grant detection timed out")
         .expect("suggest");
     assert!(output.status.success());

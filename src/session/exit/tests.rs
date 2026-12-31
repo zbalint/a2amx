@@ -55,7 +55,7 @@ fn take_logs(buf: &Arc<Mutex<Vec<u8>>>) -> String {
 #[tokio::test]
 async fn kill_after_exit_returns_immediately_and_marks_daemon_ended() {
     let session = spawn_test_session(sh_spec("exit 0"));
-    assert_eq!(wait_for_exit(&session, Duration::from_secs(5)).await, 0);
+    assert_eq!(wait_for_exit(&session, Duration::from_secs(30)).await, 0);
     assert!(session.exit_code().is_some());
 
     tokio::time::timeout(Duration::from_millis(500), session.kill(true))
@@ -80,7 +80,7 @@ async fn kill_false_on_default_hup_generic_child_exits_within_two_seconds() {
         "echo $$ > '{}'; exec sleep 60",
         pid_file.display()
     )));
-    let _pid = wait_for_pid_file(&pid_file, Duration::from_secs(5));
+    let _pid = wait_for_pid_file(&pid_file, Duration::from_secs(30));
 
     tokio::time::timeout(Duration::from_secs(2), session.kill(false))
         .await
@@ -98,7 +98,7 @@ async fn kill_false_on_hup_ignoring_generic_child_waits_three_seconds_before_sig
         "trap '' HUP; echo $$ > '{}'; exec sleep 60",
         pid_file.display()
     )));
-    let pid = wait_for_pid_file(&pid_file, Duration::from_secs(5));
+    let pid = wait_for_pid_file(&pid_file, Duration::from_secs(30));
 
     let t0 = Instant::now();
     let kill_done = Arc::new(AtomicBool::new(false));
@@ -180,7 +180,7 @@ fn signal_group_on_live_process_group_delivers_signal() {
 #[tokio::test(flavor = "current_thread")]
 async fn log_graceful_formats_all_four_code_and_error_combinations() {
     let session = spawn_test_session(sh_spec("exit 0"));
-    assert_eq!(wait_for_exit(&session, Duration::from_secs(5)).await, 0);
+    assert_eq!(wait_for_exit(&session, Duration::from_secs(30)).await, 0);
 
     let buf = Arc::new(Mutex::new(Vec::new()));
     let _sub = set_default(capture_subscriber(&buf));

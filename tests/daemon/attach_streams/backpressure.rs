@@ -54,7 +54,7 @@ async fn input_backpressure_preserves_bytes_and_keeps_control_requests_responsiv
             .unwrap();
         attached
     });
-    let sessions = tokio::time::timeout(Duration::from_secs(2), list(&mut client))
+    let sessions = tokio::time::timeout(Duration::from_secs(30), list(&mut client))
         .await
         .unwrap();
     assert_eq!(sessions[0].exit_code, None);

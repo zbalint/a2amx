@@ -110,7 +110,7 @@ async fn accepted_auto_grants_file_validates_shape_size_and_fifo() {
     assert!(fifo.success(), "mkfifo status: {fifo}");
     let mut fifo_cmd = dirs.command(dirs.project.path(), &["team", "up", "--dry-run"]);
     let fifo_result = tokio::time::timeout(
-        Duration::from_secs(5),
+        Duration::from_secs(30),
         tokio::task::spawn_blocking(move || fifo_cmd.output()),
     )
     .await

@@ -54,7 +54,7 @@ fn raw_wait_accepts_empty_needle() -> anyhow::Result<()> {
     let dir = tempfile::tempdir()?;
     let mut pty = shell_pty(dir.path(), "printf first; sleep 30")?;
     pty.wait_for_text("first", WAIT)?;
-    pty.wait_for_raw_contains(b"", Duration::from_millis(300))?;
+    pty.wait_for_raw_contains(b"", Duration::from_secs(30))?;
     Ok(())
 }
 

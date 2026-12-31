@@ -369,7 +369,7 @@ async fn omp_usage_poll_keeps_absolute_session_executable() {
     let mut session = polled_fake_session("omp", &usage).await;
     let marker = session.fake_dir.path().join("usage-ran");
 
-    tokio::time::timeout(Duration::from_secs(5), async {
+    tokio::time::timeout(Duration::from_secs(30), async {
         loop {
             if marker.exists() {
                 break;
@@ -389,7 +389,7 @@ async fn omp_usage_poll_runs_the_json_probe() {
     let session = polled_fake_session("omp", &usage).await;
 
     let expected = "usage --json --no-extensions --redact\n";
-    tokio::time::timeout(Duration::from_secs(5), async {
+    tokio::time::timeout(Duration::from_secs(30), async {
         loop {
             if fs::read_to_string(session.fake_dir.path().join("usage-args"))
                 .ok()
@@ -414,7 +414,7 @@ async fn omp_usage_poll_runs_the_json_probe() {
 async fn slow_omp_usage_poll_does_not_block_list() {
     let mut session = polled_fake_session("omp", "printf started > started\nsleep 60").await;
 
-    tokio::time::timeout(Duration::from_secs(5), async {
+    tokio::time::timeout(Duration::from_secs(30), async {
         loop {
             if session.fake_dir.path().join("started").exists() {
                 break;
@@ -442,7 +442,7 @@ async fn omp_usage_timeout_kills_process_group() {
     )
     .await;
 
-    tokio::time::timeout(Duration::from_secs(5), async {
+    tokio::time::timeout(Duration::from_secs(30), async {
         loop {
             if session.fake_dir.path().join("started").exists() {
                 break;
@@ -490,7 +490,7 @@ async fn omp_provider_usage_ors_screen_limit_reached() {
     )
     .await;
 
-    let quota = tokio::time::timeout(Duration::from_secs(5), async {
+    let quota = tokio::time::timeout(Duration::from_secs(30), async {
         loop {
             if let Some(quota) = summary(&mut admin, &id).await.quota
                 && quota.five_hour_left == Some(97)

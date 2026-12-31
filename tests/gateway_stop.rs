@@ -22,7 +22,7 @@ fn fake_gateway(home: &Path, total: Option<usize>) -> Child {
     }
     let child = Command::new("sh").args(&args).spawn().unwrap();
     let expected = format!("--home\0{home}\0gateway\0run\0");
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
     while !fs::read(format!("/proc/{}/cmdline", child.id()))
         .map(|cmdline| {
             cmdline
@@ -103,7 +103,7 @@ fn stop_refuses_a_zombie_with_an_empty_command_line() {
     let _lock = gateway_proc::acquire(home.path()).unwrap();
     let mut child = Command::new("true").spawn().unwrap();
     // An unreaped child is a zombie: its /proc cmdline is empty but its pid still exists.
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
     while !fs::read_to_string(format!("/proc/{}/stat", child.id()))
         .map(|stat| stat.rsplit_once(") Z").is_some())
         .unwrap_or(false)

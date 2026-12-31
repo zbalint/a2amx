@@ -62,7 +62,7 @@ async fn recv_until(
     attachment: &mut Attachment,
     mut matches: impl FnMut(&ServerFrame) -> bool,
 ) -> Option<bool> {
-    tokio::time::timeout(Duration::from_secs(2), async {
+    tokio::time::timeout(Duration::from_secs(30), async {
         loop {
             match attachment.recv().await.unwrap() {
                 Some(frame) if matches(&frame) => break true,

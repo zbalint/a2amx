@@ -301,7 +301,7 @@ impl FakeDiscord {
         if sender.send(()).is_err() {
             return false;
         }
-        let deadline = tokio::time::Instant::now() + Duration::from_secs(2);
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
         loop {
             let active = self
                 .slots

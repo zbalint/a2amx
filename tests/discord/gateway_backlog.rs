@@ -71,7 +71,7 @@ async fn queue_overflow_closes_with_code_4000_and_reason_event_queue_full() {
     config.stable_after = Duration::from_secs(30);
     let discord = Discord::new(config);
     let _watch = discord.watch();
-    let (code, reason) = wait_for_slot(&closed, Duration::from_secs(1)).await;
+    let (code, reason) = wait_for_slot(&closed, Duration::from_secs(30)).await;
     assert_eq!(code, 4000);
     assert_eq!(reason, "event queue full");
 }
@@ -117,7 +117,7 @@ async fn run_ignored_dispatch_behind_backlog(ignored_dispatch: Value) -> Value {
     config.stable_after = Duration::from_secs(30);
     let discord = Discord::new(config);
     let _watch = discord.watch();
-    wait_for_slot(&resume, Duration::from_secs(1)).await
+    wait_for_slot(&resume, Duration::from_secs(30)).await
 }
 
 #[tokio::test]
@@ -179,7 +179,7 @@ async fn invalid_session_resumable_resumes_the_same_session() {
     .await;
     let discord = discord_for_ws(&fake.url, "123");
     let _watch = discord.watch();
-    let resume = wait_for_slot(&resume, Duration::from_secs(1)).await;
+    let resume = wait_for_slot(&resume, Duration::from_secs(30)).await;
     assert_eq!(resume["op"], 6);
     assert_eq!(resume["d"]["session_id"], "S");
 }
@@ -204,7 +204,7 @@ async fn heartbeat_close_carries_reason_heartbeat_not_acknowledged() {
     .await;
     let discord = discord_for_ws(&fake.url, "123");
     let _watch = discord.watch();
-    let (code, reason) = wait_for_slot(&closed, Duration::from_secs(1)).await;
+    let (code, reason) = wait_for_slot(&closed, Duration::from_secs(30)).await;
     assert_eq!(code, 4000);
     assert_eq!(reason, "heartbeat not acknowledged");
 }
@@ -244,7 +244,7 @@ async fn server_heartbeat_request_without_ack_ends_in_zombie_close() {
     config.first_heartbeat_delay = Some(Duration::from_millis(250));
     let discord = Discord::new(config);
     let _watch = discord.watch();
-    let code = wait_for_slot(&closed, Duration::from_secs(2)).await;
+    let code = wait_for_slot(&closed, Duration::from_secs(30)).await;
     assert_eq!(code, 4000);
 }
 
@@ -407,12 +407,12 @@ async fn backlog_drains_in_arrival_order() {
     config.first_heartbeat_delay = Some(Duration::from_secs(30));
     let discord = Discord::new(config);
     let mut watch = discord.watch();
-    timeout(Duration::from_secs(1), ready_to_recv.notified())
+    timeout(Duration::from_secs(30), ready_to_recv.notified())
         .await
         .unwrap();
     let mut ids = Vec::new();
     for _ in 0..4 {
-        let event = timeout(Duration::from_secs(1), watch.recv())
+        let event = timeout(Duration::from_secs(30), watch.recv())
             .await
             .unwrap()
             .unwrap();
@@ -420,7 +420,7 @@ async fn backlog_drains_in_arrival_order() {
     }
     assert_eq!(ids, vec![2, 3, 4, 5]);
     drained.notify_one();
-    let resume = wait_for_slot(&resume, Duration::from_secs(1)).await;
+    let resume = wait_for_slot(&resume, Duration::from_secs(30)).await;
     assert_eq!(resume["op"], 6);
     assert_eq!(resume["d"]["seq"], 5);
 }
@@ -465,7 +465,7 @@ async fn non_json_text_frame_is_ignored_on_the_same_connection() {
     .await;
     let discord = discord_for_ws(&fake.url, "123");
     let mut watch = discord.watch();
-    let event = timeout(Duration::from_secs(1), watch.recv())
+    let event = timeout(Duration::from_secs(30), watch.recv())
         .await
         .unwrap()
         .unwrap();

@@ -15,37 +15,37 @@ static TEARDOWN_LOCK: AsyncMutex<()> = AsyncMutex::const_new(());
 #[tokio::test]
 async fn exit_code_zero() {
     let session = spawn_test_session(sh_spec("exit 0"));
-    assert_eq!(wait_for_exit(&session, Duration::from_secs(5)).await, 0);
+    assert_eq!(wait_for_exit(&session, Duration::from_secs(30)).await, 0);
 }
 
 #[tokio::test]
 async fn exit_code_nonzero() {
     let session = spawn_test_session(sh_spec("exit 7"));
-    assert_eq!(wait_for_exit(&session, Duration::from_secs(5)).await, 7);
+    assert_eq!(wait_for_exit(&session, Duration::from_secs(30)).await, 7);
 }
 
 #[tokio::test]
 async fn exit_code_sigterm() {
     let session = spawn_test_session(sh_spec("kill -TERM $$"));
-    assert_eq!(wait_for_exit(&session, Duration::from_secs(5)).await, 143);
+    assert_eq!(wait_for_exit(&session, Duration::from_secs(30)).await, 143);
 }
 
 #[tokio::test]
 async fn exit_code_sigkill() {
     let session = spawn_test_session(sh_spec("kill -KILL $$"));
-    assert_eq!(wait_for_exit(&session, Duration::from_secs(5)).await, 137);
+    assert_eq!(wait_for_exit(&session, Duration::from_secs(30)).await, 137);
 }
 
 #[tokio::test]
 async fn exit_code_sigvtalrm() {
     let session = spawn_test_session(sh_spec("kill -s VTALRM $$"));
-    assert_eq!(wait_for_exit(&session, Duration::from_secs(5)).await, 154);
+    assert_eq!(wait_for_exit(&session, Duration::from_secs(30)).await, 154);
 }
 
 #[tokio::test]
 async fn exit_code_signal_64() {
     let session = spawn_test_session(sh_spec("kill -64 $$"));
-    assert_eq!(wait_for_exit(&session, Duration::from_secs(5)).await, 192);
+    assert_eq!(wait_for_exit(&session, Duration::from_secs(30)).await, 192);
 }
 
 #[test]
@@ -97,7 +97,7 @@ async fn environment_forces_term_and_colorterm_and_keeps_custom_vars() {
         ("A2AMX_PIN_VAR".to_owned(), "pin-value".to_owned()),
     ];
     let session = spawn_test_session(spec);
-    assert_eq!(wait_for_exit(&session, Duration::from_secs(5)).await, 0);
+    assert_eq!(wait_for_exit(&session, Duration::from_secs(30)).await, 0);
     let contents = std::fs::read_to_string(&out).expect("read env output");
     assert_eq!(contents, "xterm-256color\ntruecolor\npin-value\n");
 }
@@ -109,7 +109,7 @@ async fn working_directory_sets_child_cwd() {
     let mut spec = sh_spec(&format!("pwd -P > '{}'", out.display()));
     spec.cwd = Some(PathBuf::from(dir.path()));
     let session = spawn_test_session(spec);
-    assert_eq!(wait_for_exit(&session, Duration::from_secs(5)).await, 0);
+    assert_eq!(wait_for_exit(&session, Duration::from_secs(30)).await, 0);
     let actual = std::fs::read_to_string(&out).expect("read pwd output");
     let expected = std::fs::canonicalize(dir.path()).expect("canonicalize tempdir");
     assert_eq!(actual.trim_end(), expected.to_string_lossy());
@@ -124,7 +124,7 @@ async fn teardown_grace_waits_three_seconds_before_sigkill() {
         "trap '' HUP; echo $$ > '{}'; exec sleep 60",
         pid_file.display()
     )));
-    let pid = wait_for_pid_file(&pid_file, Duration::from_secs(5));
+    let pid = wait_for_pid_file(&pid_file, Duration::from_secs(30));
 
     let t0 = Instant::now();
     drop(session);
@@ -167,7 +167,7 @@ async fn teardown_prompt_kills_default_hup_child_within_two_seconds() {
         "echo $$ > '{}'; exec sleep 60",
         pid_file.display()
     )));
-    let pid = wait_for_pid_file(&pid_file, Duration::from_secs(5));
+    let pid = wait_for_pid_file(&pid_file, Duration::from_secs(30));
 
     let t0 = Instant::now();
     drop(session);
@@ -194,7 +194,7 @@ async fn exit_wakes_all_registered_waiters() {
     waiter_one.as_mut().enable();
     waiter_two.as_mut().enable();
 
-    tokio::time::timeout(Duration::from_secs(5), async {
+    tokio::time::timeout(Duration::from_secs(30), async {
         tokio::join!(waiter_one, waiter_two);
     })
     .await
@@ -205,7 +205,7 @@ async fn exit_wakes_all_registered_waiters() {
 #[tokio::test]
 async fn exit_stores_one_permit_for_late_waiter() {
     let session = spawn_test_session(sh_spec("exit 0"));
-    assert_eq!(poll_exit_code(&session, Duration::from_secs(5)).await, 0);
+    assert_eq!(poll_exit_code(&session, Duration::from_secs(30)).await, 0);
 
     tokio::time::timeout(Duration::from_millis(100), session.notify().notified())
         .await
@@ -215,7 +215,7 @@ async fn exit_stores_one_permit_for_late_waiter() {
 #[tokio::test]
 async fn screen_contains_output_before_exit_code_is_visible() {
     let session = spawn_test_session(sh_spec("sleep 0.3; printf MARKER; exit 0"));
-    assert_eq!(wait_for_exit(&session, Duration::from_secs(5)).await, 0);
+    assert_eq!(wait_for_exit(&session, Duration::from_secs(30)).await, 0);
 
     let lines = session.lock().emulator.screen().text_lines();
     assert!(
@@ -233,5 +233,5 @@ async fn exit_is_recorded_when_the_state_lock_is_poisoned() {
         panic!("poison the session state lock");
     });
     assert!(holder.join().is_err());
-    assert_eq!(wait_for_exit(&session, Duration::from_secs(5)).await, 0);
+    assert_eq!(wait_for_exit(&session, Duration::from_secs(30)).await, 0);
 }

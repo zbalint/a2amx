@@ -50,7 +50,7 @@ async fn events_api_envelope_without_envelope_id_is_not_forwarded() {
     let slack = slack_for_watch(&http.base);
     let mut watch = slack.watch();
 
-    let event = timeout(Duration::from_secs(2), watch.recv())
+    let event = timeout(Duration::from_secs(30), watch.recv())
         .await
         .unwrap()
         .unwrap();
@@ -123,12 +123,12 @@ async fn envelope_missing_a_required_part_is_acknowledged_and_not_forwarded() {
     let slack = slack_for_watch(&http.base);
     let mut watch = slack.watch();
 
-    let event = timeout(Duration::from_secs(2), watch.recv())
+    let event = timeout(Duration::from_secs(30), watch.recv())
         .await
         .unwrap()
         .unwrap();
     assert_eq!(event.text, "valid");
-    timeout(Duration::from_secs(2), done.notified())
+    timeout(Duration::from_secs(30), done.notified())
         .await
         .unwrap();
     assert_eq!(
@@ -171,7 +171,7 @@ async fn non_object_json_frame_keeps_the_connection() {
     let slack = slack_for_watch(&http.base);
     let mut watch = slack.watch();
 
-    let event = timeout(Duration::from_secs(2), watch.recv())
+    let event = timeout(Duration::from_secs(30), watch.recv())
         .await
         .unwrap()
         .unwrap();

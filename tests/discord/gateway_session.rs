@@ -37,7 +37,7 @@ async fn gateway_identifies_filters_guilds_and_heartbeats_sequence() {
     }).await;
     let discord = discord_for_ws(&fake.url, "123");
     let mut watch = discord.watch();
-    let event = timeout(Duration::from_secs(1), watch.recv())
+    let event = timeout(Duration::from_secs(30), watch.recv())
         .await
         .unwrap()
         .unwrap();
@@ -51,7 +51,7 @@ async fn gateway_identifies_filters_guilds_and_heartbeats_sequence() {
             bot: None,
         }
     );
-    let fatal = timeout(Duration::from_secs(1), watch.recv())
+    let fatal = timeout(Duration::from_secs(30), watch.recv())
         .await
         .unwrap()
         .unwrap_err();
@@ -84,13 +84,15 @@ async fn gateway_resume_uses_session_and_last_delivered_sequence() {
     }).await;
     let discord = discord_for_ws(&fake.url, "123");
     let mut watch = discord.watch();
-    let event = timeout(Duration::from_secs(1), watch.recv())
+    let event = timeout(Duration::from_secs(30), watch.recv())
         .await
         .unwrap()
         .unwrap();
     assert_eq!(event.message_id, 7);
-    let _ = timeout(Duration::from_secs(1), watch.recv()).await.unwrap();
-    let resume = timeout(Duration::from_secs(1), async {
+    let _ = timeout(Duration::from_secs(30), watch.recv())
+        .await
+        .unwrap();
+    let resume = timeout(Duration::from_secs(30), async {
         loop {
             if let Some(value) = resume.lock().unwrap().clone() {
                 break value;
@@ -210,7 +212,7 @@ async fn gateway_4007_and_4009_clear_session_and_grow_identify_gaps() {
     config.stable_after = Duration::from_secs(30);
     let discord = Discord::new(config);
     let mut watch = discord.watch();
-    let fatal = timeout(Duration::from_secs(2), watch.recv())
+    let fatal = timeout(Duration::from_secs(30), watch.recv())
         .await
         .unwrap()
         .unwrap_err();
@@ -257,7 +259,7 @@ async fn resume_after_dispatch(dispatch: serde_json::Value) -> serde_json::Value
     config.reconnect_base = Duration::from_millis(1);
     let discord = Discord::new(config);
     let _watch = discord.watch();
-    timeout(Duration::from_secs(1), async {
+    timeout(Duration::from_secs(30), async {
         loop {
             if resume.lock().unwrap().is_some() {
                 break;
@@ -321,7 +323,7 @@ async fn gateway_invalid_session_identifies_after_gap_and_fatal_is_persistent() 
     config.stable_after = Duration::from_secs(30);
     let discord = Discord::new(config);
     let mut watch = discord.watch();
-    let error = timeout(Duration::from_secs(1), watch.recv())
+    let error = timeout(Duration::from_secs(30), watch.recv())
         .await
         .unwrap()
         .unwrap_err();
@@ -384,14 +386,14 @@ async fn gateway_resume_seq_tracks_last_handoff_before_reconnect() {
     config.first_heartbeat_delay = Some(Duration::from_secs(30));
     let discord = Discord::new(config);
     let mut watch = discord.watch();
-    let first = timeout(Duration::from_secs(1), watch.recv())
+    let first = timeout(Duration::from_secs(30), watch.recv())
         .await
         .unwrap()
         .unwrap();
     assert_eq!(first.message_id, 2);
     tokio::time::sleep(Duration::from_millis(50)).await;
     reconnect.notify_one();
-    timeout(Duration::from_secs(1), async {
+    timeout(Duration::from_secs(30), async {
         loop {
             if resume.lock().unwrap().is_some() {
                 break;

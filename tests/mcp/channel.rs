@@ -25,7 +25,7 @@ fn the_clients_version_reaches_the_channel_hello() {
     mcp.send_raw(r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#);
 
     let version = rx
-        .recv_timeout(Duration::from_secs(5))
+        .recv_timeout(Duration::from_secs(30))
         .expect("channel hello with client version");
     assert_eq!(version, "claude-code 2.1.288");
     server.join().expect("channel version server");
@@ -52,7 +52,7 @@ fn the_channel_starts_once() {
         "params": {"protocolVersion": "2025-11-25"}
     }));
     mcp.send_raw(r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#);
-    rx.recv_timeout(Duration::from_secs(5))
+    rx.recv_timeout(Duration::from_secs(30))
         .expect("initial channel start");
 
     let ping = mcp.send(json!({"jsonrpc": "2.0", "id": 2, "method": "ping"}));
@@ -127,12 +127,12 @@ fn a_channel_delivery_that_cannot_be_written_stops_the_server_with_an_error() {
     mcp.stdout = None;
     mcp.send_raw(r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#);
 
-    let status = wait_for_exit(&mut mcp.child, Duration::from_secs(5));
+    let status = wait_for_exit(&mut mcp.child, Duration::from_secs(30));
     assert!(!status.success(), "expected non-zero exit, got {status:?}");
     mcp.close_stdin();
     assert!(
         !ack_rx
-            .recv_timeout(Duration::from_secs(5))
+            .recv_timeout(Duration::from_secs(30))
             .expect("daemon saw delivery outcome"),
         "daemon must not receive BridgeUp::Ack on failed stdout write"
     );
@@ -188,7 +188,7 @@ fn a_delivery_is_not_acknowledged_until_it_is_written() {
         let early_none = early_ack.is_none();
         let _ = early_tx.send(early_ack);
         if early_none {
-            let late_ack = read_ack_within(&mut stream, Duration::from_secs(5));
+            let late_ack = read_ack_within(&mut stream, Duration::from_secs(30));
             let _ = ack_tx.send(late_ack);
         }
     });
@@ -204,7 +204,7 @@ fn a_delivery_is_not_acknowledged_until_it_is_written() {
     mcp.send_raw(r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#);
 
     let early_ack = early_rx
-        .recv_timeout(Duration::from_secs(5))
+        .recv_timeout(Duration::from_secs(30))
         .expect("early ack check");
     assert!(
         early_ack.is_none(),
@@ -215,12 +215,12 @@ fn a_delivery_is_not_acknowledged_until_it_is_written() {
     assert_eq!(delivery["method"], "notifications/claude/channel");
 
     let late_ack = ack_rx
-        .recv_timeout(Duration::from_secs(5))
+        .recv_timeout(Duration::from_secs(30))
         .expect("ack after stdout drain");
     assert_eq!(late_ack.as_deref(), Some("d_pipe"));
 
     mcp.close_stdin();
-    let status = wait_for_exit(&mut mcp.child, Duration::from_secs(5));
+    let status = wait_for_exit(&mut mcp.child, Duration::from_secs(30));
     assert!(status.success(), "expected clean exit, got {status:?}");
     server.join().expect("blocked-write server");
 }

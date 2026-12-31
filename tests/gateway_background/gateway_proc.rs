@@ -85,7 +85,7 @@ fn stop_signals_verified_nonleader_only_without_killing_runner_group() {
         .spawn()
         .unwrap();
     let expected = format!("--home\0{}\0gateway\0run\0", state.to_str().unwrap());
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
     loop {
         let ready = fs::read(format!("/proc/{}/cmdline", child.id()))
             .map(|cmdline| {

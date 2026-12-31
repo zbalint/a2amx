@@ -88,7 +88,7 @@ where
     F: FnMut() -> Fut,
     Fut: Future<Output = Option<T>>,
 {
-    tokio::time::timeout(Duration::from_secs(5), async {
+    tokio::time::timeout(Duration::from_secs(30), async {
         loop {
             if let Some(value) = check().await {
                 return value;
@@ -268,7 +268,7 @@ async fn an_exited_channel_fails_open_messages() -> anyhow::Result<()> {
     let message = wait_state(&store, seq, "undeliverable").await?;
     assert_eq!(message.detail.as_deref(), Some("recipient_exited"));
     eventually(|| async { task.is_finished().then_some(()) }).await?;
-    tokio::time::timeout(Duration::from_secs(5), task).await??;
+    tokio::time::timeout(Duration::from_secs(30), task).await??;
     store.close().await?;
     Ok(())
 }
@@ -396,7 +396,7 @@ async fn an_exited_channel_fails_only_its_own_sessions_open_messages() -> anyhow
     let s1 = wait_state(&store, s1_seq, "undeliverable").await?;
     assert_eq!(s1.detail.as_deref(), Some("recipient_exited"));
     eventually(|| async { task.is_finished().then_some(()) }).await?;
-    tokio::time::timeout(Duration::from_secs(5), task).await??;
+    tokio::time::timeout(Duration::from_secs(30), task).await??;
     let s3 = store
         .get(s3_seq)
         .await?

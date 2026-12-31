@@ -93,7 +93,7 @@ async fn a_queued_message_changes_the_status_once_and_a_stable_attachment_stays_
             .unwrap(),
         Response::Accepted { .. }
     ));
-    tokio::time::timeout(Duration::from_secs(5), async {
+    tokio::time::timeout(Duration::from_secs(30), async {
         loop {
             if let Some(ServerFrame::Status(info)) = attachment.recv().await.unwrap()
                 && info.pending == 1
@@ -104,7 +104,7 @@ async fn a_queued_message_changes_the_status_once_and_a_stable_attachment_stays_
         }
     })
     .await
-    .expect("changed status within five seconds");
+    .expect("changed status within thirty seconds");
     // A stable attachment sends no repeated status.
     assert_no_status_frames(&mut attachment).await;
     daemon.shutdown().await.unwrap();

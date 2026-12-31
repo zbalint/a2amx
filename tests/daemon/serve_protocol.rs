@@ -20,7 +20,7 @@ async fn serve_authentication_errors_preserve_connection_lifecycle() {
             }
         );
         assert_eq!(
-            tokio::time::timeout(Duration::from_secs(2), socket.read_u8())
+            tokio::time::timeout(Duration::from_secs(30), socket.read_u8())
                 .await
                 .unwrap()
                 .unwrap_err()
@@ -258,7 +258,7 @@ async fn serve_exited_and_removed_sessions_close_before_parsing_requests() {
                 }
             );
             assert_eq!(
-                tokio::time::timeout(Duration::from_secs(2), socket.read_u8())
+                tokio::time::timeout(Duration::from_secs(30), socket.read_u8())
                     .await
                     .unwrap()
                     .unwrap_err()

@@ -65,7 +65,7 @@ async fn serve_replayed_connection(
 }
 
 async fn wait_for_resume(resume: Arc<Mutex<Option<Value>>>) {
-    timeout(Duration::from_secs(1), async {
+    timeout(Duration::from_secs(30), async {
         loop {
             if resume.lock().unwrap().is_some() {
                 return;
@@ -117,11 +117,11 @@ async fn gateway_queue_reads_heartbeats_while_consumer_is_slow() {
     let mut watch = discord.watch();
     wait_for_resume(Arc::clone(&resume)).await;
     assert!(ack_count.load(Ordering::SeqCst) >= 2);
-    let first = timeout(Duration::from_secs(1), watch.recv())
+    let first = timeout(Duration::from_secs(30), watch.recv())
         .await
         .unwrap()
         .unwrap();
-    let second = timeout(Duration::from_secs(1), watch.recv())
+    let second = timeout(Duration::from_secs(30), watch.recv())
         .await
         .unwrap()
         .unwrap();
@@ -129,7 +129,7 @@ async fn gateway_queue_reads_heartbeats_while_consumer_is_slow() {
     release.notify_one();
     let mut events = vec![first, second];
     for expected in 4..=6 {
-        let event = timeout(Duration::from_secs(1), watch.recv())
+        let event = timeout(Duration::from_secs(30), watch.recv())
             .await
             .unwrap()
             .unwrap();
@@ -163,7 +163,7 @@ async fn malformed_gateway_frames_do_not_stop_later_events() {
     }).await;
     let discord = discord_for_ws(&fake.url, "123");
     let mut watch = discord.watch();
-    let event = timeout(Duration::from_secs(1), watch.recv())
+    let event = timeout(Duration::from_secs(30), watch.recv())
         .await
         .unwrap()
         .unwrap();

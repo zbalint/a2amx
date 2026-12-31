@@ -283,7 +283,7 @@ fn git_common_dir_with_timeout(cwd: PathBuf, home: PathBuf) -> Option<(PathBuf, 
         let _ = sender.send(result);
     });
     receiver
-        .recv_timeout(Duration::from_secs(5))
+        .recv_timeout(Duration::from_secs(30))
         .expect("git common directory lookup timed out")
 }
 

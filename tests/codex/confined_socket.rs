@@ -426,7 +426,7 @@ async fn confined_codex_rejects_hostile_socket_links() {
         );
         let mut request_client = Client::connect(state_dir.path()).await.unwrap();
         let response =
-            tokio::time::timeout(Duration::from_secs(8), request_client.request(request))
+            tokio::time::timeout(Duration::from_secs(30), request_client.request(request))
                 .await
                 .unwrap()
                 .unwrap();
@@ -492,7 +492,7 @@ async fn confined_codex_rejects_an_overlong_socket_link() {
     })
     .await;
     let fake_server = FakeCodex::bind(&socket_dir.join("short"));
-    let response = tokio::time::timeout(Duration::from_secs(8), pending)
+    let response = tokio::time::timeout(Duration::from_secs(30), pending)
         .await
         .unwrap()
         .unwrap()

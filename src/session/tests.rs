@@ -98,7 +98,7 @@ async fn wait_for_ready_marker(session: &Session) {
 }
 
 async fn wait_for_bytes(path: &Path, expected: &[u8]) {
-    let deadline = Instant::now() + Duration::from_secs(5);
+    let deadline = Instant::now() + Duration::from_secs(30);
     loop {
         if let Ok(bytes) = std::fs::read(path)
             && bytes == expected
@@ -160,7 +160,7 @@ async fn restore_draft_keeps_the_draft_while_the_screen_is_not_ready() {
 #[tokio::test]
 async fn restore_draft_drops_the_draft_when_the_child_has_exited() {
     let session = spawn_screen_session(Harness::Generic, "generic-unready-exit", None);
-    assert_eq!(wait_for_exit(&session, Duration::from_secs(5)).await, 0);
+    assert_eq!(wait_for_exit(&session, Duration::from_secs(30)).await, 0);
 
     session.lock().restore = Some("saved draft".to_owned());
     session.restore_draft().await;
@@ -199,7 +199,7 @@ async fn begin_delivery_opens_on_a_ready_composer() {
 #[tokio::test]
 async fn begin_delivery_refuses_after_the_child_exited() {
     let session = spawn_screen_session(Harness::Generic, "generic-ready-exit", None);
-    assert_eq!(wait_for_exit(&session, Duration::from_secs(5)).await, 0);
+    assert_eq!(wait_for_exit(&session, Duration::from_secs(30)).await, 0);
 
     assert!(session.begin_delivery().await.is_none());
 }

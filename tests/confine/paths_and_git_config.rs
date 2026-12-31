@@ -218,7 +218,7 @@ fn plan_with_timeout(repo: PathBuf, host: Host) -> anyhow::Result<confine::Plan>
         let _ = sender.send(result);
     });
     receiver
-        .recv_timeout(Duration::from_secs(5))
+        .recv_timeout(Duration::from_secs(30))
         .expect("plan timed out")
 }
 

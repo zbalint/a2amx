@@ -299,7 +299,7 @@ async fn bridge_exits_when_an_oversized_line_has_no_newline() {
     process.ready().await;
     process.send_raw(&vec![b'x'; MAX_FRAME_LEN + 1]);
 
-    let status = tokio::time::timeout(Duration::from_secs(2), process.exit())
+    let status = tokio::time::timeout(Duration::from_secs(30), process.exit())
         .await
         .expect("bridge should exit after oversized input");
     assert!(!status.success());
