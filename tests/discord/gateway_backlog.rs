@@ -404,6 +404,7 @@ async fn backlog_drains_in_arrival_order() {
     config.reconnect_base = Duration::from_millis(1);
     config.identify_gap = Duration::from_millis(1);
     config.stable_after = Duration::from_secs(30);
+    config.first_heartbeat_delay = Some(Duration::from_secs(30));
     let discord = Discord::new(config);
     let mut watch = discord.watch();
     timeout(Duration::from_secs(1), ready_to_recv.notified())

@@ -54,7 +54,7 @@ async fn serve_replayed_connection(
     release: Arc<tokio::sync::Notify>,
     replay_step: Arc<tokio::sync::Notify>,
 ) {
-    hello(socket, 100).await;
+    hello(socket, 45_000).await;
     let identify = next_json(socket).await.unwrap();
     *resume.lock().unwrap() = Some(identify);
     release.notified().await;
@@ -150,7 +150,7 @@ async fn gateway_queue_reads_heartbeats_while_consumer_is_slow() {
 #[tokio::test]
 async fn malformed_gateway_frames_do_not_stop_later_events() {
     let fake = ws_fake(2, move |index, mut socket| async move {
-        hello(&mut socket, 100).await;
+        hello(&mut socket, 45_000).await;
         let _ = next_json(&mut socket).await.unwrap();
         if index == 0 {
             socket.send(Message::Text("{".into())).await.unwrap();

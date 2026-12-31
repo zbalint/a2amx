@@ -69,7 +69,7 @@ async fn gateway_resume_uses_session_and_last_delivered_sequence() {
     let fake = ws_fake(2, move |index, mut socket| {
         let resume_slot = Arc::clone(&resume_slot);
         async move {
-            hello(&mut socket, 100).await;
+            hello(&mut socket, 45_000).await;
             let identify = next_json(&mut socket).await.unwrap();
             if index == 0 {
                 assert_eq!(identify["op"], 2);
@@ -112,7 +112,7 @@ async fn gateway_resume_skips_identify_gap_and_preserves_identify_timestamp() {
     let fake = ws_fake(3, move |index, mut socket| {
         let handshake_slot = Arc::clone(&handshake_slot);
         async move {
-            hello(&mut socket, 100).await;
+            hello(&mut socket, 45_000).await;
             let value = next_json(&mut socket).await.unwrap();
             handshake_slot
                 .lock()
@@ -176,7 +176,7 @@ async fn gateway_4007_and_4009_clear_session_and_grow_identify_gaps() {
         let identify_times = Arc::clone(&identify_times);
         let op_slot = Arc::clone(&op_slot);
         async move {
-            hello(&mut socket, 100).await;
+            hello(&mut socket, 45_000).await;
             let value = next_json(&mut socket).await.unwrap();
             op_slot.lock().unwrap().push(value["op"].as_u64().unwrap());
             identify_times.lock().unwrap().push(Instant::now());
@@ -229,7 +229,7 @@ async fn resume_after_dispatch(dispatch: serde_json::Value) -> serde_json::Value
         let resume_slot = Arc::clone(&resume_slot);
         let dispatch = dispatch.clone();
         async move {
-            hello(&mut socket, 100).await;
+            hello(&mut socket, 45_000).await;
             let handshake = next_json(&mut socket).await.unwrap();
             if index == 0 {
                 assert_eq!(handshake["op"], 2);
@@ -298,7 +298,7 @@ async fn gateway_invalid_session_identifies_after_gap_and_fatal_is_persistent() 
     let fake = ws_fake(3, move |_index, mut socket| {
         let identify_slot = Arc::clone(&identify_slot);
         async move {
-            hello(&mut socket, 100).await;
+            hello(&mut socket, 45_000).await;
             let value = next_json(&mut socket).await.unwrap();
             let count = {
                 let mut times = identify_slot.lock().unwrap();
@@ -381,6 +381,7 @@ async fn gateway_resume_seq_tracks_last_handoff_before_reconnect() {
     config.gateway_url = fake.url.clone();
     config.queue = 1;
     config.reconnect_base = Duration::from_millis(1);
+    config.first_heartbeat_delay = Some(Duration::from_secs(30));
     let discord = Discord::new(config);
     let mut watch = discord.watch();
     let first = timeout(Duration::from_secs(1), watch.recv())

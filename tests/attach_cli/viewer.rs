@@ -311,10 +311,11 @@ async fn viewer_idle_switch_ignores_daemon_data() -> anyhow::Result<()> {
 async fn interactive_focus_report_forwards_without_resetting_idle_clock() -> anyhow::Result<()> {
     let (dir, daemon, server) = start_fake_daemon(None).await?;
     let mut attached = PtyHarness::spawn(
-        &cli_args(dir.path(), &["--viewer-after", "3", "attach", "s1"]),
+        &cli_args(dir.path(), &["--viewer-after", "6", "attach", "s1"]),
         dir.path(),
     )?;
     attached.wait_for_text("ALPHA", WAIT)?;
+    let typed = Instant::now();
     attached.send(b"x")?;
     eventually(|| {
         let frames = daemon.frames();
@@ -326,7 +327,7 @@ async fn interactive_focus_report_forwards_without_resetting_idle_clock() -> any
         }
     })
     .await;
-    let focus_deadline = Instant::now() + Duration::from_millis(2500);
+    let focus_deadline = typed + Duration::from_secs(4);
     eventually(|| async move { (Instant::now() >= focus_deadline).then_some(()) }).await;
     attached.send(b"\x1b[I")?;
     eventually(|| {
@@ -339,11 +340,17 @@ async fn interactive_focus_report_forwards_without_resetting_idle_clock() -> any
         }
     })
     .await;
-    tokio::time::timeout(
-        Duration::from_secs(2),
+    let viewer_deadline = typed + Duration::from_secs(9);
+    tokio::time::timeout_at(
+        tokio::time::Instant::from_std(viewer_deadline),
         daemon.wait_for_frame(ClientFrame::Mode { viewer: true }),
     )
     .await?;
+    assert!(
+        typed.elapsed() < Duration::from_secs(9),
+        "viewer switch took {:?} after typing",
+        typed.elapsed()
+    );
     attached.send(&[2, b'd'])?;
     attached.wait_for_text("[detached from s1]", WAIT)?;
     assert_eq!(attached.wait_exit(WAIT)?, 0);

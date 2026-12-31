@@ -7,7 +7,7 @@ async fn gateway_reconnect_backoff_is_capped() {
     let fake = ws_fake(3, move |index, mut socket| {
         let time_slot = Arc::clone(&time_slot);
         async move {
-            hello(&mut socket, 100).await;
+            hello(&mut socket, 45_000).await;
             let _ = next_json(&mut socket).await.unwrap();
             time_slot.lock().unwrap().push(Instant::now());
             let code = if index < 2 { 1000 } else { 4004 };
@@ -54,7 +54,7 @@ async fn gateway_silent_hello_times_out_and_reconnects() {
                 tokio::time::sleep(Duration::from_secs(2)).await;
                 return;
             }
-            hello(&mut socket, 100).await;
+            hello(&mut socket, 45_000).await;
             *second_slot.lock().unwrap() = next_json(&mut socket)
                 .await
                 .map(|value| value["op"].clone());
@@ -91,7 +91,7 @@ async fn gateway_op7_reconnects_with_resume() {
     let fake = ws_fake(2, move |index, mut socket| {
         let op_slot = Arc::clone(&op_slot);
         async move {
-            hello(&mut socket, 100).await;
+            hello(&mut socket, 45_000).await;
             let value = next_json(&mut socket).await.unwrap();
             op_slot.lock().unwrap().push(value["op"].as_u64().unwrap());
             if index == 0 {
@@ -162,7 +162,7 @@ async fn gateway_rejects_untrusted_resume_url_and_reports_fatal_once() {
     let fake = ws_fake(2, move |index, mut socket| {
         let second_slot = Arc::clone(&second_slot);
         async move {
-            hello(&mut socket, 100).await;
+            hello(&mut socket, 45_000).await;
             let value = next_json(&mut socket).await.unwrap();
             if index == 0 {
                 send_json(&mut socket, json!({"op":0,"s":1,"t":"READY","d":{"session_id":"session","resume_gateway_url":"ws://evil.invalid"}})).await;
@@ -218,7 +218,7 @@ async fn gateway_reconnects_with_resume_after_unacknowledged_heartbeat() {
 async fn gateway_fatal_close_codes_are_persistent_errors() {
     for code in [4004_u16, 4010, 4011, 4012, 4013, 4014] {
         let fake = ws_fake(1, move |_index, mut socket| async move {
-            hello(&mut socket, 100).await;
+            hello(&mut socket, 45_000).await;
             let _ = next_json(&mut socket).await.unwrap();
             let _ = socket
                 .send(Message::Close(Some(CloseFrame {

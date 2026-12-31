@@ -93,3 +93,19 @@ backlog.
 | A focus report sent 3.1 s after `x` still passed the focus test once; this does not exclude an ordering race | forced run | probed |
 | The focus failure seen on 2026-12-30 was the 2 s wait | only "deadline elapsed" was recorded | not verified |
 | `sh` does not replace itself for the last command here | backlog I37, tester observation | not rerun |
+
+## Review record
+
+Models: architect Claude Sonnet 5.6; consultant Codex (a2amx-consultant, model not stated);
+developer Antigravity CLI, Gemini Helium (Medium), one model slot; tester OMP,
+`opencode-go/deepseek-v4.1-flash`. BLOCKED/amend cycles: 0.
+
+| Found in | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| draft review | consultant | Two tests with a 1000 ms interval also wait on the test task without acknowledging, one through a server heartbeat request | added to §2 before lock |
+| draft review | consultant | The viewer wait accepts an earlier frame and can win on a late poll; one forced run did not exclude an ordering race; a global `pgrep` was weak evidence; the CodeScene and full-suite commands were incomplete | amended before lock |
+
+With a 300 ms stall before READY the old resume test fails (`[2, 2, 2]`) and the new one passes.
+A client that lets a focus report reset the idle clock fails the focus test (tester, rerun by the
+architect). The focus test passed 20 of 20 under load. CodeScene stays at 98 with nothing added.
+The change is `engineering`. Consultant did not review the built diff.

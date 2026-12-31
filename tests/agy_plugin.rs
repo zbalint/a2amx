@@ -803,7 +803,7 @@ fn failing_probe_leaves_no_agy_state_and_probe_timeout_is_capped_at_five_seconds
 
     let layout = stub.layout();
     let binary = layout.installed_binary();
-    fs::write(&binary, "#!/bin/sh\nsleep 60\n").unwrap();
+    fs::write(&binary, "#!/bin/sh\nexec sleep 60\n").unwrap();
     fs::set_permissions(&binary, fs::Permissions::from_mode(0o700)).unwrap();
     let started = std::time::Instant::now();
     let error = agy::install_with_timeout(
