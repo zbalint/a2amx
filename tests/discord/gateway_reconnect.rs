@@ -240,3 +240,112 @@ async fn gateway_fatal_close_codes_are_persistent_errors() {
         assert_eq!(watch.recv().await.unwrap_err(), fatal);
     }
 }
+
+#[tokio::test]
+async fn gateway_waits_the_identify_gap_between_successive_identifies() {
+    let arrivals = Arc::new(Mutex::new(Vec::new()));
+    let arrival_slot = Arc::clone(&arrivals);
+    let fake = ws_fake(3, move |index, mut socket| {
+        let arrival_slot = Arc::clone(&arrival_slot);
+        async move {
+            hello(&mut socket, 100).await;
+            let frame = next_json(&mut socket).await.unwrap();
+            arrival_slot
+                .lock()
+                .unwrap()
+                .push((frame["op"].as_u64().unwrap(), Instant::now()));
+            if index < 2 {
+                send_json(&mut socket, json!({"op":9,"d":false})).await;
+            } else {
+                let _ = socket
+                    .send(Message::Close(Some(CloseFrame {
+                        code: tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode::from(
+                            4004_u16,
+                        ),
+                        reason: "auth".into(),
+                    })))
+                    .await;
+            }
+        }
+    })
+    .await;
+    let mut config = common::fake_discord::ws_config(&fake.url, "123");
+    config.reconnect_base = Duration::from_millis(1);
+    config.identify_gap = Duration::from_secs(2);
+    config.first_heartbeat_delay = Some(Duration::from_secs(30));
+    let discord = Discord::new(config);
+    let mut watch = discord.watch();
+    let fatal = timeout(Duration::from_secs(10), watch.recv())
+        .await
+        .unwrap()
+        .unwrap_err();
+    assert!(fatal.0.contains("4004"));
+    let arrivals = arrivals.lock().unwrap();
+    let ops: Vec<u64> = arrivals.iter().map(|(op, _)| *op).collect();
+    assert_eq!(ops, vec![2, 2, 2]);
+    let first_gap = arrivals[1].1.duration_since(arrivals[0].1);
+    let second_gap = arrivals[2].1.duration_since(arrivals[1].1);
+    assert!(
+        first_gap >= Duration::from_millis(800),
+        "first identify gap was {first_gap:?}"
+    );
+    assert!(
+        second_gap >= Duration::from_millis(800),
+        "second identify gap was {second_gap:?}"
+    );
+}
+
+#[tokio::test]
+async fn gateway_waits_the_configured_reconnect_base_before_resuming() {
+    let closed_at = Arc::new(Mutex::new(None));
+    let closed_slot = Arc::clone(&closed_at);
+    let resumed = Arc::new(Mutex::new(None));
+    let resumed_slot = Arc::clone(&resumed);
+    let fake = ws_fake(2, move |index, mut socket| {
+        let closed_slot = Arc::clone(&closed_slot);
+        let resumed_slot = Arc::clone(&resumed_slot);
+        async move {
+            hello(&mut socket, 100).await;
+            let frame = next_json(&mut socket).await.unwrap();
+            if index == 0 {
+                send_json(
+                    &mut socket,
+                    json!({"op":0,"s":1,"t":"READY","d":{"session_id":"session"}}),
+                )
+                .await;
+                *closed_slot.lock().unwrap() = Some(Instant::now());
+                let _ = socket.send(Message::Close(None)).await;
+            } else {
+                *resumed_slot.lock().unwrap() =
+                    Some((frame["op"].as_u64().unwrap(), Instant::now()));
+                let _ = socket
+                    .send(Message::Close(Some(CloseFrame {
+                        code: tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode::from(
+                            4004_u16,
+                        ),
+                        reason: "auth".into(),
+                    })))
+                    .await;
+            }
+        }
+    })
+    .await;
+    let mut config = common::fake_discord::ws_config(&fake.url, "123");
+    config.reconnect_base = Duration::from_secs(1);
+    config.first_heartbeat_delay = Some(Duration::from_secs(30));
+    let discord = Discord::new(config);
+    let mut watch = discord.watch();
+    let fatal = timeout(Duration::from_secs(10), watch.recv())
+        .await
+        .unwrap()
+        .unwrap_err();
+    assert!(fatal.0.contains("4004"));
+    let closed_at = closed_at.lock().unwrap().unwrap();
+    let (op, resumed_at) = resumed.lock().unwrap().unwrap();
+    assert_eq!(op, 6);
+    let wait = resumed_at.duration_since(closed_at);
+    assert!(
+        wait >= Duration::from_millis(900),
+        "resume wait was {wait:?}"
+    );
+}

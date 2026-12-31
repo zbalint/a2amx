@@ -69,3 +69,22 @@ CodeScene finding that exists today.
 | The wait is `backoff_duration(reconnect_base, exponent, reconnect_max)`, first exponent 0 | `run_watch` | read |
 | A resume does not wait for `identify_gap` | `identify_or_resume` returns before it | read |
 | The three faults survived `tests/discord` when spec 3j238 ran them | spec 3j238 review record | probed then, not rerun |
+
+## Review record
+
+Models: architect Claude Sonnet 5.6; consultant Codex (a2amx-consultant, model not stated);
+developer Antigravity CLI, Gemini Helium (Medium), one model slot; tester OMP,
+`opencode-go/deepseek-v4.1-flash`. BLOCKED/amend cycles: 0.
+
+| Found in | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| draft review | consultant | Test 1 could fail on correct code: the client stamps after the send, so a late read shortens the observed gap | gap raised to 2 s with an 800 ms floor before lock |
+| draft review | consultant | HELLO was not required on every connection and a heartbeat could race a close; §1 overstated what existing tests lacked | amended before lock |
+| tester pass | tester | Only lower bounds are pinned: a fixed wait above the floor would pass | verification debt |
+
+The tester's four mutants were killed, and both tests passed 20 repeats and a run with one busy
+loop per core. Architect spot check in a scratch copy: stamping only the first identify, a fixed
+300 ms reconnect wait and a quarter of the identify gap are caught; moving a stamp before the
+wait survives and is equivalent, because the stamp after the send overwrites it. All changes are
+`engineering`; CodeScene stays at 98 with nothing added. Consultant did not review the built
+diff.
