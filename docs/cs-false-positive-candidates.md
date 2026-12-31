@@ -344,6 +344,16 @@ keep their text; where they say "awaiting owner", this section supersedes it.
 
 E56, E127 and E155 stay open: each has a real improvement to try.
 
+## After spec 3j248 (2026-12-31)
+
+E127: `kind` is now the `ReferenceKind` type; `src/team/resolve.rs` is still reported. E56: `show_daemon` looks
+sources up by key; `resolve_limits` is still reported (ten helper calls, one per limit). Both are kept unless a
+better design shows up. One new finding:
+
+| ID | Finding | Why it is kept | Status |
+| --- | --- | --- | --- |
+| E191 | `tests/config/daemon_file.rs` file level, Low Cohesion | independent tests of one subject, the daemon config file; same shape as the approved test-file cases | awaiting owner |
+
 ## Sonar
 
 | # | Finding | Why | Recorded in | Status |

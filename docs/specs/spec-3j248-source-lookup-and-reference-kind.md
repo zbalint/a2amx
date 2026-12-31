@@ -63,3 +63,26 @@ tests are not edited.
 | `KEYS` and `sources` are both `listen`, `host_name`, `owner_away`, then the ten limits | `daemon_file.rs` | read (consultant) |
 | `kind` is only ever `"watch"` or `"control_from"` | `resolve.rs` `resolve_team_sessions` | read |
 | The unknown-local-name text is pinned for both kinds (`parse_sessions.rs`); the reserved-name text for `watch`; malformed explicit references only by substring, so keep the format strings as they are | `tests/team/` | read (consultant) |
+
+## Amendment 1 (2026-12-31)
+
+§6.3 is not met: `tests/config/daemon_file.rs` gains a file-level Low Cohesion finding (total 98 to 99).
+The new test belongs in this file, beside the other `show_daemon` tests; moving it, or adding a shared
+helper only to change the metric, would not make the file easier to read. The finding is kept and recorded
+in `docs/cs-false-positive-candidates.md` for approval. No code changes because of it.
+
+## Review record
+
+Models: architect Claude Sonnet 5.6; consultant Codex (GPT-6); developer Antigravity CLI, Gemini Helium
+(Medium), no advisor reported; tester OMP, opencode-go/deepseek-v4.1-flash.
+
+BLOCKED/amend cycles: 0.
+
+| Found at | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| Draft review | consultant | §6.2b allowed "a wrong source" although §2 requires an error naming the key | §6.2b corrected |
+| Draft review | consultant | §7 overstated which error texts the tests pin | claim corrected |
+| Architect review | architect | §6.3 failed: one new Low Cohesion finding | Amendment 1 |
+
+Verification: §6.2 (a) to (c) behaved as stated; the new test passes on the old code. Architect rerun of
+§6.1 green. `resolve_limits` (Large Method) and `resolve.rs` (String Heavy) findings remain.

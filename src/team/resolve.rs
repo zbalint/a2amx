@@ -27,8 +27,12 @@ pub(super) fn resolve_team_sessions(
             scope: session.team.as_ref(),
             session_name: &session.name,
         };
-        resolve_references(&mut session.watch, &context, "watch")?;
-        resolve_references(&mut session.control_from, &context, "control_from")?;
+        resolve_references(&mut session.watch, &context, ReferenceKind::Watch)?;
+        resolve_references(
+            &mut session.control_from,
+            &context,
+            ReferenceKind::ControlFrom,
+        )?;
     }
     Ok(())
 }
@@ -92,6 +96,22 @@ struct ReferenceContext<'a> {
     session_name: &'a str,
 }
 
+#[derive(Clone, Copy)]
+enum ReferenceKind {
+    Watch,
+    ControlFrom,
+}
+
+impl std::fmt::Display for ReferenceKind {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let name = match self {
+            Self::Watch => "watch",
+            Self::ControlFrom => "control_from",
+        };
+        f.write_str(name)
+    }
+}
+
 fn is_single_segment(segment: &str) -> bool {
     !segment.is_empty() && !segment.contains('/')
 }
@@ -99,7 +119,7 @@ fn is_single_segment(segment: &str) -> bool {
 fn resolve_explicit_reference(
     reference: &str,
     session_name: &str,
-    kind: &str,
+    kind: ReferenceKind,
 ) -> Option<anyhow::Result<String>> {
     if let Some(name) = reference.strip_prefix('/') {
         if !is_single_segment(name) {
@@ -124,7 +144,7 @@ fn resolve_explicit_reference(
 fn resolve_reference(
     reference: &str,
     context: &ReferenceContext<'_>,
-    kind: &str,
+    kind: ReferenceKind,
 ) -> anyhow::Result<String> {
     let session_name = context.session_name;
     let resolved = if let Some(explicit) = resolve_explicit_reference(reference, session_name, kind)
@@ -149,7 +169,7 @@ fn resolve_reference(
 fn resolve_references(
     references: &mut [String],
     context: &ReferenceContext<'_>,
-    kind: &str,
+    kind: ReferenceKind,
 ) -> anyhow::Result<()> {
     for reference in references {
         *reference = resolve_reference(reference, context, kind)?;

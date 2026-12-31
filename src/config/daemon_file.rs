@@ -464,7 +464,12 @@ pub fn show_daemon(layout: &Layout, env_owner_away_secs: Option<u64>) -> anyhow:
         layout.daemon_config().display(),
         if present { "present" } else { "absent" }
     );
-    for (key, (_, source)) in KEYS.iter().zip(&loaded.sources) {
+    for key in KEYS {
+        let (_, source) = loaded
+            .sources
+            .iter()
+            .find(|(name, _)| *name == key.name)
+            .ok_or_else(|| anyhow!("missing source for key {}", key.name))?;
         let source = match source {
             Source::Default => "default",
             Source::File => "file",
