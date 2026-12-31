@@ -71,3 +71,22 @@ later resize in `src/attach.rs` are unchanged.
 | production has one caller | `src/attach.rs:122`; `rg '\.attach\(' src` (`daemon` `attach` is another function) | probed |
 | `src/daemon/serve.rs:96` and `src/daemon/attach.rs:379` are the daemon's own `attach` | those lines | read |
 | the finding | `cs check src/client.rs` | probed |
+
+## Amendment 1 (2026-12-31): a constructor for the ordinary attach
+
+A three-field literal at every call site lengthens some sixty test calls and introduces nine CodeScene
+findings (Large Method, Code Duplication) in tests, which §5.3 forbids. Almost every attach does not take
+over, so the library says so once:
+
+```rust
+impl AttachOptions {
+    /// An attach that leaves an already attached client in place.
+    pub fn new(size: Size, mode: AttachMode) -> Self  // force: false
+}
+```
+
+§2's "no second method" now reads: no `Default` and no builder; `new` is the only constructor. In §3, a call
+that does not take over uses `AttachOptions::new(size, mode)`; a takeover writes
+`AttachOptions { force: true, ..AttachOptions::new(size, mode) }` (`force: take_over` in
+`tests/presence/viewers.rs`). `src/attach.rs` keeps the full literal, because its `force` comes from the
+request. §5.3 applies to the whole tree, tests included.
