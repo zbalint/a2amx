@@ -77,3 +77,20 @@ The native-message test, supporting OMP versions that list the tools top-level, 
 | tools are registered only past `if (sessionContext?.agent?.kind !== "main") return;` | `extension/omp.ts:625-643` (guard at 626) | read |
 | the SPAWN reply holds the task text | `tests/omp_smoke.rs:383-388` | read |
 | a `CALL` whose remainder is not one JSON object is silently answered with text | `tests/omp_smoke.rs:322-331` | read |
+
+## Amendment 1 (2026-12-31): where OMP lists the commands
+
+§1, §3, §4 and the claims table said the `bash` tool's description lists the extension tools. That is wrong:
+on 19.9.1 the lines "- `NAME` — ..." (under "More commands") are in the request's first message, role
+`system`. The `bash` entry's description names none of them. The `eval` entry's `function.description` does
+have a line starting "Session tool names:" that names them. Found by the developer.
+
+Read the checks of §3 and §4 as:
+
+- Main session (§3, and `send_message` in §4): the first message (`request["messages"][0]`, role `system`)
+  has a line starting "- `NAME`" for each name the section requires; and the `eval` entry's "Session tool
+  names:" line holds `list_agents`, `send_message` and `message_status`.
+- Subagent (§4): as written for `request["tools"]` (none of the three names), and in addition its first
+  message, role `system`, has no line starting "- `NAME`" for any of the three.
+
+The array, `bash`/`eval` entry, result and acceptance rules are unchanged.
