@@ -130,3 +130,20 @@ whole text, in one request. A length check added to `send_tagged` must fail it.
 Second test, in the same file: `ensure_channel(" agent ")` is `Invalid("channel")` and no request
 is made. A `ChannelName::parse` that trims before validating must fail it. Nothing else changes;
 the §5 acceptance applies again.
+
+## Amendment 2
+
+Amendment 1 put a third copy of the seven-field post form into `tests/slack/rest/send.rs`, and
+CodeScene reports `Code Duplication` there. The copies are one fact, the form of a
+`chat.postMessage` request, so they get one name:
+
+- In `send.rs`, add `fn post_fields(channel: &str, text: &str) -> Vec<(String, String)>`
+  returning the seven fields in wire order, with the five fixed values as literals.
+  `send_posts_escaped_text_with_notifications_disabled` (still sorting both sides, same channel
+  and text literals), the §3 tagged test (unsorted) and the overlong tagged test build their
+  expected form from it; the overlong test compares the whole form. This allows the one edit to
+  the existing test's `expected` value and nothing else in it.
+- Move `ensure_channel_rejects_surrounding_spaces_without_a_request` to
+  `tests/slack/rest/channels.rs`, beside the other channel-name tests.
+
+Scope gains `tests/slack/rest/channels.rs`. Probed: both files score 10.00 in this shape.
