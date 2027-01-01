@@ -13,6 +13,70 @@ pub use watch::{Watch, valid_socket_url};
 
 const MAX_LIST_PAGES: usize = 50;
 
+/// A Web API method this client calls; each one is authorised by one of the two tokens.
+#[derive(Clone, Copy)]
+enum WebApi {
+    AuthTest,
+    ListChannels,
+    CreateChannel,
+    PostMessage,
+    OpenConnection,
+}
+
+impl WebApi {
+    fn method(self) -> &'static str {
+        match self {
+            Self::AuthTest => "auth.test",
+            Self::ListChannels => "conversations.list",
+            Self::CreateChannel => "conversations.create",
+            Self::PostMessage => "chat.postMessage",
+            Self::OpenConnection => "apps.connections.open",
+        }
+    }
+
+    fn token(self, config: &SlackConfig) -> &str {
+        match self {
+            Self::OpenConnection => config.app_token.expose(),
+            Self::AuthTest | Self::ListChannels | Self::CreateChannel | Self::PostMessage => {
+                config.bot_token.expose()
+            }
+        }
+    }
+}
+
+/// A channel name Slack accepts.
+struct ChannelName(String);
+
+impl ChannelName {
+    fn parse(name: &str) -> Result<Self, SlackError> {
+        if !valid_channel_name(name) {
+            return Err(SlackError::Invalid("channel"));
+        }
+        Ok(Self(name.to_owned()))
+    }
+}
+
+/// Message text as it goes on the wire: escaped, with any mentions in front.
+struct PostText(String);
+
+impl PostText {
+    fn plain(text: &str) -> Self {
+        Self(escape_text(text))
+    }
+
+    fn tagged(user_ids: &[String], text: &str) -> Result<Self, SlackError> {
+        if user_ids.is_empty() || user_ids.iter().any(|user_id| !valid_user_id(user_id)) {
+            return Err(SlackError::Invalid("user_id"));
+        }
+        let mentions: Vec<String> = user_ids.iter().map(|id| format!("<@{id}>")).collect();
+        Ok(Self(format!(
+            "{} {}",
+            mentions.join(" "),
+            escape_text(text)
+        )))
+    }
+}
+
 #[derive(Clone, PartialEq, Eq)]
 pub struct BotToken(String);
 
@@ -167,11 +231,8 @@ impl Slack {
     }
 
     pub async fn ensure_channel(&self, name: &str) -> Result<String, SlackError> {
-        if !valid_channel_name(name) {
-            return Err(SlackError::Invalid("channel"));
-        }
+        let name = ChannelName::parse(name)?;
         let this = self.clone();
-        let name = name.to_owned();
         tokio::task::spawn_blocking(move || this.ensure_channel_blocking(&name))
             .await
             .map_err(|_| SlackError::Transport("task"))?
@@ -185,11 +246,13 @@ impl Slack {
             return Err(SlackError::Invalid("text"));
         }
         let this = self.clone();
-        let channel_id = channel_id.to_owned();
+        let channel_id = ChannelId::from(channel_id);
         let text = text.to_owned();
-        tokio::task::spawn_blocking(move || this.send_blocking(&channel_id, &text))
-            .await
-            .map_err(|_| SlackError::Transport("task"))?
+        tokio::task::spawn_blocking(move || {
+            this.post_blocking(&channel_id, &PostText::plain(&text))
+        })
+        .await
+        .map_err(|_| SlackError::Transport("task"))?
     }
 
     pub async fn send_tagged(
@@ -199,11 +262,12 @@ impl Slack {
         text: &str,
     ) -> Result<(), SlackError> {
         let this = self.clone();
-        let channel_id = channel_id.to_owned();
+        let channel_id = ChannelId::from(channel_id);
         let user_ids = user_ids.to_vec();
         let text = text.to_owned();
         tokio::task::spawn_blocking(move || {
-            this.send_tagged_blocking(&channel_id, &user_ids, &text)
+            let text = PostText::tagged(&user_ids, &text)?;
+            this.post_blocking(&channel_id, &text)
         })
         .await
         .map_err(|_| SlackError::Transport("task"))?
@@ -221,7 +285,7 @@ impl Slack {
     }
 
     fn auth_test_blocking(&self) -> Result<Identity, SlackError> {
-        let value = self.call(self.config.bot_token.expose(), "auth.test", &[])?;
+        let value = self.call(WebApi::AuthTest, &[])?;
         let team_id = value
             .get("team_id")
             .and_then(Value::as_str)
@@ -238,7 +302,7 @@ impl Slack {
         })
     }
 
-    fn ensure_channel_blocking(&self, name: &str) -> Result<String, SlackError> {
+    fn ensure_channel_blocking(&self, name: &ChannelName) -> Result<String, SlackError> {
         if let Some(id) = self.find_channel_blocking(name)? {
             return Ok(id);
         }
@@ -263,10 +327,10 @@ impl Slack {
         if let Some(next) = cursor {
             form.push(("cursor", next));
         }
-        self.call(self.config.bot_token.expose(), "conversations.list", &form)
+        self.call(WebApi::ListChannels, &form)
     }
 
-    fn find_channel_blocking(&self, name: &str) -> Result<Option<String>, SlackError> {
+    fn find_channel_blocking(&self, name: &ChannelName) -> Result<Option<String>, SlackError> {
         let mut cursor: Option<String> = None;
         for _ in 0..MAX_LIST_PAGES {
             let value = self.channel_page(cursor.as_deref())?;
@@ -287,11 +351,10 @@ impl Slack {
         Err(SlackError::Invalid("response"))
     }
 
-    fn create_channel_blocking(&self, name: &str) -> Result<String, SlackError> {
+    fn create_channel_blocking(&self, name: &ChannelName) -> Result<String, SlackError> {
         let value = self.call(
-            self.config.bot_token.expose(),
-            "conversations.create",
-            &[("name", name), ("is_private", "false")],
+            WebApi::CreateChannel,
+            &[("name", name.0.as_str()), ("is_private", "false")],
         )?;
         value
             .get("channel")
@@ -302,31 +365,12 @@ impl Slack {
             .ok_or(SlackError::Invalid("response"))
     }
 
-    fn send_blocking(&self, channel_id: &str, text: &str) -> Result<(), SlackError> {
-        self.post_message(channel_id, &escape_text(text))
-    }
-
-    fn send_tagged_blocking(
-        &self,
-        channel_id: &str,
-        user_ids: &[String],
-        text: &str,
-    ) -> Result<(), SlackError> {
-        if user_ids.is_empty() || user_ids.iter().any(|user_id| !valid_user_id(user_id)) {
-            return Err(SlackError::Invalid("user_id"));
-        }
-        let mentions: Vec<String> = user_ids.iter().map(|id| format!("<@{id}>")).collect();
-        let tagged = format!("{} {}", mentions.join(" "), escape_text(text));
-        self.post_message(channel_id, &tagged)
-    }
-
-    fn post_message(&self, channel_id: &str, text: &str) -> Result<(), SlackError> {
+    fn post_blocking(&self, channel: &ChannelId, text: &PostText) -> Result<(), SlackError> {
         let _ = self.call(
-            self.config.bot_token.expose(),
-            "chat.postMessage",
+            WebApi::PostMessage,
             &[
-                ("channel", channel_id),
-                ("text", text),
+                ("channel", channel.as_str()),
+                ("text", text.0.as_str()),
                 ("mrkdwn", "false"),
                 ("parse", "none"),
                 ("link_names", "false"),
@@ -338,7 +382,7 @@ impl Slack {
     }
 
     fn open_connection_blocking(&self) -> Result<String, SlackError> {
-        let value = self.call(self.config.app_token.expose(), "apps.connections.open", &[])?;
+        let value = self.call(WebApi::OpenConnection, &[])?;
         let url = value
             .get("url")
             .and_then(Value::as_str)
@@ -347,9 +391,13 @@ impl Slack {
         Ok(url.to_owned())
     }
 
-    fn call(&self, token: &str, method: &str, form: &[(&str, &str)]) -> Result<Value, SlackError> {
-        let url = format!("{}/{method}", self.config.api_base.trim_end_matches('/'));
-        let authorization = format!("Bearer {token}");
+    fn call(&self, api: WebApi, form: &[(&str, &str)]) -> Result<Value, SlackError> {
+        let url = format!(
+            "{}/{}",
+            self.config.api_base.trim_end_matches('/'),
+            api.method()
+        );
+        let authorization = format!("Bearer {}", api.token(&self.config));
         let user_agent = concat!("a2amx/", env!("CARGO_PKG_VERSION"));
         let headers = [
             ("Authorization", authorization.as_str()),
@@ -485,8 +533,8 @@ fn next_cursor(value: &Value) -> Option<String> {
         .map(str::to_owned)
 }
 
-fn check_channel_entry(entry: &Value, name: &str) -> Result<Option<String>, SlackError> {
-    if entry.get("name").and_then(Value::as_str) != Some(name) {
+fn check_channel_entry(entry: &Value, name: &ChannelName) -> Result<Option<String>, SlackError> {
+    if entry.get("name").and_then(Value::as_str) != Some(name.0.as_str()) {
         return Ok(None);
     }
     let id = entry

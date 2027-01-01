@@ -147,3 +147,26 @@ CodeScene reports `Code Duplication` there. The copies are one fact, the form of
   `tests/slack/rest/channels.rs`, beside the other channel-name tests.
 
 Scope gains `tests/slack/rest/channels.rs`. Probed: both files score 10.00 in this shape.
+
+## Review record
+
+Models: architect Claude Sonnet 5.6; consultant Codex; developer Gemini Helium (Medium), one
+model for planning, working and advisor; tester `deepseek-v4.1-flash` (high) on OMP, advisor
+model not exposed. BLOCKED cycles: 0. Amendments: 2.
+
+| Found at | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| Draft review | consultant (Codex) | The draft moved the user-id check and escaping out of `spawn_blocking`, which changes the error of a cancelled task and moves rendering onto the async worker | Rendering stays inside each closure; no new async method |
+| Draft review | consultant (Codex) | No test pinned that `send` checks the channel id before the text; `open_connection` was described with the wrong visibility | Third §3 test added; text corrected |
+| Implementation | developer (Gemini) | Reported 76 suites and 2457 tests; the run had 77 and 2459 (the custom test binary was not counted) | Confirmed by the tester's and the architect's runs |
+| Tester pass | tester (DeepSeek) | A length check added to `send_tagged` passed every test, against §2 | Amendment 1: a named test |
+| Tester pass | tester (DeepSeek) | A channel-name parse that trimmed spaces passed every test | Amendment 1: a named test |
+| Implementation | developer (Gemini) | Amendment 1's test made a third copy of the post form (`Code Duplication`) and put a channel-name test in `send.rs` | Amendment 2: `post_fields`, test moved to `channels.rs` (`engineering`) |
+| Tester pass | tester (DeepSeek) | Thread placement and the join-error text have no test seam | `docs/verification-debt.md` |
+
+Design read (consultant, before lock): `WebApi`, `ChannelName` and `PostText` are `engineering`.
+
+Result: `codescene-count.sh` compare of the staged tree against `d82f90e` goes from 78 to 77
+findings, the `String Heavy Function Arguments` of `src/slack.rs`, none added. Architect's run:
+77 suites, 2461 passed, 0 failed, 3 ignored; clippy and fmt clean; mutants (trim, tagged length
+check, swapped form fields) killed by the named tests.

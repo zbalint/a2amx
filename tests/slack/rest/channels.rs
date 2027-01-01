@@ -187,6 +187,17 @@ async fn ensure_channel_rejects_bad_names() {
 }
 
 #[tokio::test]
+async fn ensure_channel_rejects_surrounding_spaces_without_a_request() {
+    let fake = http_fake(Vec::new());
+    let slack = slack_for_http(&fake);
+    assert_eq!(
+        slack.ensure_channel(" agent ").await,
+        Err(SlackError::Invalid("channel"))
+    );
+    assert!(fake.requests.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
 async fn ensure_channel_accepts_an_80_character_name_with_hyphens_and_underscores() {
     let name = format!("a-b_c{}", "x".repeat(75));
     assert_eq!(name.len(), 80);

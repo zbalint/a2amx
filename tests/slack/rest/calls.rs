@@ -42,6 +42,31 @@ async fn requests_are_form_posts_with_the_bot_token_and_user_agent() {
 }
 
 #[tokio::test]
+async fn channel_and_post_requests_carry_the_bot_token() {
+    let fake = http_fake(vec![
+        channels_reply(vec![], None),
+        HttpReply::json(200, json!({"ok": true, "channel": {"id": "C12345678"}})),
+        HttpReply::json(200, json!({"ok": true})),
+    ]);
+    let slack = slack_for_http(&fake);
+    assert_eq!(slack.ensure_channel("agent").await.unwrap(), "C12345678");
+    slack.send("C12345678", "hello").await.unwrap();
+    let requests = fake.requests.lock().unwrap();
+    let seen: Vec<(&str, &str)> = requests
+        .iter()
+        .map(|req| (req.path.as_str(), req.headers["authorization"].as_str()))
+        .collect();
+    assert_eq!(
+        seen,
+        vec![
+            ("/conversations.list", "Bearer test-token"),
+            ("/conversations.create", "Bearer test-token"),
+            ("/chat.postMessage", "Bearer test-token"),
+        ]
+    );
+}
+
+#[tokio::test]
 async fn auth_test_rejects_a_missing_or_invalid_id() {
     let fake = http_fake(vec![
         HttpReply::json(200, json!({"ok": true, "team_id": "T12345678"})),
