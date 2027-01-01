@@ -118,3 +118,12 @@ All mutants are isolated (none reaches a path that re-executes the binary).
 | User-id rejection and tagged escaping are pinned | `tests/slack/bots.rs:186-236` | read |
 | The bot token is pinned for `auth.test` only, the app token for `apps.connections.open` | `tests/slack/rest/calls.rs:21`, `tests/slack/watch/credentials.rs:182` | read and `rg Bearer` |
 | The §2 shape scores 10.00 | scratch copy of `src/slack.rs` with the whole production change | probed; not compiled, and the §3 tests were not part of the probe |
+
+## Amendment 1
+
+The tester pass found that adding a length check to `send_tagged` passes every test, although §2
+says it checks no text. One more test in `tests/slack/rest/send.rs`, passing on the current and on
+the new code: `send_tagged` to `C12345678` with `["UOWNER123"]` and a text of
+`MAX_CHAT_CHARS + 1` times `x` returns `Ok` and posts `text` = `<@UOWNER123> ` followed by that
+whole text, in one request. A length check added to `send_tagged` must fail it. Nothing else
+changes; the §5 acceptance applies again.
