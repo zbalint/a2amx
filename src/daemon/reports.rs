@@ -38,6 +38,42 @@ fn awaiting_receipt(message: &Message, boot: &str, session_id: &str) -> bool {
         && !message.observed
 }
 
+/// What a submitted prompt is, given the envelopes still awaiting a receipt in it.
+enum Paste {
+    /// No envelope of ours: the human's own text.
+    Human,
+    /// Exactly one envelope and nothing else.
+    Delivery(i64),
+    /// Envelopes that were altered, or mixed with other text or with each other.
+    Corrupted(Vec<(i64, String)>),
+}
+
+impl Paste {
+    fn classify(text: &str, known: Vec<(i64, String)>) -> Self {
+        if known.is_empty() {
+            Self::Human
+        } else if known.len() == 1 && text == known[0].1 {
+            Self::Delivery(known[0].0)
+        } else {
+            Self::Corrupted(known)
+        }
+    }
+}
+
+/// Refuses a quota report whose windows are out of range.
+fn validate_quota_windows(windows: [Option<QuotaWindow>; 2], now: u64) -> Result<(), &'static str> {
+    let latest = now.saturating_add(8 * 24 * 60 * 60);
+    for window in windows.into_iter().flatten() {
+        if window.left > 100 {
+            return Err("quota left must be at most 100");
+        }
+        if window.resets_at > latest {
+            return Err("quota reset is too far in the future");
+        }
+    }
+    Ok(())
+}
+
 impl Runtime {
     pub(super) async fn report_prompt(
         &self,
@@ -62,13 +98,15 @@ impl Runtime {
         }
         let text = messaging::unwrap_pastes(&prompt);
         let known = self.known_envelopes(&session, session_id, &text).await?;
-        if known.is_empty() {
-            session.note_submit(false);
-        } else if known.len() == 1 && text == known[0].1 {
-            self.store.record_receipt(known[0].0).await?;
-            session.note_submit(true);
-        } else {
-            return self.block_corrupted_submission(&session, text, known).await;
+        match Paste::classify(&text, known) {
+            Paste::Human => session.note_submit(false),
+            Paste::Delivery(seq) => {
+                self.store.record_receipt(seq).await?;
+                session.note_submit(true);
+            }
+            Paste::Corrupted(known) => {
+                return self.block_corrupted_submission(&session, text, known).await;
+            }
         }
         Ok(Response::PromptVerdict {
             verdict: "allow".into(),
@@ -86,19 +124,10 @@ impl Runtime {
             Ok(id) => id,
             Err(message) => return Ok(Response::Error { message }),
         };
-        let now = store::now();
-        let latest = now.saturating_add(8 * 24 * 60 * 60);
-        for window in [five_hour, weekly].into_iter().flatten() {
-            if window.left > 100 {
-                return Ok(Response::Error {
-                    message: "quota left must be at most 100".into(),
-                });
-            }
-            if window.resets_at > latest {
-                return Ok(Response::Error {
-                    message: "quota reset is too far in the future".into(),
-                });
-            }
+        if let Err(message) = validate_quota_windows([five_hour, weekly], store::now()) {
+            return Ok(Response::Error {
+                message: message.into(),
+            });
         }
         let Some((_, session)) = lookup(self, session_id) else {
             return Ok(Response::Error {

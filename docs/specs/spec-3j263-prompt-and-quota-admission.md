@@ -128,3 +128,27 @@ code. The first two tests of §3 gain these assertions (all pass on the current 
 
 In `src/daemon/reports.rs` the comment on `Paste::Corrupted` reads: "Envelopes that were altered,
 or mixed with other text or with each other." Nothing else changes; §5 applies again.
+
+## Review record
+
+Models: architect Claude Sonnet 5.6; consultant Codex (GPT-6, as it reported); developer Gemini
+Helium (Medium), one model for planning, working and advisor; tester `deepseek-v4.1-flash` (high)
+on OMP, advisor model not exposed. BLOCKED cycles: 0. Amendments: 1.
+
+| Found at | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| Draft review | consultant (Codex) | Nothing pinned that a human prompt must not reset the corruption count: the existing test submits one only after the cap | `a_human_submit_does_not_reset_the_corruption_count` |
+| Draft review | consultant (Codex) | A wall-clock inclusive-bound test cannot kill `>=` unless the request runs in the same second as the clock read | The test brackets the request with two reads |
+| Draft review | consultant (Codex) | No weekly-only invalid case; the far-future value was too close to the bound | Both added to §3 before lock |
+| Tester pass | tester (DeepSeek) | A reset limit one second too loose passed every test | Amendment 1 |
+| Tester pass | tester (DeepSeek) | Skipping the reset check of the weekly window passed every test | Amendment 1 |
+| Tester pass | tester (DeepSeek) | Validating the windows before the role check passed every test | Amendment 1 |
+| Tester pass | tester (DeepSeek) | The `Paste::Corrupted` comment left out a single altered envelope | Amendment 1 |
+
+Design read (consultant, before lock): `Paste` with `Paste::classify`, and
+`validate_quota_windows`, are `engineering`.
+
+Result: `codescene-count.sh` compare of the staged tree against `4c7b284` goes from 77 to 76
+findings, the `Overall Code Complexity` of `src/daemon/reports.rs`, none added. Architect's run:
+77 suites, 2464 passed, 0 failed, 3 ignored; clippy and fmt clean; the three surviving mutants
+and the two `note_submit` mutants are killed by the named tests.

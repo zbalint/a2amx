@@ -41,6 +41,7 @@ Each is behaviour-preserving, starts with pins, and takes the usual developer, i
 
 - S1 (spec 3j261): F10-F13 fixed, and with them F14 and F15, which the inventory classed TRADE.
 - S2 (spec 3j262): F09 fixed.
+- S3 (spec 3j263): F04 fixed.
 
 ## Inventory
 

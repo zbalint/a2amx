@@ -829,6 +829,24 @@ async fn exact_retry_resets_corruption_count_for_the_next_message() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_human_submit_does_not_reset_the_corruption_count() {
+    let mut case = Case::start("ready", Deliver::Auto).await;
+    let _attachment = case.attach_ready().await;
+    let (id, _) = case.send_and_corrupt_once().await;
+    assert_eq!(case.report(interleaved()).await, block_final());
+    assert_eq!(case.status(&id).await.state, "undeliverable");
+    let next = case.send("Parser issue").await;
+    case.wait_state(&next, "submitted").await;
+    assert_eq!(case.report("hello".into()).await, allow());
+    assert_eq!(case.report(interleaved_for("m_2")).await, block());
+    let message = case.status(&next).await;
+    assert_eq!(
+        message.hold_reason.as_deref(),
+        Some("corrupted_submissions")
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn three_corruptions_hold_until_release_even_after_human_submit() {
     let mut case = Case::start("ready", Deliver::Auto).await;
     let mut attachment = case.attach_ready().await;

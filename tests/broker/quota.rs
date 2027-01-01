@@ -158,3 +158,85 @@ async fn an_omp_quota_report_is_accepted_but_never_listed() {
     assert_eq!(quota_for(&mut admin, &omp_id).await, None);
     daemon.shutdown().await.unwrap();
 }
+
+#[tokio::test]
+async fn quota_window_errors_name_the_rule_and_keep_check_order() {
+    let (dir, daemon) = common::start_daemon().await;
+    let mut admin = Client::connect(dir.path()).await.unwrap();
+    let soon = unix_now() + 3600;
+    let far = u64::MAX;
+    let (_, _, mut claude) = session(
+        &mut admin,
+        dir.path(),
+        Some("agent-claude"),
+        Harness::Claude,
+    )
+    .await;
+
+    assert_eq!(
+        report(&mut claude, window(101, far), None).await,
+        Response::Error {
+            message: "quota left must be at most 100".into(),
+        }
+    );
+    assert_eq!(
+        report(&mut claude, window(40, far), window(101, soon)).await,
+        Response::Error {
+            message: "quota reset is too far in the future".into(),
+        }
+    );
+    assert_eq!(
+        report(&mut claude, None, window(101, soon)).await,
+        Response::Error {
+            message: "quota left must be at most 100".into(),
+        }
+    );
+    assert_eq!(
+        report(&mut claude, None, window(40, far)).await,
+        Response::Error {
+            message: "quota reset is too far in the future".into(),
+        }
+    );
+    assert_eq!(
+        report(&mut admin, window(101, soon), None).await,
+        Response::Error {
+            message: "report_quota needs a session token".into(),
+        }
+    );
+    daemon.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn quota_window_bounds_are_inclusive() {
+    let (dir, daemon) = common::start_daemon().await;
+    let mut admin = Client::connect(dir.path()).await.unwrap();
+    let (_, _, mut claude) = session(
+        &mut admin,
+        dir.path(),
+        Some("agent-claude"),
+        Harness::Claude,
+    )
+    .await;
+
+    let mut same_second = false;
+    for _ in 0..5 {
+        let before = unix_now();
+        let at_limit = before + 691_200;
+        let past_limit = report(&mut claude, window(40, before + 691_201), None).await;
+        let reply = report(&mut claude, window(100, at_limit), window(100, at_limit)).await;
+        let after = unix_now();
+        assert_eq!(reply, Response::Ok);
+        if before == after {
+            assert_eq!(
+                past_limit,
+                Response::Error {
+                    message: "quota reset is too far in the future".into(),
+                }
+            );
+            same_second = true;
+            break;
+        }
+    }
+    assert!(same_second, "no attempt completed within the same second");
+    daemon.shutdown().await.unwrap();
+}
