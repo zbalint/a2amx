@@ -152,3 +152,28 @@ Result: `codescene-count.sh` compare of the staged tree against `4c7b284` goes f
 findings, the `Overall Code Complexity` of `src/daemon/reports.rs`, none added. Architect's run:
 77 suites, 2464 passed, 0 failed, 3 ignored; clippy and fmt clean; the three surviving mutants
 and the two `note_submit` mutants are killed by the named tests.
+
+## Amendment 2
+
+`quota_window_bounds_are_inclusive` needs one of five attempts to finish within a wall-clock
+second, so a stalled machine fails it on correct code. The exact bounds move to a test with a
+fixed `now`. Behavior is unchanged.
+
+**Scope:** `src/daemon.rs`, `src/daemon/reports.rs`, `tests/broker/quota.rs`.
+
+1. `validate_quota_windows` becomes `pub`, and `src/daemon.rs` re-exports it
+   (`pub use reports::validate_quota_windows;`), which makes it a public test seam. It stays in
+   `reports.rs`: moving it adds a CodeScene finding there or at the destination.
+2. A new `#[test] quota_window_bounds_are_inclusive` in `tests/broker/quota.rs` calls it with
+   `now = 1_000_000`: both windows `(100, now + 691_200)` are `Ok`; `(101, now)` is the left
+   error; `(40, now + 691_201)` is the reset error, as the five-hour and as the weekly window.
+   With `now = u64::MAX - 1`, `(40, u64::MAX)` is `Ok`.
+3. The daemon test of that name becomes `quota_report_at_the_reset_limit_is_accepted`: one
+   report of both windows `(100, unix_now() + 691_200)` gets `Response::Ok`. The loop, the
+   `+691_201` report and the same-second assertion go away. No other test changes.
+
+Mutants, isolated: `>=` for either comparison and a limit one second longer are killed by the
+fixed-time test; `report_quota` passing `now = 0` is killed by the daemon test. A caller whose
+`now` is off by a few seconds is not detected (`docs/verification-debt.md`).
+
+Acceptance: `cargo test`, clippy, fmt; `cs check` on the three files reports no new finding.
