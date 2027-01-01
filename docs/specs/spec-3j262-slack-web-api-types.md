@@ -125,5 +125,8 @@ The tester pass found that adding a length check to `send_tagged` passes every t
 says it checks no text. One more test in `tests/slack/rest/send.rs`, passing on the current and on
 the new code: `send_tagged` to `C12345678` with `["UOWNER123"]` and a text of
 `MAX_CHAT_CHARS + 1` times `x` returns `Ok` and posts `text` = `<@UOWNER123> ` followed by that
-whole text, in one request. A length check added to `send_tagged` must fail it. Nothing else
-changes; the §5 acceptance applies again.
+whole text, in one request. A length check added to `send_tagged` must fail it.
+
+Second test, in the same file: `ensure_channel(" agent ")` is `Invalid("channel")` and no request
+is made. A `ChannelName::parse` that trims before validating must fail it. Nothing else changes;
+the §5 acceptance applies again.
