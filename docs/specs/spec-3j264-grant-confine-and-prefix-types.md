@@ -119,3 +119,10 @@ F08; other findings in the touched files; the grant table's content; `wire::Gran
 - `cs check` reports no finding for any touched or new file under `src/`, and no new finding in
   a touched test file; every file stays under 1,000 lines.
 - Architect: `scripts/codescene-count.sh` compare removes exactly F06 and F16.
+
+## Amendment 1
+
+Adding the §4 tests to `tests/team/confine_config.rs` gives it a `Low Cohesion` finding, which §7
+forbids. The §4 tests are one subject, the confine lists: they move to a new module
+`tests/team/confine_lists.rs`, declared in `tests/team/main.rs`. Both files join the scope.
+`tests/team/confine_config.rs` returns to its previous content. The moved tests do not change.
