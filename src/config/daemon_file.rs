@@ -266,119 +266,70 @@ fn read_daemon_file(path: &Path) -> anyhow::Result<FileConfig> {
 
 type KeySource = (&'static str, Source);
 
-fn resolve_counter(
-    path: &Path,
-    key: &'static str,
-    default: u32,
-    value: Option<u32>,
-) -> anyhow::Result<(u32, KeySource)> {
-    let value = parse_counter(path, key, value)?;
-    let (value, source) = resolve(default, value, None);
-    Ok((value, (key, source)))
-}
-
-fn resolve_seconds(
-    path: &Path,
-    key: &'static str,
-    default: u64,
-    text: Option<&str>,
-) -> anyhow::Result<(u64, KeySource)> {
-    let value = parse_limited_duration(path, key, text, DurationRule::WholeSeconds)?
-        .map(|value| value.as_secs());
-    let (value, source) = resolve(default, value, None);
-    Ok((value, (key, source)))
-}
-
-fn resolve_limits(path: &Path, file: FileLimits) -> anyhow::Result<(Limits, [KeySource; 10])> {
-    let defaults = Limits::default();
-    let (max_pending_per_recipient, pending_source) = resolve_counter(
-        path,
-        "limits.max_pending_per_recipient",
-        defaults.max_pending_per_recipient,
-        file.max_pending_per_recipient,
-    )?;
-    let (rate_per_minute, rate_source) = resolve_counter(
-        path,
-        "limits.rate_per_minute",
-        defaults.rate_per_minute,
-        file.rate_per_minute,
-    )?;
-    let (human_inbound_per_minute, inbound_source) = resolve_counter(
-        path,
-        "limits.human_inbound_per_minute",
-        defaults.human_inbound_per_minute,
-        file.human_inbound_per_minute,
-    )?;
-    let (human_outbound_per_minute, outbound_source) = resolve_counter(
-        path,
-        "limits.human_outbound_per_minute",
-        defaults.human_outbound_per_minute,
-        file.human_outbound_per_minute,
-    )?;
-    let (bot_inbound_per_minute, bot_inbound_minute_source) = resolve_counter(
-        path,
-        "limits.bot_inbound_per_minute",
-        defaults.bot_inbound_per_minute,
-        file.bot_inbound_per_minute,
-    )?;
-    let (bot_inbound_per_hour, bot_inbound_hour_source) = resolve_counter(
-        path,
-        "limits.bot_inbound_per_hour",
-        defaults.bot_inbound_per_hour,
-        file.bot_inbound_per_hour,
-    )?;
-    let (max_stored_messages, stored_source) = resolve_counter(
-        path,
-        "limits.max_stored_messages",
-        defaults.max_stored_messages,
-        file.max_stored_messages,
-    )?;
-    let (retention_secs, retention_source) = resolve_seconds(
-        path,
-        "limits.retention",
-        defaults.retention_secs,
-        file.retention.as_deref(),
-    )?;
-    let (lease_secs, lease_source) = resolve_seconds(
-        path,
-        "limits.lease",
-        defaults.lease_secs,
-        file.lease.as_deref(),
-    )?;
-    let (code_secs, code_source) = resolve_seconds(
-        path,
-        "limits.code_ttl",
-        defaults.code_secs,
-        file.code_ttl.as_deref(),
-    )?;
-    Ok((
-        Limits {
-            max_pending_per_recipient,
-            rate_per_minute,
-            human_inbound_per_minute,
-            human_outbound_per_minute,
-            bot_inbound_per_minute,
-            bot_inbound_per_hour,
-            max_stored_messages,
-            retention_secs,
-            lease_secs,
-            code_secs,
-            // owner_away is resolved by load_daemon after all file limits.
-            away_secs: defaults.away_secs,
-        },
-        [
-            pending_source,
-            rate_source,
-            inbound_source,
-            outbound_source,
-            bot_inbound_minute_source,
-            bot_inbound_hour_source,
-            stored_source,
-            retention_source,
-            lease_source,
-            code_source,
-        ],
-    ))
+/// `owner_away` (`away_secs`) is not a row; `load_daemon` resolves it afterwards.
+fn resolve_limits(path: &Path, file: FileLimits) -> anyhow::Result<(Limits, Vec<KeySource>)> {
+    let mut limits = Limits::default();
+    let mut sources = Vec::with_capacity(10);
+    // Each row is (config key, value in the file, limit it sets).
+    let counters = [
+        (
+            "limits.max_pending_per_recipient",
+            file.max_pending_per_recipient,
+            &mut limits.max_pending_per_recipient,
+        ),
+        (
+            "limits.rate_per_minute",
+            file.rate_per_minute,
+            &mut limits.rate_per_minute,
+        ),
+        (
+            "limits.human_inbound_per_minute",
+            file.human_inbound_per_minute,
+            &mut limits.human_inbound_per_minute,
+        ),
+        (
+            "limits.human_outbound_per_minute",
+            file.human_outbound_per_minute,
+            &mut limits.human_outbound_per_minute,
+        ),
+        (
+            "limits.bot_inbound_per_minute",
+            file.bot_inbound_per_minute,
+            &mut limits.bot_inbound_per_minute,
+        ),
+        (
+            "limits.bot_inbound_per_hour",
+            file.bot_inbound_per_hour,
+            &mut limits.bot_inbound_per_hour,
+        ),
+        (
+            "limits.max_stored_messages",
+            file.max_stored_messages,
+            &mut limits.max_stored_messages,
+        ),
+    ];
+    for (key, value, limit) in counters {
+        let (resolved, source) = resolve(*limit, parse_counter(path, key, value)?, None);
+        *limit = resolved;
+        sources.push((key, source));
+    }
+    let durations = [
+        (
+            "limits.retention",
+            file.retention,
+            &mut limits.retention_secs,
+        ),
+        ("limits.lease", file.lease, &mut limits.lease_secs),
+        ("limits.code_ttl", file.code_ttl, &mut limits.code_secs),
+    ];
+    for (key, text, limit) in durations {
+        let value = parse_limited_duration(path, key, text.as_deref(), DurationRule::WholeSeconds)?
+            .map(|value| value.as_secs());
+        let (resolved, source) = resolve(*limit, value, None);
+        *limit = resolved;
+        sources.push((key, source));
+    }
+    Ok((limits, sources))
 }
 
 pub fn load_daemon(layout: &Layout, overrides: &Overrides) -> anyhow::Result<LoadedDaemon> {

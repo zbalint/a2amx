@@ -214,3 +214,19 @@ fn parse_checks_remote_before_role() {
         "session demo-worker: remote messaging needs a confined session",
     );
 }
+
+#[test]
+fn a_malformed_explicit_reference_names_its_field_and_session() {
+    for (field, reference) in [("watch", "/a/b"), ("control_from", "a/")] {
+        let text =
+            format!("[[session]]\nname = 'worker'\ncommand = ['cat']\n{field} = ['{reference}']");
+        let error = match team::parse(&text, std::path::Path::new("/work/demo"), false) {
+            Ok(_) => panic!("{field} {reference:?} was accepted"),
+            Err(error) => error.to_string(),
+        };
+        assert_eq!(
+            error,
+            format!("invalid {field} reference \"{reference}\" in demo-worker")
+        );
+    }
+}

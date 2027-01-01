@@ -423,3 +423,57 @@ fn daemon_bot_limits_validate_and_load_from_file() {
         );
     }
 }
+
+#[test]
+fn limit_sources_keep_the_table_order() {
+    let (_dir, layout) = layout();
+    let loaded = config::load_daemon(&layout, &empty_overrides()).unwrap();
+    let keys: Vec<&str> = loaded.sources.iter().map(|(key, _)| *key).collect();
+    assert_eq!(
+        keys,
+        [
+            "listen",
+            "host_name",
+            "owner_away",
+            "limits.max_pending_per_recipient",
+            "limits.rate_per_minute",
+            "limits.human_inbound_per_minute",
+            "limits.human_outbound_per_minute",
+            "limits.bot_inbound_per_minute",
+            "limits.bot_inbound_per_hour",
+            "limits.max_stored_messages",
+            "limits.retention",
+            "limits.lease",
+            "limits.code_ttl",
+        ]
+    );
+}
+
+#[test]
+fn the_first_invalid_limit_in_table_order_is_the_one_reported() {
+    let invalid = [
+        ("max_pending_per_recipient", "0"),
+        ("rate_per_minute", "0"),
+        ("human_inbound_per_minute", "0"),
+        ("human_outbound_per_minute", "0"),
+        ("bot_inbound_per_minute", "0"),
+        ("bot_inbound_per_hour", "0"),
+        ("max_stored_messages", "0"),
+        ("retention", "\"0s\""),
+        ("lease", "\"0s\""),
+        ("code_ttl", "\"0s\""),
+    ];
+    for pair in invalid.windows(2) {
+        let [(first, first_value), (second, second_value)] = [pair[0], pair[1]];
+        let body = format!("[limits]\n{second} = {second_value}\n{first} = {first_value}\n");
+        let (_dir, layout) = layout();
+        fs::write(layout.daemon_config(), &body).unwrap();
+        let error = config::load_daemon(&layout, &empty_overrides())
+            .unwrap_err()
+            .to_string();
+        assert!(
+            error.contains(&format!("key limits.{first}:")),
+            "{body}: {error}"
+        );
+    }
+}

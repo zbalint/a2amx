@@ -384,3 +384,12 @@ fn watch_references_reject_bad_and_reserved_names() {
         "session demo-architect watch entry \"a2amx/daemon\": invalid name \"a2amx-daemon\": reserved for the daemon"
     );
 }
+
+#[test]
+fn an_allow_agents_error_is_reported_before_a_watch_error() {
+    let text = "[[session]]\nname = 'worker'\ncommand = ['cat']\nwatch = ['nobody']\nallow_agents = ['a2amx/x']";
+    assert_eq!(
+        parse_error(text, "/work/a2amx"),
+        "session a2amx-worker: allow_agents entry \"a2amx/x\" must name another team"
+    );
+}

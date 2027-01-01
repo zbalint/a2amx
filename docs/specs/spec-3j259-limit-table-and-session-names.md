@@ -172,3 +172,30 @@ fn a_malformed_explicit_reference_names_its_field_and_session() {
 | `ReferenceContext::scope` is always `Some` | `src/team/resolve.rs:20-29` | read |
 | No test pins the "invalid KIND reference" message | grep of `tests/` | grep |
 | Both target shapes clear their findings with no new one | copies checked with `cs check` | probed |
+
+## Amendment 1: pin allow_agents before watch
+
+Section 3 keeps the order allow_agents, `watch`, `control_from`. No test pinned the first step: the
+tester's mutant that resolved allow_agents last survived. Added
+`an_allow_agents_error_is_reported_before_a_watch_error` to `tests/team/reset_and_validation.rs`
+(the architect's edit; the mutant fails it). Scope grows by that file.
+
+## Review record
+
+Models: architect Claude Sonnet 5.6; consultant Codex GPT-6; developer Gemini Helium (Medium),
+planning and working, no advisor; tester opencode-go/deepseek-v4.1-flash, planning and working
+(harness advisor attached, model not queried). BLOCKED/amend cycles: 0. Change tag: engineering
+for both shapes.
+
+| Found at | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| Draft review | consultant | The order pin covered 3 of 9 adjacent limit pairs and nothing pinned the order of `sources` | All pairs, plus a source-order test |
+| Draft review | consultant | The message pin used `contains`; the count comparison step was not spelled out | Exact equality; section 6 item 4 rewritten |
+| Architect review | architect | The developer removed the row arrays' names and comment to stay under the CodeScene line limit | Sent back |
+| Architect review | architect | The readable form was 71 lines against a limit of 70 | The strings are passed by value and borrowed once in the loop (architect's edit); 10.00 |
+| Tester pass | tester | The order of allow_agents before `watch` was unpinned | Amendment 1 |
+| Architect review | architect | The architect applied one mutant in the checkout, not a scratch snapshot, to check the new pin | Restored from a copy; the other mutants ran in a snapshot |
+| Implementation | developer | `preflight_env_refuses_an_env_without_the_flags` failed once in the baseline run, before any change | Handled separately as a flaky test |
+
+Mutants: 29 by the tester (27 killed, 1 equivalent: `Vec::with_capacity` against `Vec::new`;
+1 gap, closed above) and 5 by the architect, all killed.
