@@ -8,12 +8,12 @@ The architect classified all 84; the consultant classified them independently wi
 
 | Class | Meaning | Count | Consultant |
 | --- | --- | --- | --- |
-| DEBT | A design change that keeps behaviour is worth making | 50 | 48 |
-| TRADE | The measured property is real and the current form is better than the alternatives found. Needs the owner's waiver | 31 | 32 |
+| DEBT | A design change that keeps behaviour is worth making | 49 | 48 |
+| TRADE | The measured property is real and the current form is better than the alternatives found. Needs the owner's waiver | 32 | 32 |
 | FP | The property the rule claims is not there | 3 | 4 |
 | BEHAVIOR | Only an observable behaviour change could remove it | 0 | 0 |
 
-The two reviews differ on 4 findings (F08, F22, F27, F72); the architect's class is listed and the other is in the row. Neither found a finding that needs a behaviour change.
+The two reviews differ on 3 findings (F22, F27, F72); the architect's class is listed and the other is in the row. Neither found a finding that needs a behaviour change.
 
 ## Limits of this review
 
@@ -30,7 +30,7 @@ Each is behaviour-preserving, starts with pins, and takes the usual developer, i
 | S1 | Store recipient identity and scopes | `src/store.rs` and callers | F10, F11, F12, F13 |
 | S2 | Typed Slack Web API stages | `src/slack.rs` | F09 |
 | S3 | Daemon report admission | `src/daemon/reports.rs` | F04 |
-| S4 | Typed grant, confine-field and prefix contracts | `src/grant.rs`, `src/team/confine_table.rs`, `src/prefix.rs` | F06, F08, F16 |
+| S4 | Grant modules and confine list fields | `src/grant.rs`, `src/team/confine_table.rs` | F06, F16 |
 | S5 | OMP extension state owners | `extension/omp.ts`, `src/omp.rs` | F01, F02 |
 | T1 | Shared test fixtures: agents, PTY, messages, gateway | `tests/common`, gateway, delivery and hook tests | F31, F32, F38, F53, F54, F55, F56, F57, F58 |
 | T2 | Chat client test helpers | Discord and Slack tests | F39, F41, F76, F77, F78, F79, F80 |
@@ -54,7 +54,7 @@ Each is behaviour-preserving, starts with pins, and takes the usual developer, i
 | F05 | [`src/daemon/session_request.rs:40`](https://github.com/zbalint/a2amx/blob/c2e8967/src/daemon/session_request.rs#L40) | Complex Conditional (2 complex conditional expressions) | TRADE | Empty argv or a zero dimension share one error text and one check order. A predicate method would wrap the same condition. |
 | F06 | [`src/grant.rs`](https://github.com/zbalint/a2amx/blob/c2e8967/src/grant.rs) | String Heavy Function Arguments | DEBT | One 930-line module holds the grant table, help, the accepted-grants file, consent text and lookup, and passes (grant, reason) as two strings. Split by those jobs and name the proposed grant type. Texts, order and unknown-name fallback unchanged. |
 | F07 | [`src/messaging/validation.rs`](https://github.com/zbalint/a2amx/blob/c2e8967/src/messaging/validation.rs) | String Heavy Function Arguments | TRADE | Validators whose input is the raw text. Prevalidated string types risk changing which error comes first. |
-| F08 | [`src/prefix.rs`](https://github.com/zbalint/a2amx/blob/c2e8967/src/prefix.rs) | Primitive Obsession | DEBT (consultant FP) | A Prefix type (parse, Display) would carry validity through config, status bar, attach and the state machine; input stays u8. Low value. The consultant calls the bytes the protocol itself. Cost: tests/prefix.rs pins a hex fallback for values that could no longer exist. A spec keeps those values representable or reports the behaviour change to the owner; it does not tighten validation silently. |
+| F08 | [`src/prefix.rs`](https://github.com/zbalint/a2amx/blob/c2e8967/src/prefix.rs) | Primitive Obsession | TRADE | A Prefix type must keep every byte representable (tests/prefix.rs pins a hex fallback), so it would guarantee nothing; the status hint and the viewer need their own notations, and no two byte parameters are confused today. Reclassified from DEBT when spec 3j264 was reviewed, agreeing with the consultant. |
 | F09 | [`src/slack.rs`](https://github.com/zbalint/a2amx/blob/c2e8967/src/slack.rs) | String Heavy Function Arguments | DEBT | Typed Web API method choosing its token, channel ids through the blocking stages, a post built by a plain or a tagged policy. Keep their asymmetric validation and escaping. |
 | F10 | [`src/store.rs:281`](https://github.com/zbalint/a2amx/blob/c2e8967/src/store.rs#L281) | Code Duplication | DEBT | A recipient identity type (boot, session) for the queries that now take two strings. Fail scope (whole boot or one recipient) and list scope (all history or one recipient) stay distinct types, since None means different things in each. |
 | F11 | [`src/store.rs:302`](https://github.com/zbalint/a2amx/blob/c2e8967/src/store.rs#L302) | Code Duplication | DEBT | As F10. A cross-boot test pins the scopes first. |
