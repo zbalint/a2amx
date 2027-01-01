@@ -94,7 +94,7 @@ A channel-name type; validation inside the new types; the inherent provider meth
    matches nothing. On the old code it matches 15 lines. It does not see map types, return types,
    `ControlChannel::id` or `bot_notices`; those are read in item 4.
 3. Architect, after staging: `scripts/codescene-count.sh` comparison of `HEAD` against `--index`
-   shows nothing added. E131 remains and is accepted. The developer does not run this.
+   shows nothing added. E131 remains. The developer does not run this.
 4. Reader check (architect): every type listed in sections 2 to 4 is in place, and the diff under
    `tests/` is only what section 6 allows.
 
@@ -107,3 +107,26 @@ A channel-name type; validation inside the new types; the inherent provider meth
 | The dedup file is a map of channel string to id string | `src/gateway.rs:428-470` | read |
 | The inherent id methods are called from `src/` only by their trait impls | `src/discord.rs:370-400`, `src/slack.rs:428-470` | grep |
 | Typing both ids leaves the `src/slack.rs` finding | signature-only probe with `cs check` | probed |
+
+## Amendment 1: pin the posted channel
+
+The tester's mutant that made the Slack trait `send` post to another channel survived: the existing
+test checked only the request path, before this change too. `send_and_watch_forward_through_the_provider_trait`
+in `tests/slack/provider.rs` now also asserts the posted `channel` field. This replaces section 6's
+statement that no new pin is needed. Scope: that one assertion, made by the architect.
+
+## Review record
+
+Models: architect Claude Sonnet 5.6; consultant Codex GPT-6; developer Gemini Helium (Medium), one
+model slot; tester opencode-go/deepseek-v4.1-flash (harness advisor attached, model not queried).
+BLOCKED/amend cycles: 0. Change tag: engineering (the finding it started from stays).
+
+| Found at | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| Draft review | consultant | Acceptance 3 named a comparison the script cannot run on unstaged work | Reworded to `--index`, assigned to the architect |
+| Draft review | consultant | The "called only by trait impls" claim covered all inherent methods; `auth_test` and constructors are called elsewhere | Narrowed to the id methods |
+| Draft review | consultant | Adapter details missing (Slack validation and `map_err`, Discord unsupported `send_tagged`, fake provider body) | Added to sections 5 and 6 |
+| Architect review | architect | Provider impls spelled `crate::gateway::` paths in each signature | Replaced with one `use` per file |
+| Tester pass | tester | A mutant posting to another channel through the Slack trait `send` survived; the gap predates this change | Amendment 1 assertion; the architect re-ran the mutant and it fails |
+
+Mutants: 12 run by the tester, 11 killed, 1 survivor closed above. Relay changes are types only.

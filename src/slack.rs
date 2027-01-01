@@ -5,6 +5,7 @@ use std::time::Duration;
 use serde_json::Value;
 
 use crate::chat_http::{self, Call, Failure};
+use crate::gateway::{CategoryId, ChannelId};
 
 mod envelope;
 mod watch;
@@ -425,14 +426,19 @@ impl crate::chat::ChatProvider for Slack {
         Ok(0)
     }
 
-    async fn ensure_category(&self, name: &str) -> anyhow::Result<String> {
+    async fn ensure_category(&self, name: &str) -> anyhow::Result<CategoryId> {
         if name.is_empty() || name.contains('_') {
             anyhow::bail!("invalid category name");
         }
-        Ok(name.to_owned())
+        Ok(name.into())
     }
 
-    async fn ensure_text_channel(&self, category: &str, name: &str) -> anyhow::Result<String> {
+    async fn ensure_text_channel(
+        &self,
+        category: &CategoryId,
+        name: &str,
+    ) -> anyhow::Result<ChannelId> {
+        let category = category.as_str();
         let joined = format!("{category}_{name}");
         if !valid_channel_part(category) || !valid_channel_part(name) || joined.len() > 80 {
             anyhow::bail!(
@@ -441,6 +447,7 @@ impl crate::chat::ChatProvider for Slack {
         }
         self.ensure_channel(&joined)
             .await
+            .map(Into::into)
             .map_err(|error| match error {
                 SlackError::Channel(ChannelProblem::Archived | ChannelProblem::NotMember) => {
                     anyhow::anyhow!(
@@ -451,17 +458,17 @@ impl crate::chat::ChatProvider for Slack {
             })
     }
 
-    async fn send(&self, channel: &str, text: &str) -> anyhow::Result<()> {
-        Ok(self.send(channel, text).await?)
+    async fn send(&self, channel: &ChannelId, text: &str) -> anyhow::Result<()> {
+        Ok(self.send(channel.as_str(), text).await?)
     }
 
     async fn send_tagged(
         &self,
-        channel: &str,
+        channel: &ChannelId,
         user_ids: &[String],
         text: &str,
     ) -> anyhow::Result<()> {
-        Ok(self.send_tagged(channel, user_ids, text).await?)
+        Ok(self.send_tagged(channel.as_str(), user_ids, text).await?)
     }
 
     fn watch(&self) -> Self::Watch {

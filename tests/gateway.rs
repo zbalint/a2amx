@@ -677,7 +677,7 @@ async fn gateway_fetches_outbound_and_holds_until_channel_binding() {
         panic!("expected outbound send");
     };
     assert_eq!(outbound.id, id);
-    assert_eq!(outbound.channel, "outbound");
+    assert_eq!(outbound.channel.as_str(), "outbound");
     assert_eq!(
         outbound.pieces.join(""),
         "**Question**\nfirst line\nsecond line"

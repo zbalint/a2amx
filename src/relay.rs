@@ -9,7 +9,7 @@ use tokio::time::{self, MissedTickBehavior};
 use crate::chat::{ChatProvider, ChatWatch};
 use crate::client::Client;
 use crate::daemon::random_hex;
-use crate::gateway::{Event, Gateway, Next, Tagged, UNREACHABLE_LINE};
+use crate::gateway::{CategoryId, ChannelId, Event, Gateway, Next, Tagged, UNREACHABLE_LINE};
 use crate::relay_files::{self, Loaded, Pairing};
 use crate::wire::GatewayAgent;
 
@@ -107,7 +107,7 @@ pub async fn pair_only<P: ChatProvider>(
 }
 
 struct ControlChannel<W> {
-    id: String,
+    id: ChannelId,
     watch: W,
 }
 
@@ -145,8 +145,8 @@ struct Relay<P: ChatProvider> {
     chat: P,
     gateway: Gateway,
     config: crate::config::GatewaySettings,
-    category_ids: HashMap<String, String>,
-    channel_ids: HashMap<String, String>,
+    category_ids: HashMap<String, CategoryId>,
+    channel_ids: HashMap<String, ChannelId>,
     paused: bool,
     broken: bool,
     next_reconnect: Instant,
@@ -296,13 +296,13 @@ impl<P: ChatProvider> Relay<P> {
         }
     }
 
-    async fn post_line(&self, channel: &str, line: &str) {
+    async fn post_line(&self, channel: &ChannelId, line: &str) {
         if let Err(error) = self.chat.send(channel, line).await {
             tracing::warn!(%error, provider = self.chat.name(), "chat reply failed");
         }
     }
 
-    async fn post_tagged(&self, channel: &str, tagged: &Tagged) {
+    async fn post_tagged(&self, channel: &ChannelId, tagged: &Tagged) {
         if let Err(error) = self
             .chat
             .send_tagged(channel, std::slice::from_ref(&tagged.user_id), &tagged.text)
@@ -335,7 +335,7 @@ impl<P: ChatProvider> Relay<P> {
         Ok(())
     }
 
-    async fn ensure_category(&mut self, team: &str) -> anyhow::Result<String> {
+    async fn ensure_category(&mut self, team: &str) -> anyhow::Result<CategoryId> {
         if let Some(id) = self.category_ids.get(team) {
             return Ok(id.clone());
         }
@@ -347,8 +347,8 @@ impl<P: ChatProvider> Relay<P> {
     async fn ensure_channel(
         &mut self,
         agent: &GatewayAgent,
-        category: &str,
-    ) -> anyhow::Result<String> {
+        category: &CategoryId,
+    ) -> anyhow::Result<ChannelId> {
         if let Some(id) = self.channel_ids.get(&agent.address) {
             return Ok(id.clone());
         }
@@ -387,7 +387,7 @@ impl<P: ChatProvider> Relay<P> {
         }
     }
 
-    async fn send_pieces(&self, channel: &str, tags: &[String], pieces: &[String]) -> bool {
+    async fn send_pieces(&self, channel: &ChannelId, tags: &[String], pieces: &[String]) -> bool {
         for piece in pieces {
             let result = if tags.is_empty() {
                 self.chat.send(channel, piece).await

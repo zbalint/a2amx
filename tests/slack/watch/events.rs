@@ -23,7 +23,7 @@ async fn watch_forwards_a_channel_message_and_acknowledges_it() {
         .await
         .unwrap()
         .unwrap();
-    assert_eq!(event.channel, "C12345678");
+    assert_eq!(event.channel.as_str(), "C12345678");
     assert_eq!(event.author, "U12345678");
     assert_eq!(event.text, "hello");
     server.wait_for_acks(1).await;

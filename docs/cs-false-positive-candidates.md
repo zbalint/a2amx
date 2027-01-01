@@ -186,7 +186,7 @@ still under "Approved exceptions" are the review's false positives, with its rea
 | E122 | `tests/confine/harness_config.rs:1` file level, Low Cohesion | separate real bwrap write tests from plan-only tests | fixed by spec 3j211 |
 | E123 | `tests/daemon/session_creation.rs:1` file level, Low Cohesion | validation, lifecycle, harness permissions and launch grouped by subject | fixed by spec 3j210 |
 | E125 | `tests/relay/pairing.rs:1` file level, Low Cohesion | CLI pairing process tests separate from state callbacks | fixed by spec 3j211 |
-| E131 | `src/slack.rs:1` file level, String Heavy Function Arguments | spec 3j254 typed the two tokens; see "E131, what remains" below | open |
+| E131 | `src/slack.rs:1` file level, String Heavy Function Arguments | spec 3j254 typed the two tokens; see "E131, what remains" below | changed by spec 3j258, finding remains; awaiting owner |
 | E140 | `src/slack/watch.rs:1` file level, Overall Code Complexity | envelope decoding separate from reconnect and ACK lifecycle | fixed by spec 3j216 |
 | E141 | `tests/omp_extension/delivery_receipts.test.mjs:1` file level, Overall Code Complexity | second server in the same test; split callback order from FIFO order | fixed by spec 3j213 |
 | E145 | `tests/attach_model/main.rs:22` `test_model`, Excess Number of Function Arguments (5) | opaque bool fixture modes; named options | fixed by spec 3j212 |
@@ -312,14 +312,11 @@ proposal was wrong.
 
 E130 (`src/discord.rs`) was fixed by spec 3j254 on 2026-12-31: typed gateway tokens.
 
-E131, what remains (at `26ef283`; not an exception, bot:majel declined to treat it as a false positive): channel
-ids pass as `&str` beside message text and channel names in `ChatProvider::{ensure_text_channel, send,
-send_tagged}` and in `Slack::{send, send_tagged, send_blocking, send_tagged_blocking, post_message}`; the other
-strings are channel names and `Slack::call`'s token and method. An opaque, unvalidated `ChannelId` at the
-`ChatProvider` boundary would remove a real channel/text and category/name mix-up without changing wire values,
-and only helps if it is carried from `ensure_text_channel` to `send`: through relay's `category_ids` and
-`channel_ids` maps, its send helpers, the gateway core's channel map, control channel and events, both
-providers and the fake ones. The cost is that propagation and the test churn. Next step: a spec of its own.
+E131, what remains (after spec 3j258; not claimed as a false positive): channel and category ids are now
+`ChannelId` and `CategoryId` through the `ChatProvider` seam, relay and the gateway core. A probe that typed
+the ids in `src/slack.rs` too left the finding, and only a third type for channel names cleared it; that type
+would exist for the metric only. The remaining strings are channel names, message text and `Slack::call`'s
+token and method. Proposed: accept the finding.
 
 ## Accounting of the whole-tree scan at `1126674` (98 findings)
 

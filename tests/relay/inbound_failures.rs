@@ -19,7 +19,7 @@ const FIRST_TICK_SETTLE: Duration = Duration::from_millis(350);
 
 fn bot_event(channel: &str, message_id: u64) -> Event {
     Event {
-        channel: channel.to_owned(),
+        channel: channel.into(),
         message_id,
         author: "UBOT12345".to_owned(),
         text: format!("bot {message_id}"),
@@ -29,7 +29,7 @@ fn bot_event(channel: &str, message_id: u64) -> Event {
 
 fn human_event(channel: &str, message_id: u64) -> Event {
     Event {
-        channel: channel.to_owned(),
+        channel: channel.into(),
         message_id,
         author: "UOWNER123".to_owned(),
         text: format!("human {message_id}"),

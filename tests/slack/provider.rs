@@ -72,7 +72,7 @@ async fn ensure_category_returns_the_name_without_a_request() {
     let category = ChatProvider::ensure_category(&slack, "team-a")
         .await
         .unwrap();
-    assert_eq!(category, "team-a");
+    assert_eq!(category.as_str(), "team-a");
     assert!(fake.requests.lock().unwrap().is_empty());
 }
 
@@ -97,10 +97,10 @@ async fn ensure_text_channel_creates_category_underscore_name() {
         HttpReply::json(200, json!({"ok": true, "channel": {"id": "C12345678"}})),
     ]);
     let slack = slack_for_http(&fake);
-    let id = ChatProvider::ensure_text_channel(&slack, "team", "agent")
+    let id = ChatProvider::ensure_text_channel(&slack, &"team".into(), "agent")
         .await
         .unwrap();
-    assert_eq!(id, "C12345678");
+    assert_eq!(id.as_str(), "C12345678");
     let requests = fake.requests.lock().unwrap();
     assert_eq!(requests.len(), 2);
     assert_eq!(requests[1].path, "/conversations.create");
@@ -115,10 +115,10 @@ async fn ensure_text_channel_maps_the_control_channel_to_a2amx_control() {
         Some(""),
     )]);
     let slack = slack_for_http(&fake);
-    let id = ChatProvider::ensure_text_channel(&slack, "a2amx", "control")
+    let id = ChatProvider::ensure_text_channel(&slack, &"a2amx".into(), "control")
         .await
         .unwrap();
-    assert_eq!(id, "C00000001");
+    assert_eq!(id.as_str(), "C00000001");
 }
 
 #[tokio::test]
@@ -135,7 +135,7 @@ async fn ensure_text_channel_rejects_invalid_and_overlong_names_without_a_reques
         ("team", "", "team_"),
         (forty.as_str(), forty_b.as_str(), joined_81.as_str()),
     ] {
-        let error = ChatProvider::ensure_text_channel(&slack, category, name)
+        let error = ChatProvider::ensure_text_channel(&slack, &category.into(), name)
             .await
             .unwrap_err()
             .to_string();
@@ -152,10 +152,10 @@ async fn ensure_text_channel_rejects_invalid_and_overlong_names_without_a_reques
         HttpReply::json(200, json!({"ok": true, "channel": {"id": "C80000000"}})),
     ]);
     let slack_ok = slack_for_http(&fake_ok);
-    let id = ChatProvider::ensure_text_channel(&slack_ok, &forty, &thirty_nine)
+    let id = ChatProvider::ensure_text_channel(&slack_ok, &forty.as_str().into(), &thirty_nine)
         .await
         .unwrap();
-    assert_eq!(id, "C80000000");
+    assert_eq!(id.as_str(), "C80000000");
 }
 
 async fn existing_channel_error(archived: bool, member: bool) -> String {
@@ -164,7 +164,7 @@ async fn existing_channel_error(archived: bool, member: bool) -> String {
         Some(""),
     )]);
     let slack = slack_for_http(&fake);
-    ChatProvider::ensure_text_channel(&slack, "team", "agent")
+    ChatProvider::ensure_text_channel(&slack, &"team".into(), "agent")
         .await
         .unwrap_err()
         .to_string()
@@ -197,10 +197,10 @@ async fn different_team_and_name_pairs_never_share_a_channel() {
         HttpReply::json(200, json!({"ok": true, "channel": {"id": "C22222222"}})),
     ]);
     let slack = slack_for_http(&fake);
-    let _ = ChatProvider::ensure_text_channel(&slack, "a-b", "c")
+    let _ = ChatProvider::ensure_text_channel(&slack, &"a-b".into(), "c")
         .await
         .unwrap();
-    let _ = ChatProvider::ensure_text_channel(&slack, "a", "b-c")
+    let _ = ChatProvider::ensure_text_channel(&slack, &"a".into(), "b-c")
         .await
         .unwrap();
     let requests = fake.requests.lock().unwrap();
@@ -224,13 +224,13 @@ async fn send_and_watch_forward_through_the_provider_trait() {
         open_ok(server.ws_url()),
     ]);
     let slack = slack_for_http(&fake);
-    ChatProvider::send(&slack, "C12345678", "hi from agent")
+    ChatProvider::send(&slack, &"C12345678".into(), "hi from agent")
         .await
         .unwrap();
 
     let mut watch = ChatProvider::watch(&slack);
     let event = next_event(&mut watch).await;
-    assert_eq!(event.channel, "C12345678");
+    assert_eq!(event.channel.as_str(), "C12345678");
     assert_eq!(event.author, "U11111111");
     assert_eq!(event.text, "hello via trait");
     server.wait_for_acks(1).await;
@@ -238,4 +238,6 @@ async fn send_and_watch_forward_through_the_provider_trait() {
 
     let requests = fake.requests.lock().unwrap();
     assert_eq!(requests[0].path, "/chat.postMessage");
+    let fields = form_fields(&requests[0].body);
+    assert_eq!(field(&fields, "channel"), Some("C12345678"));
 }

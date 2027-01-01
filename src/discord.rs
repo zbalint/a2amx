@@ -5,6 +5,7 @@ use std::time::Duration;
 use serde_json::{Value, json};
 
 use crate::chat_http::{self, Call, Failure};
+use crate::gateway::{CategoryId, ChannelId};
 
 mod watch;
 pub use watch::Watch;
@@ -372,21 +373,27 @@ impl crate::chat::ChatProvider for Discord {
         Ok(Discord::member_count(self).await?)
     }
 
-    async fn ensure_category(&self, name: &str) -> anyhow::Result<String> {
-        Ok(Discord::ensure_category(self, name).await?)
+    async fn ensure_category(&self, name: &str) -> anyhow::Result<CategoryId> {
+        Ok(Discord::ensure_category(self, name).await?.into())
     }
 
-    async fn ensure_text_channel(&self, category: &str, name: &str) -> anyhow::Result<String> {
-        Ok(Discord::ensure_text_channel(self, category, name).await?)
+    async fn ensure_text_channel(
+        &self,
+        category: &CategoryId,
+        name: &str,
+    ) -> anyhow::Result<ChannelId> {
+        Ok(Discord::ensure_text_channel(self, category.as_str(), name)
+            .await?
+            .into())
     }
 
-    async fn send(&self, channel: &str, text: &str) -> anyhow::Result<()> {
-        Ok(Discord::send(self, channel, text).await?)
+    async fn send(&self, channel: &ChannelId, text: &str) -> anyhow::Result<()> {
+        Ok(Discord::send(self, channel.as_str(), text).await?)
     }
 
     async fn send_tagged(
         &self,
-        _channel: &str,
+        _channel: &ChannelId,
         _user_ids: &[String],
         _text: &str,
     ) -> anyhow::Result<()> {

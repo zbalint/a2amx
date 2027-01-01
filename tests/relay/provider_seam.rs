@@ -4,7 +4,7 @@ use std::sync::{
 };
 
 use a2amx::chat::{ChatProvider, ChatWatch};
-use a2amx::gateway::Event;
+use a2amx::gateway::{CategoryId, ChannelId, Event};
 use tokio::sync::{mpsc, oneshot};
 
 use super::*;
@@ -121,29 +121,34 @@ impl ChatProvider for StubProvider {
         Ok(self.member_count.load(Ordering::SeqCst))
     }
 
-    async fn ensure_category(&self, name: &str) -> anyhow::Result<String> {
+    async fn ensure_category(&self, name: &str) -> anyhow::Result<CategoryId> {
         self.calls
             .lock()
             .unwrap()
             .push(Call::EnsureCategory(name.to_owned()));
-        Ok(format!("cat:{name}"))
+        Ok(format!("cat:{name}").into())
     }
 
-    async fn ensure_text_channel(&self, category: &str, name: &str) -> anyhow::Result<String> {
+    async fn ensure_text_channel(
+        &self,
+        category: &CategoryId,
+        name: &str,
+    ) -> anyhow::Result<ChannelId> {
+        let category = category.as_str();
         self.calls.lock().unwrap().push(Call::EnsureTextChannel {
             category: category.to_owned(),
             name: name.to_owned(),
         });
-        Ok(format!("chan:{category}:{name}"))
+        Ok(format!("chan:{category}:{name}").into())
     }
 
-    async fn send(&self, channel: &str, text: &str) -> anyhow::Result<()> {
+    async fn send(&self, channel: &ChannelId, text: &str) -> anyhow::Result<()> {
         let attempt = self.send_count.fetch_add(1, Ordering::SeqCst) + 1;
         if self.fail_send_on == Some(attempt) {
             return Err(anyhow::anyhow!("stub send failure on call {attempt}"));
         }
         self.calls.lock().unwrap().push(Call::Send {
-            channel: channel.to_owned(),
+            channel: channel.as_str().to_owned(),
             text: text.to_owned(),
         });
         Ok(())
@@ -151,7 +156,7 @@ impl ChatProvider for StubProvider {
 
     async fn send_tagged(
         &self,
-        channel: &str,
+        channel: &ChannelId,
         user_ids: &[String],
         text: &str,
     ) -> anyhow::Result<()> {
@@ -160,7 +165,7 @@ impl ChatProvider for StubProvider {
             return Err(anyhow::anyhow!("stub send failure on call {attempt}"));
         }
         self.calls.lock().unwrap().push(Call::SendTagged {
-            channel: channel.to_owned(),
+            channel: channel.as_str().to_owned(),
             user_ids: user_ids.to_vec(),
             text: text.to_owned(),
         });
@@ -204,7 +209,7 @@ fn pairing_io(
             announcements_for_io.lock().unwrap().push(line.to_owned());
             if let Some(code) = line.strip_prefix("post this code in the control channel: ") {
                 let _ = tx.try_send(Ok(Event {
-                    channel: control_channel.clone(),
+                    channel: control_channel.clone().into(),
                     message_id: 1,
                     author: author.into(),
                     text: code.to_owned(),
@@ -570,7 +575,7 @@ async fn bot_event_while_daemon_broken_posts_one_tagged_unreachable_line_and_hum
 
     for message_id in [1, 2] {
         tx.send(Ok(Event {
-            channel: channel.clone(),
+            channel: channel.clone().into(),
             message_id,
             author: "UASSIST99".into(),
             text: format!("bot {message_id}"),
@@ -580,7 +585,7 @@ async fn bot_event_while_daemon_broken_posts_one_tagged_unreachable_line_and_hum
         .unwrap();
     }
     tx.send(Ok(Event {
-        channel: channel.clone(),
+        channel: channel.clone().into(),
         message_id: 3,
         author: "456".into(),
         text: "human".into(),
@@ -630,7 +635,7 @@ async fn over_limit_bot_burst_posts_one_tagged_refusal_line() {
     for message_id in 1..=4 {
         seam._tx
             .send(Ok(Event {
-                channel: channel.clone(),
+                channel: channel.clone().into(),
                 message_id,
                 author: "UASSIST99".into(),
                 text: format!("burst {message_id}"),

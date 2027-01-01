@@ -15,9 +15,53 @@ pub const UNREACHABLE_LINE: &str = "a2amx is not reachable right now";
 pub const MAX_CHAT_CHARS: usize = 2000;
 const DEFAULT_BOT_NOTICE_INTERVAL: Duration = Duration::from_secs(10 * 60);
 
+/// A chat provider's channel id: opaque, not validated.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct ChannelId(String);
+
+impl ChannelId {
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl From<&str> for ChannelId {
+    fn from(value: &str) -> Self {
+        Self(value.to_owned())
+    }
+}
+
+impl From<String> for ChannelId {
+    fn from(value: String) -> Self {
+        Self(value)
+    }
+}
+
+/// A chat provider's category id: opaque, not validated. Slack has no categories and uses the name.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct CategoryId(String);
+
+impl CategoryId {
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl From<&str> for CategoryId {
+    fn from(value: &str) -> Self {
+        Self(value.to_owned())
+    }
+}
+
+impl From<String> for CategoryId {
+    fn from(value: String) -> Self {
+        Self(value)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Event {
-    pub channel: String,
+    pub channel: ChannelId,
     pub message_id: u64,
     pub author: String,
     pub text: String,
@@ -33,7 +77,7 @@ pub struct Tagged {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Outbound {
     pub id: String,
-    pub channel: String,
+    pub channel: ChannelId,
     pub pieces: Vec<String>,
     pub tags: Vec<String>,
 }
@@ -48,14 +92,14 @@ pub enum Next {
 pub struct Gateway {
     state_path: PathBuf,
     paired_author: String,
-    control_channel: String,
-    channels: HashMap<String, String>,
+    control_channel: ChannelId,
+    channels: HashMap<ChannelId, String>,
     seen: BTreeMap<String, u64>,
     held: Option<HumanOutboundMessage>,
     allowed_bots: HashMap<String, String>,
     away_tag: bool,
     away_tag_bots: Vec<String>,
-    bot_notices: HashMap<(String, String), Instant>,
+    bot_notices: HashMap<(String, ChannelId), Instant>,
     notice_interval: Duration,
 }
 
@@ -63,7 +107,7 @@ impl Gateway {
     pub fn new(
         state_path: PathBuf,
         paired_author: String,
-        control_channel: String,
+        control_channel: ChannelId,
     ) -> anyhow::Result<Self> {
         let seen = read_seen(&state_path)?;
         Ok(Self {
@@ -109,7 +153,7 @@ impl Gateway {
         }
     }
 
-    pub fn bind_channel(&mut self, channel: String, address: String) -> anyhow::Result<()> {
+    pub fn bind_channel(&mut self, channel: ChannelId, address: String) -> anyhow::Result<()> {
         if channel == self.control_channel {
             bail!("the control channel cannot be bound to an agent")
         }
@@ -117,14 +161,14 @@ impl Gateway {
         Ok(())
     }
 
-    pub fn unbind_channel(&mut self, channel: &str) {
+    pub fn unbind_channel(&mut self, channel: &ChannelId) {
         self.channels.remove(channel);
     }
 
-    pub fn channel_for(&self, address: &str) -> Option<&str> {
+    pub fn channel_for(&self, address: &str) -> Option<&ChannelId> {
         self.channels
             .iter()
-            .find_map(|(channel, target)| (target == address).then_some(channel.as_str()))
+            .find_map(|(channel, target)| (target == address).then_some(channel))
     }
 
     pub async fn inbound(
@@ -272,16 +316,13 @@ impl Gateway {
         }
     }
 
-    async fn record_id(&mut self, channel: &str, message_id: u64) -> anyhow::Result<bool> {
-        if self
-            .seen
-            .get(channel)
-            .is_some_and(|last| message_id <= *last)
-        {
+    async fn record_id(&mut self, channel: &ChannelId, message_id: u64) -> anyhow::Result<bool> {
+        let key = channel.as_str();
+        if self.seen.get(key).is_some_and(|last| message_id <= *last) {
             return Ok(false);
         }
         let mut updated = self.seen.clone();
-        updated.insert(channel.to_owned(), message_id);
+        updated.insert(key.to_owned(), message_id);
         persist_seen(self.state_path.clone(), updated.clone()).await?;
         self.seen = updated;
         Ok(true)
@@ -347,7 +388,11 @@ fn is_lease_code(text: &str) -> bool {
             .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
 }
 
-fn render_outbound(message: &HumanOutboundMessage, channel: &str, tags: Vec<String>) -> Outbound {
+fn render_outbound(
+    message: &HumanOutboundMessage,
+    channel: &ChannelId,
+    tags: Vec<String>,
+) -> Outbound {
     let text = if message.subject.is_empty() || message.subject == messaging::HUMAN_SUBJECT {
         message.body.clone()
     } else {
@@ -355,7 +400,7 @@ fn render_outbound(message: &HumanOutboundMessage, channel: &str, tags: Vec<Stri
     };
     Outbound {
         id: message.id.clone(),
-        channel: channel.to_owned(),
+        channel: channel.clone(),
         pieces: split_message(&text, MAX_CHAT_CHARS),
         tags,
     }

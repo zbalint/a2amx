@@ -62,7 +62,7 @@ pub(super) fn decode_envelope(
         return None;
     }
     Some(Event {
-        channel: channel.to_owned(),
+        channel: channel.into(),
         message_id,
         author: user.to_owned(),
         text: unescape(text),

@@ -218,7 +218,7 @@ async fn send_tagged_formats_mentions_in_order_and_escapes_body() {
         let fake_http = http_fake(vec![HttpReply::json(200, json!({"ok": true}))]);
         let slack = slack_for_http(&fake_http);
         let ids: Vec<String> = recipients.iter().map(|&id| id.into()).collect();
-        ChatProvider::send_tagged(&slack, "C12345678", &ids, body)
+        ChatProvider::send_tagged(&slack, &"C12345678".into(), &ids, body)
             .await
             .unwrap();
         let fields = single_request_fields(&fake_http);

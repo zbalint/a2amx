@@ -610,7 +610,7 @@ fn parse_message_event(
     if guild_id != config.guild_id {
         return None;
     }
-    let channel = value.get("channel_id")?.as_str()?.to_owned();
+    let channel = value.get("channel_id")?.as_str()?.into();
     let message_id = value.get("id")?.as_str()?.parse::<u64>().ok()?;
     let author = value.get("author")?.get("id")?.as_str()?.to_owned();
     let text = value.get("content")?.as_str()?.to_owned();
