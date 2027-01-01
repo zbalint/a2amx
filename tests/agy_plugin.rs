@@ -1,11 +1,13 @@
 #![allow(clippy::expect_used, clippy::unwrap_used)]
 
+#[path = "common/exec.rs"]
+mod exec;
+
 use a2amx::agy::{self, PLUGIN, SERVER};
 use a2amx::layout::Layout;
 use serde_json::json;
 use std::ffi::{OsStr, OsString};
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 use std::sync::{Arc, LazyLock, Mutex};
 use std::thread;
@@ -94,10 +96,7 @@ impl Stub {
         fs::create_dir(&plugins).unwrap();
         fs::write(&state, "[]").unwrap();
         let script = include_str!("fixtures/fake_agy.sh");
-        fs::write(&program, script).unwrap();
-        let mut permissions = fs::metadata(&program).unwrap().permissions();
-        permissions.set_mode(0o700);
-        fs::set_permissions(&program, permissions).unwrap();
+        exec::write_executable(&program, script, 0o700);
         Self {
             _dir: dir,
             _env_lock: env_lock,
@@ -123,17 +122,14 @@ impl Stub {
         let root = self._dir.path().join("root");
         fs::create_dir_all(root.join("bin")).unwrap();
         let binary = root.join("bin/a2amx");
-        fs::write(
+        exec::write_executable(
             &binary,
             format!(
                 "#!/usr/bin/python3\nimport os,sys\nwith open('{}','a') as log:\n    log.write('support-argv:'+' '.join(sys.argv[1:])+'\\n')\n    log.write('support-env:'+'|'.join(os.environ.get(k,'') for k in ('A2AMX_ADDR','A2AMX_TOKEN','A2AMX_SESSION','PATH'))+'\\n')\n",
                 self.log.display()
             ),
-        )
-        .unwrap();
-        let mut permissions = fs::metadata(&binary).unwrap().permissions();
-        permissions.set_mode(0o700);
-        fs::set_permissions(&binary, permissions).unwrap();
+            0o700,
+        );
         Layout::new(root)
     }
 
@@ -255,12 +251,7 @@ fn install_rejects_missing_binary_and_invalid_plugin() {
     assert!(stub.install_log().is_empty());
 
     let layout = stub.layout();
-    fs::write(layout.installed_binary(), "#!/bin/sh\nexit 2\n").unwrap();
-    let mut permissions = fs::metadata(layout.installed_binary())
-        .unwrap()
-        .permissions();
-    permissions.set_mode(0o700);
-    fs::set_permissions(layout.installed_binary(), permissions).unwrap();
+    exec::write_executable(&layout.installed_binary(), "#!/bin/sh\nexit 2\n", 0o700);
     let error = agy::install(&layout, stub.program.as_os_str())
         .unwrap_err()
         .to_string();
@@ -327,15 +318,14 @@ fn agy_timeout_kills_a_hanging_subcommand() {
     let stub = Stub::new();
     let layout = stub.layout();
     let marker = stub._dir.path().join("agy.pid");
-    fs::write(
+    exec::write_executable(
         &stub.program,
         format!(
             "#!/bin/sh\necho $$ > '{}'\nexec sleep 60\n",
             marker.display()
         ),
-    )
-    .unwrap();
-    fs::set_permissions(&stub.program, fs::Permissions::from_mode(0o700)).unwrap();
+        0o700,
+    );
     let started = std::time::Instant::now();
     let error = agy::install_with_timeout(
         &layout,
@@ -610,8 +600,7 @@ fn install_refuses_a_missing_or_unusable_installed_binary() {
     );
 
     let layout = stub.layout();
-    fs::write(&binary, "#!/bin/sh\nexit 2\n").unwrap();
-    fs::set_permissions(&binary, fs::Permissions::from_mode(0o700)).unwrap();
+    exec::write_executable(&binary, "#!/bin/sh\nexit 2\n", 0o700);
     assert_eq!(
         agy::install(&layout, stub.program.as_os_str())
             .unwrap_err()
@@ -791,8 +780,7 @@ fn failing_probe_leaves_no_agy_state_and_probe_timeout_is_capped_at_five_seconds
     let stub = Stub::new();
     let layout = stub.layout();
     let binary = layout.installed_binary();
-    fs::write(&binary, "#!/bin/sh\nexit 2\n").unwrap();
-    fs::set_permissions(&binary, fs::Permissions::from_mode(0o700)).unwrap();
+    exec::write_executable(&binary, "#!/bin/sh\nexit 2\n", 0o700);
     assert!(
         agy::install(&layout, stub.program.as_os_str())
             .unwrap_err()
@@ -803,8 +791,7 @@ fn failing_probe_leaves_no_agy_state_and_probe_timeout_is_capped_at_five_seconds
 
     let layout = stub.layout();
     let binary = layout.installed_binary();
-    fs::write(&binary, "#!/bin/sh\nexec sleep 60\n").unwrap();
-    fs::set_permissions(&binary, fs::Permissions::from_mode(0o700)).unwrap();
+    exec::write_executable(&binary, "#!/bin/sh\nexec sleep 60\n", 0o700);
     let started = std::time::Instant::now();
     let error = agy::install_with_timeout(
         &layout,

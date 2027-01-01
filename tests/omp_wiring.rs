@@ -243,19 +243,17 @@ fn wire_omp_argv_inserts_before_a_separator_and_honors_authorize_peers() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn omp_team_up_with_role_carries_role_line_in_system_prompt() -> anyhow::Result<()> {
-    use std::os::unix::fs::PermissionsExt;
-
     let (dir, daemon) = common::start_daemon().await;
     let omp_script = dir.path().join("omp");
     let args_path = dir.path().join("arguments");
-    std::fs::write(
+    common::exec::write_executable(
         &omp_script,
         format!(
             "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"{}\"\nsleep 30\n",
             args_path.display()
         ),
-    )?;
-    std::fs::set_permissions(&omp_script, std::fs::Permissions::from_mode(0o700))?;
+        0o700,
+    );
     let team_file = dir.path().join("config/team.toml");
     std::fs::write(
         &team_file,

@@ -75,12 +75,7 @@ fn bwrap_path_dir(target: &Path) -> TempDir {
 }
 
 fn write_executable(path: &Path, script: &str) {
-    std::fs::write(path, script).expect("executable script");
-    let mut permissions = std::fs::metadata(path)
-        .expect("executable script metadata")
-        .permissions();
-    permissions.set_mode(0o755);
-    std::fs::set_permissions(path, permissions).expect("executable script permissions");
+    common::exec::write_executable(path, script, 0o755);
 }
 
 fn bwrap_stub_dir(script: &str) -> TempDir {

@@ -4,6 +4,7 @@
 #![allow(clippy::expect_used, clippy::unwrap_used, dead_code)]
 
 pub mod dirs;
+pub mod exec;
 pub mod fake_codex;
 pub mod fake_discord;
 pub mod gateway_stack;

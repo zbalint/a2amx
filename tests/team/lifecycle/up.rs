@@ -243,18 +243,15 @@ async fn confined_team_session_cannot_write_its_team_file() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn team_up_installs_omp_extension_under_a2amx_root() {
-    use std::os::unix::fs::PermissionsExt;
-
     let (state, _daemon) = common::start_daemon().await;
     let bin = tempfile::tempdir().unwrap();
     let project = tempfile::tempdir().unwrap();
     let fake_omp = bin.path().join("omp");
-    std::fs::write(
+    common::exec::write_executable(
         &fake_omp,
         "#!/bin/sh\nprintf '%s\\n' \"$@\" > args.tmp && mv args.tmp args.txt\n",
-    )
-    .unwrap();
-    std::fs::set_permissions(&fake_omp, std::fs::Permissions::from_mode(0o755)).unwrap();
+        0o755,
+    );
     std::fs::write(
         project.path().join("team.toml"),
         format!(

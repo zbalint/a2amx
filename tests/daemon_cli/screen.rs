@@ -12,8 +12,7 @@ fn assert_screen(home: &Path, args: &[&str], expected: &str) {
 /// An executable named `claude` that only sleeps, so no real harness starts.
 fn fake_claude(dir: &Path) -> std::path::PathBuf {
     let path = dir.join("claude");
-    std::fs::write(&path, "#!/bin/sh\nexec sleep 30\n").unwrap();
-    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    common::exec::write_executable(&path, "#!/bin/sh\nexec sleep 30\n", 0o755);
     path
 }
 

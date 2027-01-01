@@ -91,3 +91,22 @@ call the probe directly and unwrap the error as the helper did (`expect_err`).
 | `tests/common/mod.rs` already allows dead code | `tests/common/mod.rs:3-4` | read |
 | That the observed failure was `ETXTBSY` | the error text was not captured | inferred |
 | The in-process write races with forks and the child write does not | throwaway Python probe | probed |
+
+## Review record
+
+Models: architect Claude Sonnet 5.6; consultant Codex (GPT-6); developer Antigravity CLI, Gemini Helium (Medium); tester OMP, opencode-go/deepseek-v4.1-flash, with an advisor model not shown to the tester.
+
+BLOCKED/amend cycles: 0. All changes are tagged `engineering`.
+
+| Found at | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| draft review | consultant | `tests/quota/main.rs` would keep an unused import and fail `-D warnings`; not in scope | added to scope before lock |
+| draft review | consultant | two `confine` files listed for conversion only change directory modes | removed from the list |
+| draft review | consultant | the helper needed fixed tool paths (some tests change `PATH`) and a wait even when the stdin write fails | specified |
+
+Tester and architect found no defect. The tester reproduced the race in Rust: 269 of 4,000 runs
+failed with an in-process write, 0 of 4,000 with the helper. That the one observed failure was this
+race remains inferred: its error text was not captured. The developer's count of 2,444 tests missed
+the two lines the `statusline_order` harness prints in another format; the count is 2,446, unchanged.
+Helper mutants: wrong bytes, dropped contents, stripped execute bits and no chmod were caught;
+append instead of truncate was caught by one test. No production code changed.

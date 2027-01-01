@@ -20,8 +20,7 @@ fn fake_executable(dir: &Path, name: &str, usage_body: &str) -> PathBuf {
     let path = dir.join(name);
     let script =
         format!("#!/bin/sh\nif [ \"$1\" = usage ]; then\n{usage_body}\nelse\nsleep 60\nfi\n");
-    fs::write(&path, script).unwrap();
-    fs::set_permissions(&path, fs::Permissions::from_mode(0o700)).unwrap();
+    common::exec::write_executable(&path, script, 0o700);
     path
 }
 
@@ -50,8 +49,7 @@ fn bridged_fake_executable(dir: &Path, usage: &str, screen: BridgedScreen) -> Pa
     let script = format!(
         "#!/bin/sh\nif [ \"$1\" = usage ]; then\nprintf '%s\\n' '{usage}'; exit 0\nelse\nprintf '%s\\n%s\\n' \"$A2AMX_TOKEN\" \"$A2AMX_ADDR\" > \"$OUT\"\nprintf '\\033[?2004h{screen_suffix}'\ncat\nfi\n"
     );
-    fs::write(&path, script).unwrap();
-    fs::set_permissions(&path, fs::Permissions::from_mode(0o700)).unwrap();
+    common::exec::write_executable(&path, script, 0o700);
     path
 }
 

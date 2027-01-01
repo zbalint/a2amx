@@ -37,13 +37,11 @@ async fn generic_session_with_channel_env_refuses_the_bridge() {
 
 #[tokio::test]
 async fn codex_session_strips_no_authorize_peers_from_the_app_server_env() {
-    use std::os::unix::fs::PermissionsExt;
-
     let (dir, daemon) = common::start_daemon().await;
     let mut client = Client::connect(dir.path()).await.unwrap();
     let env_record = dir.path().join("codex.env");
     let stub = dir.path().join("codex-stub");
-    std::fs::write(
+    common::exec::write_executable(
         &stub,
         format!(
             r#"#!/usr/bin/env python3
@@ -54,9 +52,8 @@ if len(sys.argv) >= 2 and sys.argv[1] == "app-server":
 "#,
             env_record = env_record.to_string_lossy()
         ),
-    )
-    .unwrap();
-    std::fs::set_permissions(&stub, std::fs::Permissions::from_mode(0o700)).unwrap();
+        0o700,
+    );
     let stub_arg = stub.to_string_lossy().into_owned();
     let _codex_resp = client
         .request(Request::NewSession(NewSession {

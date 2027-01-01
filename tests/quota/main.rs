@@ -10,7 +10,6 @@ use a2amx::quota;
 use a2amx::wire::{BridgeDown, BridgeUp, NewSession, QuotaInfo, Request, Response, SessionSummary};
 use std::collections::BTreeMap;
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 

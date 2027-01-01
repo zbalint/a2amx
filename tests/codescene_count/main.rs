@@ -1,8 +1,10 @@
 #![allow(clippy::expect_used, clippy::unwrap_used, dead_code)]
 
+#[path = "../common/exec.rs"]
+mod exec;
+
 use std::ffi::OsString;
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use tempfile::TempDir;
@@ -31,8 +33,8 @@ impl Fixture {
         fs::create_dir_all(&fake_bin).expect("fake bin directory");
         let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("scripts/codescene-count.sh");
         let script = root.join("scripts/codescene-count.sh");
-        fs::copy(source, &script).expect("copy script");
-        fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).expect("script mode");
+        let script_bytes = fs::read(&source).expect("read script");
+        exec::write_executable(&script, script_bytes, 0o755);
         write_fake_cs(&fake_bin.join("cs"));
         git(&root, &["init", "-q"]);
         Self {
@@ -178,8 +180,7 @@ pub fn pinned() -> &'static str {
 
 fn write_fake_cs(path: &Path) {
     let script = include_str!("fake_cs.sh");
-    fs::write(path, script).expect("fake cs");
-    fs::set_permissions(path, fs::Permissions::from_mode(0o755)).expect("fake cs mode");
+    exec::write_executable(path, script, 0o755);
 }
 
 mod compare;

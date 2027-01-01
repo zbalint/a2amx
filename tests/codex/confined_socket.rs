@@ -18,8 +18,7 @@ async fn confined_daemon() -> Option<(TempDir, Daemon)> {
 
 fn fake_codex(cwd: &Path) -> PathBuf {
     let program = cwd.join("codex");
-    std::fs::write(&program, FAKE_CODEX).unwrap();
-    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    common::exec::write_executable(&program, FAKE_CODEX, 0o755);
     program
 }
 
@@ -339,8 +338,11 @@ async fn confined_codex_plan_failure_does_not_start_app_server() {
     let work = tempfile::tempdir().unwrap();
     let marker = work.path().join("started");
     let fake = work.path().join("codex");
-    std::fs::write(&fake, "#!/bin/sh\nprintf started > \"$MARKER\"\nexit 0\n").unwrap();
-    std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+    common::exec::write_executable(
+        &fake,
+        "#!/bin/sh\nprintf started > \"$MARKER\"\nexit 0\n",
+        0o755,
+    );
     let fake_path = fake.to_string_lossy().into_owned();
     let marker_path = marker.to_string_lossy().into_owned();
     let response = admin

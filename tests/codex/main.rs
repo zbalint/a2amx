@@ -146,8 +146,7 @@ impl Case {
         // Not under the state dir's own `codex/`, where the daemon keeps its sockets.
         let bin = tempfile::tempdir().unwrap();
         let program = bin.path().join("codex");
-        std::fs::write(&program, FAKE_CODEX).unwrap();
-        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+        common::exec::write_executable(&program, FAKE_CODEX, 0o755);
         let create = {
             let program = program.to_string_lossy().into_owned();
             let args_dir = state.to_string_lossy().into_owned();

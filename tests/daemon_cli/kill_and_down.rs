@@ -179,13 +179,12 @@ impl ExitFixture {
         let bin = self.home.join("bin");
         std::fs::create_dir_all(&bin).unwrap();
         let installed = bin.join("a2amx");
-        std::fs::write(&installed, "#!/bin/sh\nexit 0\n").unwrap();
-        std::fs::set_permissions(&installed, std::fs::Permissions::from_mode(0o700)).unwrap();
+        common::exec::write_executable(&installed, "#!/bin/sh\nexit 0\n", 0o700);
         let agy_dir = self._dir.path().join("agy-bin");
         std::fs::create_dir(&agy_dir).unwrap();
         let agy = agy_dir.join("agy");
         let state = self._dir.path().join("agy-installed");
-        std::fs::write(
+        common::exec::write_executable(
             &agy,
             format!(
                 "#!/bin/sh\ncase \"$1 $2\" in\n'plugin validate') exit 0;;\n'plugin list') if test -f '{}'; then printf '[{{\"name\":\"a2amx\",\"version\":\"{}\",\"path\":\"%s\"}}]' \"$(cat '{}')\"; else printf '[]'; fi;;\n'plugin install') printf '%s' \"$3\" > '{}';;\nesac\n",
@@ -194,9 +193,8 @@ impl ExitFixture {
                 state.display(),
                 state.display()
             ),
-        )
-        .unwrap();
-        std::fs::set_permissions(&agy, std::fs::Permissions::from_mode(0o700)).unwrap();
+            0o700,
+        );
         format!(
             "{}:{}",
             agy_dir.display(),

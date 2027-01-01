@@ -102,8 +102,7 @@ async fn inherited_role_is_removed_by_the_cli_before_codex_launch() {
     let daemon = common::start_daemon_in(dir.path(), Some("host-a"), Limits::default()).await;
     let bin = tempfile::tempdir().unwrap();
     let program = bin.path().join("codex");
-    std::fs::write(&program, FAKE_CODEX).unwrap();
-    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    common::exec::write_executable(&program, FAKE_CODEX, 0o755);
     let socket = bin.path().join("s.sock");
     let _fake = FakeCodex::bind(&socket);
     let args_dir = dir.path().to_string_lossy().into_owned();
@@ -201,8 +200,7 @@ async fn no_authorize_peers_cli_flag_leaves_developer_instructions_out() {
     let daemon = common::start_daemon_in(dir.path(), Some("host-a"), Limits::default()).await;
     let bin = tempfile::tempdir().unwrap();
     let program = bin.path().join("codex");
-    std::fs::write(&program, FAKE_CODEX).unwrap();
-    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    common::exec::write_executable(&program, FAKE_CODEX, 0o755);
     let socket = bin.path().join("s.sock");
     let _fake = FakeCodex::bind(&socket);
     let args_dir = dir.path().to_string_lossy().into_owned();
@@ -243,8 +241,7 @@ async fn role_team_up_passes_role_line_to_codex_developer_instructions() {
     let daemon = common::start_daemon_in(dir.path(), Some("host-a"), Limits::default()).await;
     let bin = tempfile::tempdir().unwrap();
     let program = bin.path().join("codex");
-    std::fs::write(&program, FAKE_CODEX).unwrap();
-    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    common::exec::write_executable(&program, FAKE_CODEX, 0o755);
     let socket = bin.path().join("s.sock");
     let _fake = FakeCodex::bind(&socket);
     let team_file = dir.path().join("team.toml");
@@ -347,8 +344,7 @@ async fn an_app_server_that_exits_at_startup_refuses_the_codex_session() {
     let mut admin = Client::connect(dir.path()).await.unwrap();
     let bin = tempfile::tempdir().unwrap();
     let program = bin.path().join("codex");
-    std::fs::write(&program, FAKE_CODEX).unwrap();
-    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    common::exec::write_executable(&program, FAKE_CODEX, 0o755);
     let args_dir = dir.path().to_string_lossy().into_owned();
     let path = std::env::var("PATH").unwrap_or_default();
     let response = admin
@@ -411,8 +407,7 @@ async fn unconfined_app_server_does_not_inherit_daemon_environment() {
     let mut admin = Client::connect(&state).await.unwrap();
     let bin = tempfile::tempdir().unwrap();
     let program = bin.path().join("codex");
-    std::fs::write(&program, FAKE_CODEX).unwrap();
-    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    common::exec::write_executable(&program, FAKE_CODEX, 0o755);
     let socket = bin.path().join("s.sock");
     let _fake = FakeCodex::bind(&socket);
     let args_dir = dir.path().to_string_lossy().into_owned();

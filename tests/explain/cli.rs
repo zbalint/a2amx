@@ -1,5 +1,4 @@
 use super::*;
-use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -45,12 +44,7 @@ fn start_generic(home: &Path, name: &str, deliver: Option<&str>, command: &str) 
 
 fn start_inferred_claude(home: &Path, name: &str) -> PathBuf {
     let command = home.join("claude");
-    std::fs::write(&command, "#!/bin/sh\nexec sleep 30\n").expect("write Claude stub");
-    let mut permissions = std::fs::metadata(&command)
-        .expect("Claude stub metadata")
-        .permissions();
-    permissions.set_mode(0o755);
-    std::fs::set_permissions(&command, permissions).expect("make Claude stub executable");
+    common::exec::write_executable(&command, "#!/bin/sh\nexec sleep 30\n", 0o755);
     let command_arg = command.to_string_lossy().into_owned();
     start_command(
         home,
