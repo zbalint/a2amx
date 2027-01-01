@@ -388,6 +388,32 @@ remaining Bumpy Road is accepted as the direction above allows.
 Spec 3j256 split these: E179 is fixed. E178 (the limits block) and E182 (the header block of one request) are
 split, and what stays reported is accepted as the direction above allows.
 
+## State at `0004e41` (84 findings)
+
+Specs 3j259 and 3j260 followed the sections above. 3j259 fixed E56 and E127, which the older tables
+still show as open, and E155 was already fixed by spec 3j249. 3j260 changed no finding.
+E25, E27, E28 and E81 are no longer reported.
+
+Proposed by bot:majel after reading the rows at `a68896d`, and checked against the code by the
+architect. No rule changes; the owner decides.
+
+| ID | Proposed: keep, and why |
+| --- | --- |
+| E18 | each test holds distinct literal ANSI golden output around shared framing |
+| E34 | one dual-pass scan whose raw, suppressed and added results and call counts must agree; splitting runs the scan twice |
+| E142 | `format_prefix` accepts any byte and the input functions take raw bytes; one validated prefix type would join two contracts (dismissal is the owner's call) |
+| E162 | five distinct arguments, geometry already typed as `Size`; a struct trial cleared it and reported two Code Duplication findings |
+
+Still open:
+
+- E37: the host's `/run/dbus` decides which branch of the test runs. The only seam found is a new
+  field on the public `confine::Host`, set at every construction site, for a rule that only keeps a
+  missing `/run/dbus` out of the skipped-path report. Recorded in `docs/verification-debt.md`. A seam
+  alone would not clear the assertion-block finding.
+- E131: accepting it is still proposed (above). `send` and `post_message` in both chat clients take
+  `&str`; typing only those paths does not clear the finding, because channel names and message text
+  remain, and would change both clients' `send` and their tests.
+
 ## Sonar
 
 | # | Finding | Why | Recorded in | Status |
