@@ -394,25 +394,30 @@ Specs 3j259 and 3j260 followed the sections above. 3j259 fixed E56 and E127, whi
 still show as open, and E155 was already fixed by spec 3j249. 3j260 changed no finding.
 E25, E27, E28 and E81 are no longer reported.
 
-Proposed by bot:majel after reading the rows at `a68896d`, and checked against the code by the
-architect. No rule changes; the owner decides.
+All 84 findings of the scan of the `0004e41` code map to one row each (by path, rule and function; the
+older rows' line numbers have drifted). 3j259 and 3j260 added no finding.
 
-| ID | Proposed: keep, and why |
+| Disposition | Findings | Rows |
+| --- | --- | --- |
+| Approved exceptions (the table above) | 54 | the rest |
+| Accepted by the owner's delegate, earlier | 25 | E5, E6, E30, E42, E43, E46, E47, E50, E51, E72, E73, E96, E109 to E111, E118, E158, E159, E176 to E178, E182, E188 to E190 |
+| Accepted by the owner's delegate, below | 5 | E18, E34, E131, E142, E162 |
+
+Accepted by bot:majel under the owner's delegation for individual findings, after reading the rows at
+`a68896d`. No rule, configuration or suppression change.
+
+| ID | Why it is kept |
 | --- | --- |
 | E18 | each test holds distinct literal ANSI golden output around shared framing |
 | E34 | one dual-pass scan whose raw, suppressed and added results and call counts must agree; splitting runs the scan twice |
-| E142 | `format_prefix` accepts any byte and the input functions take raw bytes; one validated prefix type would join two contracts (dismissal is the owner's call) |
+| E142 | `format_prefix` accepts any byte and the input functions take raw bytes; one validated prefix type would join two contracts |
 | E162 | five distinct arguments, geometry already typed as `Size`; a struct trial cleared it and reported two Code Duplication findings |
+| E131 | a justified trade-off on a file-level average, not a false positive (see "E131, what remains") |
 
-Still open:
-
-- E37: the host's `/run/dbus` decides which branch of the test runs. The only seam found is a new
-  field on the public `confine::Host`, set at every construction site, for a rule that only keeps a
-  missing `/run/dbus` out of the skipped-path report. Recorded in `docs/verification-debt.md`. A seam
-  alone would not clear the assertion-block finding.
-- E131: accepting it is still proposed (above). `send` and `post_message` in both chat clients take
-  `&str`; typing only those paths does not clear the finding, because channel names and message text
-  remain, and would change both clients' `send` and their tests.
+E37 is no longer reported, so it is not among the 84. What it pointed at is test debt: the host's
+`/run/dbus` decides which branch of the test runs. The only seam found is a new field on the public
+`confine::Host`, set at every construction site, for a rule that only keeps a missing `/run/dbus` out
+of the skipped-path report. It is not a tested contract; see `docs/verification-debt.md`.
 
 ## Sonar
 
