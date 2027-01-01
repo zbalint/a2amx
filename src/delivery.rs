@@ -13,7 +13,7 @@ use crate::codex::{CallError, Link, Rpc};
 use crate::harness::{Deliver, Harness};
 use crate::messaging::{COOLDOWN, PASTE_GAP, paste_bytes};
 use crate::session::{Delivery, DeliveryOutcome, Hold, Session};
-use crate::store::{AttemptOutcome, Message, Store};
+use crate::store::{AttemptOutcome, BootSession, FailScope, Message, Store};
 
 pub(crate) type RecheckFn = Arc<dyn Fn(&Message) -> Option<&'static str> + Send + Sync>;
 
@@ -425,7 +425,10 @@ async fn deliver_next<C: Channel>(
 ) -> anyhow::Result<ControlFlow<()>> {
     if channel.exited() {
         store
-            .fail_open(boot, Some(channel.session_id()), "recipient_exited")
+            .fail_open(
+                FailScope::Recipient(BootSession::new(boot, channel.session_id())),
+                "recipient_exited",
+            )
             .await?;
         return Ok(ControlFlow::Break(()));
     }
@@ -445,15 +448,13 @@ async fn next_deliverable<C: Channel>(
     if channel.deliver() == Deliver::Hold {
         return Ok(None);
     }
-    let Some(head) = store.next_pending(boot, channel.session_id()).await? else {
+    let recipient = BootSession::new(boot, channel.session_id());
+    let Some(head) = store.next_pending(recipient.clone()).await? else {
         return Ok(None);
     };
     // A failed completion write leaves an unresolved delivering head; never
     // inject a later envelope over that uncertain side effect.
-    if store
-        .has_earlier_open(boot, channel.session_id(), head.seq)
-        .await?
-    {
+    if store.has_earlier_open(recipient, head.seq).await? {
         return Ok(None);
     }
     Ok(Some(head))

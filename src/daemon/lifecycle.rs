@@ -22,7 +22,7 @@ use crate::confine;
 use crate::layout::Layout;
 use crate::messaging;
 use crate::session::mark_inherited_fds_cloexec;
-use crate::store::{self, Store};
+use crate::store::{self, FailScope, Store};
 
 pub(super) struct Tasks {
     listeners: Vec<JoinHandle<()>>,
@@ -229,7 +229,7 @@ impl Daemon {
         if let Err(error) = self
             .runtime
             .store
-            .fail_open(&self.runtime.boot, None, "daemon_stopped")
+            .fail_open(FailScope::Boot(self.runtime.boot.clone()), "daemon_stopped")
             .await
         {
             failure.get_or_insert(error);

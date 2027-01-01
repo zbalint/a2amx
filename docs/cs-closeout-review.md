@@ -37,6 +37,10 @@ Each is behaviour-preserving, starts with pins, and takes the usual developer, i
 | T3 | Process and CLI test structure | bridge, daemon CLI, viewer, confine, privilege, quota, status, docs tests | F22, F25, F35, F37, F44, F72, F73, F81, F84 |
 | T4 | Assertion and table reshaping | the remaining test modules | F23, F24, F28, F30, F34, F47, F49, F61, F62, F63, F64, F65, F67, F68 |
 
+## Progress
+
+- S1 (spec 3j261): F10-F13 fixed, and with them F14 and F15, which the inventory classed TRADE.
+
 ## Inventory
 
 | Id | Source | Rule | Class | Alternative and effect, or why it stays |
@@ -48,7 +52,7 @@ Each is behaviour-preserving, starts with pins, and takes the usual developer, i
 | F05 | [`src/daemon/session_request.rs:40`](https://github.com/zbalint/a2amx/blob/c2e8967/src/daemon/session_request.rs#L40) | Complex Conditional (2 complex conditional expressions) | TRADE | Empty argv or a zero dimension share one error text and one check order. A predicate method would wrap the same condition. |
 | F06 | [`src/grant.rs`](https://github.com/zbalint/a2amx/blob/c2e8967/src/grant.rs) | String Heavy Function Arguments | DEBT | One 930-line module holds the grant table, help, the accepted-grants file, consent text and lookup, and passes (grant, reason) as two strings. Split by those jobs and name the proposed grant type. Texts, order and unknown-name fallback unchanged. |
 | F07 | [`src/messaging/validation.rs`](https://github.com/zbalint/a2amx/blob/c2e8967/src/messaging/validation.rs) | String Heavy Function Arguments | TRADE | Validators whose input is the raw text. Prevalidated string types risk changing which error comes first. |
-| F08 | [`src/prefix.rs`](https://github.com/zbalint/a2amx/blob/c2e8967/src/prefix.rs) | Primitive Obsession | DEBT (consultant FP) | A Prefix type (parse, Display) would carry validity through config, status bar, attach and the state machine; input stays u8. Low value. The consultant calls the bytes the protocol itself. Cost: tests/prefix.rs pins a hex fallback for values that could no longer exist. |
+| F08 | [`src/prefix.rs`](https://github.com/zbalint/a2amx/blob/c2e8967/src/prefix.rs) | Primitive Obsession | DEBT (consultant FP) | A Prefix type (parse, Display) would carry validity through config, status bar, attach and the state machine; input stays u8. Low value. The consultant calls the bytes the protocol itself. Cost: tests/prefix.rs pins a hex fallback for values that could no longer exist. A spec keeps those values representable or reports the behaviour change to the owner; it does not tighten validation silently. |
 | F09 | [`src/slack.rs`](https://github.com/zbalint/a2amx/blob/c2e8967/src/slack.rs) | String Heavy Function Arguments | DEBT | Typed Web API method choosing its token, channel ids through the blocking stages, a post built by a plain or a tagged policy. Keep their asymmetric validation and escaping. |
 | F10 | [`src/store.rs:281`](https://github.com/zbalint/a2amx/blob/c2e8967/src/store.rs#L281) | Code Duplication | DEBT | A recipient identity type (boot, session) for the queries that now take two strings. Fail scope (whole boot or one recipient) and list scope (all history or one recipient) stay distinct types, since None means different things in each. |
 | F11 | [`src/store.rs:302`](https://github.com/zbalint/a2amx/blob/c2e8967/src/store.rs#L302) | Code Duplication | DEBT | As F10. A cross-boot test pins the scopes first. |
@@ -92,7 +96,7 @@ Each is behaviour-preserving, starts with pins, and takes the usual developer, i
 | F49 | [`tests/emulator_roundtrip.rs:49`](https://github.com/zbalint/a2amx/blob/c2e8967/tests/emulator_roundtrip.rs#L49) | Large Assertion Blocks (Large assertions = 1 block(s)) | DEBT | Compare colour and attribute presence together per sampled cell. |
 | F50 | [`tests/emulator_roundtrip.rs:63`](https://github.com/zbalint/a2amx/blob/c2e8967/tests/emulator_roundtrip.rs#L63) | Large Assertion Blocks (Large assertions = 1 block(s)) | TRADE | Wide glyph, spacer and cursor are one geometry witness. |
 | F51 | [`tests/emulator_roundtrip.rs:75`](https://github.com/zbalint/a2amx/blob/c2e8967/tests/emulator_roundtrip.rs#L75) | Large Assertion Blocks (Large assertions = 1 block(s)) | TRADE | The modes must coexist in one state. |
-| F52 | [`tests/emulator_roundtrip.rs:87`](https://github.com/zbalint/a2amx/blob/c2e8967/tests/emulator_roundtrip.rs#L87) | Large Assertion Blocks (Large assertions = 1 block(s)) | FP | Two negative checks. Probed: the test alone scores 10.00 with no finding; it is reported only beside the other blocks in the file. |
+| F52 | [`tests/emulator_roundtrip.rs:87`](https://github.com/zbalint/a2amx/blob/c2e8967/tests/emulator_roundtrip.rs#L87) | Large Assertion Blocks (Large assertions = 1 block(s)) | FP | Two negative checks. Probed: the test alone scores 10.00 with no finding; it is reported only beside the other blocks in the file. Provisional: reassess after T4, since a clean isolated score does not show that the whole-file rule is wrong. |
 | F53 | [`tests/gateway.rs`](https://github.com/zbalint/a2amx/blob/c2e8967/tests/gateway.rs) | String Heavy Function Arguments | DEBT | A shared conversation fixture (channel, sender, text) for gateway tests; convert to Event at one place, keep raw odd input possible. |
 | F54 | [`tests/gateway_away_tags.rs:125`](https://github.com/zbalint/a2amx/blob/c2e8967/tests/gateway_away_tags.rs#L125) | Code Duplication | DEBT | The away-tags fixture takes over pairing, agent and binding setup; each test keeps its config and literal expectations. |
 | F55 | [`tests/gateway_away_tags.rs:155`](https://github.com/zbalint/a2amx/blob/c2e8967/tests/gateway_away_tags.rs#L155) | Code Duplication | DEBT | As F54. |

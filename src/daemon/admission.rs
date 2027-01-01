@@ -7,7 +7,7 @@ use crate::delivery::{AnyChannel, Channel};
 use crate::harness::Deliver;
 use crate::messaging::{self, code};
 use crate::session::Session;
-use crate::store::{AttemptOutcome, CancelResult, InsertError, Message, NewMessage};
+use crate::store::{AttemptOutcome, BootSession, CancelResult, InsertError, Message, NewMessage};
 use crate::wire::{HumanOutboundMessage, Response};
 
 pub(super) struct Outgoing {
@@ -335,7 +335,7 @@ impl Runtime {
         for _ in 0..self.limits.max_pending_per_recipient {
             let Some(message) = self
                 .store
-                .next_pending(&self.boot, messaging::HUMAN_SESSION)
+                .next_pending(BootSession::new(&self.boot, messaging::HUMAN_SESSION))
                 .await?
             else {
                 return Ok(None);

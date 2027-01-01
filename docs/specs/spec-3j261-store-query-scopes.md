@@ -180,3 +180,25 @@ X5/X6 (the `recipient_session` condition of `next_pending` / `has_earlier_open` 
 X2 (the `sender_session` condition made always true), X3 (the open-state condition of
 `open_system_message` made always true), X4 (the open-state condition of the recipient
 `fail_open` replaced by `state != 'cancelled'`), and the same replacement in the boot arm.
+
+## Review record
+
+Models: architect Claude Sonnet 5.6; consultant Codex; developer Gemini Helium (Medium), one
+model for planning, working and advisor; tester `deepseek-v4.1-flash` (high) on OMP, advisor
+model not stated. BLOCKED cycles: 0. Amendments: 2.
+
+| Found at | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| Draft review | consultant (Codex) | The draft said the store tests were the only place with two-boot rows; a delivery test also opens a store | Claim corrected before lock |
+| Draft review | consultant (Codex) | The draft missed an existing caller in the closed-store test | Added to scope before lock |
+| Implementation | developer (Gemini) | `Low Cohesion` appeared on `src/store.rs`; the architect's probe had changed only the facade, predicted 10.00 and so missed it | Amendment 1: scope types in `src/store/scope.rs` (`cs-driven`, reads as well or better) |
+| Architect review | architect (Claude) | The new pins added a five-argument helper and a 73-line test | Fixed by the developer; the follow-up duplication led to two test fixtures (`engineering`) |
+| Tester pass | tester (DeepSeek) | Five mutants beyond the required list survived: other recipients in `next_pending` and `has_earlier_open`, sender and open state in `open_system_message`, closed states in recipient `fail_open` | Amendment 2: three named tests; the architect reran all five plus the boot arm and two required mutants, all killed |
+| Architect review | architect (Claude) | The architect deleted the tester's plan with the scratch directory before reading it | Not recoverable; the report's mutant list and commands were used |
+
+Accepted as is: `other_boot_earlier_fixture` returns a four-element tuple. It is a test fixture
+with two short callers, and a named struct would add more than it explains. No consultant design
+read of the `cs-driven` tag was done.
+
+Result: `codescene-count.sh` compare of the staged tree against `b51f1a2` goes from 84 to 78
+findings, the six duplication findings of `src/store.rs`, none added.

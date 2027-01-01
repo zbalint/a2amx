@@ -9,7 +9,7 @@ use crate::delivery::{AnyChannel, Channel};
 use crate::harness;
 use crate::messaging::{self, display_duration};
 use crate::session::Session;
-use crate::store::{InsertError, NewMessage};
+use crate::store::{BootSession, InsertError, NewMessage};
 
 use super::Runtime;
 use super::views::{session_activity, session_working};
@@ -179,7 +179,7 @@ impl Runtime {
     ) -> bool {
         match self
             .store
-            .open_system_message(&self.boot, &recipient.id().0, subject)
+            .open_system_message(BootSession::new(&self.boot, &recipient.id().0), subject)
             .await
         {
             Ok(open) => open,
@@ -444,7 +444,11 @@ impl Runtime {
             unchanged_for,
             hold,
         } = observed;
-        let last_message_age = match self.store.last_message_age(&self.boot, &peer.id().0).await {
+        let last_message_age = match self
+            .store
+            .last_message_age(BootSession::new(&self.boot, &peer.id().0))
+            .await
+        {
             Ok(age) => age.map(Duration::from_secs),
             Err(error) => {
                 tracing::error!(

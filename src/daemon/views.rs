@@ -8,7 +8,7 @@ use crate::harness::{self, Deliver, Harness};
 use crate::messaging::{self, MessageState, code};
 use crate::quota;
 use crate::session::Session;
-use crate::store::{self, Message};
+use crate::store::{self, BootSession, ListScope, Message};
 use crate::wire::{
     Activity, AgentSummary, ExplainInfo, HoldInfo, MessageInfo, QuotaInfo, ResetVerdict, Response,
     SessionSummary,
@@ -268,10 +268,11 @@ pub(super) async fn list_messages(
             message: "unknown message state".into(),
         });
     }
-    let rows = runtime
-        .store
-        .list(&runtime.boot, session.as_deref(), filter.flatten())
-        .await?;
+    let scope = match session {
+        Some(session) => ListScope::Recipient(BootSession::new(&runtime.boot, &session)),
+        None => ListScope::AllHistory,
+    };
+    let rows = runtime.store.list(scope, filter.flatten()).await?;
     let mut messages = Vec::with_capacity(rows.len());
     for row in rows {
         messages.push(runtime.message_info(row).await?);
@@ -435,7 +436,10 @@ impl Runtime {
     ) -> anyhow::Result<Option<&'static str>> {
         let queued = self
             .store
-            .has_earlier_open(&self.boot, &message.recipient_session, message.seq)
+            .has_earlier_open(
+                BootSession::new(&self.boot, &message.recipient_session),
+                message.seq,
+            )
             .await?;
         let channel = AnyChannel::for_session(session.clone());
         if session.exit_code().is_some() {

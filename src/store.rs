@@ -94,6 +94,9 @@ pub(crate) enum AttemptOutcome {
     Failed(String),
 }
 
+mod scope;
+pub(crate) use scope::{BootSession, FailScope, ListScope};
+
 #[derive(Clone)]
 pub(crate) struct Store {
     inner: Arc<Inner>,
@@ -246,10 +249,8 @@ impl Store {
         }
     }
 
-    pub(crate) async fn next_pending(&self, boot: &str, session: &str) -> Result<Option<Message>> {
-        let boot = boot.to_owned();
-        let session = session.to_owned();
-        self.run(move |connection, _| next_pending(connection, &boot, &session))
+    pub(crate) async fn next_pending(&self, recipient: BootSession) -> Result<Option<Message>> {
+        self.run(move |connection, _| next_pending(connection, &recipient))
             .await
     }
 
@@ -278,16 +279,9 @@ impl Store {
             .await
     }
 
-    pub(crate) async fn fail_open(
-        &self,
-        boot: &str,
-        session: Option<&str>,
-        detail: &str,
-    ) -> Result<()> {
-        let boot = boot.to_owned();
-        let session = session.map(str::to_owned);
+    pub(crate) async fn fail_open(&self, scope: FailScope, detail: &str) -> Result<()> {
         let detail = detail.to_owned();
-        self.run(move |connection, _| fail_open(connection, &boot, session.as_deref(), &detail))
+        self.run(move |connection, _| fail_open(connection, &scope, &detail))
             .await
     }
 
@@ -301,13 +295,10 @@ impl Store {
 
     pub(crate) async fn list(
         &self,
-        boot: &str,
-        session: Option<&str>,
+        scope: ListScope,
         state: Option<MessageState>,
     ) -> Result<Vec<Message>> {
-        let boot = boot.to_owned();
-        let session = session.map(str::to_owned);
-        self.run(move |connection, _| list(connection, &boot, session.as_deref(), state))
+        self.run(move |connection, _| list(connection, &scope, state))
             .await
     }
 
@@ -319,33 +310,21 @@ impl Store {
 
     pub(crate) async fn open_system_message(
         &self,
-        boot: &str,
-        session: &str,
+        recipient: BootSession,
         subject: &str,
     ) -> Result<bool> {
-        let boot = boot.to_owned();
-        let session = session.to_owned();
         let subject = subject.to_owned();
-        self.run(move |connection, _| open_system_message(connection, &boot, &session, &subject))
+        self.run(move |connection, _| open_system_message(connection, &recipient, &subject))
             .await
     }
 
-    pub(crate) async fn last_message_age(&self, boot: &str, session: &str) -> Result<Option<u64>> {
-        let boot = boot.to_owned();
-        let session = session.to_owned();
-        self.run(move |connection, _| last_message_age(connection, &boot, &session))
+    pub(crate) async fn last_message_age(&self, participant: BootSession) -> Result<Option<u64>> {
+        self.run(move |connection, _| last_message_age(connection, &participant))
             .await
     }
 
-    pub(crate) async fn has_earlier_open(
-        &self,
-        boot: &str,
-        session: &str,
-        seq: i64,
-    ) -> Result<bool> {
-        let boot = boot.to_owned();
-        let session = session.to_owned();
-        self.run(move |connection, _| has_earlier_open(connection, &boot, &session, seq))
+    pub(crate) async fn has_earlier_open(&self, recipient: BootSession, seq: i64) -> Result<bool> {
+        self.run(move |connection, _| has_earlier_open(connection, &recipient, seq))
             .await
     }
 
@@ -542,12 +521,12 @@ fn insert_message(connection: &mut Connection, limits: &Limits, new: NewMessage)
     Ok(sequence)
 }
 
-fn next_pending(connection: &mut Connection, boot: &str, session: &str) -> Result<Option<Message>> {
+fn next_pending(connection: &mut Connection, recipient: &BootSession) -> Result<Option<Message>> {
     let sql = select_messages(
         "WHERE boot = ?1 AND recipient_session = ?2 AND state = 'pending' ORDER BY seq ASC LIMIT 1",
     );
     let mut statement = connection.prepare(&sql)?;
-    let mut rows = statement.query(params![boot, session])?;
+    let mut rows = statement.query(params![recipient.boot, recipient.session])?;
     rows.next()?.map(message_from_row).transpose()
 }
 
@@ -709,36 +688,34 @@ fn reject_attempt(connection: &mut Connection, seq: i64, limit: u32) -> Result<R
     Ok(outcome)
 }
 
-fn fail_open(
-    connection: &mut Connection,
-    boot: &str,
-    session: Option<&str>,
-    detail: &str,
-) -> Result<()> {
+fn fail_open(connection: &mut Connection, scope: &FailScope, detail: &str) -> Result<()> {
     let transaction = connection.transaction()?;
     let timestamp = now() as i64;
-    let changed = match session {
-        Some(session) => transaction.execute(
-            concat!(
-                "UPDATE messages
+    match scope {
+        FailScope::Recipient(recipient) => {
+            transaction.execute(
+                concat!(
+                    "UPDATE messages
                 SET state = 'undeliverable', detail = ?1, updated_at = ?2
               WHERE boot = ?3 AND recipient_session = ?4
                 AND ",
-                is_open_sql!(),
-            ),
-            params![detail, timestamp, boot, session],
-        )?,
-        None => transaction.execute(
-            concat!(
-                "UPDATE messages
+                    is_open_sql!(),
+                ),
+                params![detail, timestamp, recipient.boot, recipient.session],
+            )?;
+        }
+        FailScope::Boot(boot) => {
+            transaction.execute(
+                concat!(
+                    "UPDATE messages
                 SET state = 'undeliverable', detail = ?1, updated_at = ?2
               WHERE boot = ?3 AND ",
-                is_open_sql!(),
-            ),
-            params![detail, timestamp, boot],
-        )?,
-    };
-    let _ = changed;
+                    is_open_sql!(),
+                ),
+                params![detail, timestamp, boot],
+            )?;
+        }
+    }
     transaction.commit()?;
     Ok(())
 }
@@ -781,22 +758,23 @@ fn get(connection: &mut Connection, seq: i64) -> Result<Option<Message>> {
 
 fn list(
     connection: &mut Connection,
-    boot: &str,
-    session: Option<&str>,
+    scope: &ListScope,
     state: Option<MessageState>,
 ) -> Result<Vec<Message>> {
     let state = state.map(MessageState::as_str);
-    // Both tails bind the same three parameters; the None tail keeps `?3` because rusqlite
-    // checks the bind count against the highest index.
-    let tail = match session {
-        Some(_) => {
-            "WHERE boot = ?1 AND recipient_session = ?2 AND (?3 IS NULL OR state = ?3) ORDER BY seq ASC"
-        }
-        None => "WHERE (?3 IS NULL OR state = ?3) ORDER BY seq ASC",
+    let (tail, bound): (&'static str, Vec<&dyn rusqlite::ToSql>) = match scope {
+        ListScope::Recipient(recipient) => (
+            "WHERE boot = ?1 AND recipient_session = ?2 AND (?3 IS NULL OR state = ?3) ORDER BY seq ASC",
+            vec![&recipient.boot, &recipient.session, &state],
+        ),
+        ListScope::AllHistory => (
+            "WHERE (?1 IS NULL OR state = ?1) ORDER BY seq ASC",
+            vec![&state],
+        ),
     };
     let sql = select_messages(tail);
     let mut statement = connection.prepare(&sql)?;
-    let mut rows = statement.query(params![boot, session, state])?;
+    let mut rows = statement.query(bound.as_slice())?;
     let mut messages = Vec::new();
     while let Some(row) = rows.next()? {
         messages.push(message_from_row(row)?);
@@ -826,8 +804,7 @@ fn open_counts(connection: &mut Connection, boot: &str) -> Result<HashMap<String
 
 fn open_system_message(
     connection: &mut Connection,
-    boot: &str,
-    session: &str,
+    recipient: &BootSession,
     subject: &str,
 ) -> Result<bool> {
     let open = connection.query_row(
@@ -844,19 +821,19 @@ fn open_system_message(
             "
         )",
         ),
-        params![boot, session, subject],
+        params![recipient.boot, recipient.session, subject],
         |row| row.get(0),
     )?;
     Ok(open)
 }
 
-fn last_message_age(connection: &mut Connection, boot: &str, session: &str) -> Result<Option<u64>> {
+fn last_message_age(connection: &mut Connection, participant: &BootSession) -> Result<Option<u64>> {
     let updated_at: Option<i64> = connection.query_row(
         "SELECT MAX(updated_at)
            FROM messages
           WHERE boot = ?1
             AND (sender_session = ?2 OR recipient_session = ?2)",
-        params![boot, session],
+        params![participant.boot, participant.session],
         |row| row.get(0),
     )?;
     Ok(updated_at
@@ -865,8 +842,7 @@ fn last_message_age(connection: &mut Connection, boot: &str, session: &str) -> R
 
 fn has_earlier_open(
     connection: &mut Connection,
-    boot: &str,
-    session: &str,
+    recipient: &BootSession,
     seq: i64,
 ) -> Result<bool> {
     let exists = connection.query_row(
@@ -882,7 +858,7 @@ fn has_earlier_open(
                AND seq < ?3
         )",
         ),
-        params![boot, session, seq],
+        params![recipient.boot, recipient.session, seq],
         |row| row.get(0),
     )?;
     Ok(exists)
