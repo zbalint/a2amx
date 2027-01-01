@@ -200,5 +200,9 @@ Accepted as is: `other_boot_earlier_fixture` returns a four-element tuple. It is
 with two short callers, and a named struct would add more than it explains. No consultant design
 read of the `cs-driven` tag was done.
 
+Added after the push: the consultant read `src/store/scope.rs` retrospectively and confirmed the
+tag (`cs-driven`, reads as well or better); they would accept the module without the finding, as
+the one place that shows how failing and listing widen differently.
+
 Result: `codescene-count.sh` compare of the staged tree against `b51f1a2` goes from 84 to 78
 findings, the six duplication findings of `src/store.rs`, none added.
