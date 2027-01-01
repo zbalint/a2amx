@@ -138,3 +138,19 @@ move of code out of `store.rs`, any change in `tests/`.
 | `views.rs` is the only caller of `list` | `rg` over `src` and `tests` | read |
 | A listing with and without a session is pinned across a restart | `tests/broker/limits_and_lifecycle.rs:396-427` | read |
 | The facade change alone clears all six findings (score 10.00) | scratch copy of `store.rs`, facade and types only, `cs check` | probed |
+
+## Amendment 1: the scope types live in `src/store/scope.rs`
+
+Section 2 placed the types in `src/store.rs`. With them there CodeScene reports a new
+`Low Cohesion` finding on that file (8.81); the facade-only probe had not shown it. Move
+`BootSession`, its `new`, `FailScope` and `ListScope`, unchanged, to the new file
+`src/store/scope.rs`, and in `src/store.rs` declare `mod scope;` and
+`pub(crate) use scope::{BootSession, FailScope, ListScope};`. No caller changes.
+
+The module has one job: naming which messages a query covers. It is added to the edit scope of
+section 0. A scratch copy of that shape scores 10.00 for both files (probed on the developer's
+diff). The change is prompted by the finding; the alternative that also clears it, callers
+writing the struct literal without `new`, reads worse.
+
+Acceptance addition: `cs check` reports no finding for `src/store/scope.rs` either, and it is
+staged before the `--index` scan so that the scan sees it.
