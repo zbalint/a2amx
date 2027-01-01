@@ -154,3 +154,29 @@ writing the struct literal without `new`, reads worse.
 
 Acceptance addition: `cs check` reports no finding for `src/store/scope.rs` either, and it is
 staged before the `--index` scan so that the scan sees it.
+
+## Amendment 2: pins for the predicates the mutation pass found unpinned
+
+The required mutants were all killed. Five further mutants survived the store tests, each a gap in
+committed SQL that this change rebinds. Add named tests to `src/store/tests.rs`; no production
+change. Edit scope: that file only.
+
+1. `next_pending` and `has_earlier_open` take only the named recipient's rows. In one boot, insert
+   a row for `session-2`, then two rows for `session-1`. `next_pending` for `session-1` returns the
+   first of its two rows (not `session-2`'s, not the later one), and `has_earlier_open` for
+   `session-1` at that seq is false.
+2. `open_system_message` counts only an open notice from the daemon to that session. With subject
+   `Heartbeat` in one boot, insert: a row from a sender other than `daemon` to `session-1`, a row
+   from `daemon` to `session-2`, and a row from `daemon` to `session-1` that is then cancelled. The
+   answer for `session-1` is false.
+3. `fail_open` leaves finished rows alone, in both scopes. A row for `session-1` finished as
+   `Submitted` and one finished as `Unsubmitted` (through `begin_attempt` and `finish_attempt`)
+   keep their state after `fail_open(Recipient(..))` and after `fail_open(Boot(..))`.
+
+Acceptance: `cargo test --lib store::tests`, `cargo clippy --all-targets -- -D warnings`,
+`cargo fmt --check`; `cs check` reports no finding for `src/store/tests.rs`; no existing test or
+assertion changes. These tests pass on the current code. Each must fail on the mutant it is for:
+X5/X6 (the `recipient_session` condition of `next_pending` / `has_earlier_open` made always true),
+X2 (the `sender_session` condition made always true), X3 (the open-state condition of
+`open_system_message` made always true), X4 (the open-state condition of the recipient
+`fail_open` replaced by `state != 'cancelled'`), and the same replacement in the boot arm.
