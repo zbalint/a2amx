@@ -12,6 +12,9 @@ claimed. Each row says how well it is verified.
 
 ## CodeScene
 
+A fresh review of all 84 findings left at `c2e8967`, ignoring the acceptances below, is in
+[cs-closeout-review.md](cs-closeout-review.md). It awaits the owner.
+
 | # | File and finding | Why it may be a false positive | Recorded in | Verified |
 | --- | --- | --- | --- | --- |
 | 1 | `src/store.rs` async wrappers: Code Duplication at lines 279, 300, 318, 338 | the wrappers differ in the call they forward; a macro would read worse | backlog classification | architect read code and `cs check`, 2026-12-01: holds |
