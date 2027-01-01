@@ -112,3 +112,19 @@ is named and classified.
 | Both block reasons, requeue, receipt, duplicate, foreign, mixed and interleaved cases are pinned | `tests/delivery.rs:452-830`; `tests/broker/reset_stale_draft.rs` checks block and hold | read |
 | Nothing pins that a human prompt keeps the corruption count (`three_corruptions...` submits `hello` only after the cap) | `tests/delivery.rs:832-869`, `src/session.rs` `note_submit` | read |
 | The §2 shape removes the finding, adds none | candidate tree of HEAD plus the §2 production change, `codescene-count.sh` compare 77 to 76 | probed; not compiled. The §3 test shapes scored 10.00 per file (`quota.rs` as first drafted) |
+
+## Amendment 1
+
+The tester pass found three rules of §2 that no test holds, and a doc comment narrower than the
+code. The first two tests of §3 gain these assertions (all pass on the current code):
+
+1. In the error-and-order test: `(none, weekly (40, u64::MAX))` is
+   `quota reset is too far in the future`; and the admin client reporting
+   `(five_hour (101, soon), none)` gets `report_quota needs a session token`, so the role check
+   stays first.
+2. In the bounds test, each attempt also reports `(five_hour (40, before + 691_201), none)`,
+   before the accepted report. When both clock reads match, that reply is
+   `quota reset is too far in the future`. Nothing is asserted about it in any other attempt.
+
+In `src/daemon/reports.rs` the comment on `Paste::Corrupted` reads: "Envelopes that were altered,
+or mixed with other text or with each other." Nothing else changes; §5 applies again.
