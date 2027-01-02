@@ -37,6 +37,7 @@ use omp_usage::OmpUsage;
 use registry::Sessions;
 use remote::Leases;
 pub(crate) use reports::record_receipt;
+pub use reports::validate_quota_windows;
 use serve::response;
 use trust::session_id;
 const ACTIVITY_QUIET: Duration = Duration::from_secs(10);

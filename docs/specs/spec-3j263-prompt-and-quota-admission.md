@@ -133,7 +133,7 @@ or mixed with other text or with each other." Nothing else changes; §5 applies 
 
 Models: architect Claude Sonnet 5.6; consultant Codex (GPT-6, as it reported); developer Gemini
 Helium (Medium), one model for planning, working and advisor; tester `deepseek-v4.1-flash` (high)
-on OMP, advisor model not exposed. BLOCKED cycles: 0. Amendments: 1.
+on OMP, advisor model not exposed. BLOCKED cycles: 0. Amendments: 2.
 
 | Found at | By | Problem | Resolution |
 | --- | --- | --- | --- |
@@ -144,6 +144,7 @@ on OMP, advisor model not exposed. BLOCKED cycles: 0. Amendments: 1.
 | Tester pass | tester (DeepSeek) | Skipping the reset check of the weekly window passed every test | Amendment 1 |
 | Tester pass | tester (DeepSeek) | Validating the windows before the role check passed every test | Amendment 1 |
 | Tester pass | tester (DeepSeek) | The `Paste::Corrupted` comment left out a single altered envelope | Amendment 1 |
+| After the push | the owner's assistant, model not known | The same-second bounds test, proposed by the consultant and accepted by the architect at lock, fails on a stalled machine | Amendment 2, fixed in the commit that adds this row |
 
 Design read (consultant, before lock): `Paste` with `Paste::classify`, and
 `validate_quota_windows`, are `engineering`.

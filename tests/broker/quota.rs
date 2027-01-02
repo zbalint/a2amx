@@ -206,8 +206,36 @@ async fn quota_window_errors_name_the_rule_and_keep_check_order() {
     daemon.shutdown().await.unwrap();
 }
 
+#[test]
+fn quota_window_bounds_are_inclusive() {
+    let now = 1_000_000;
+    assert_eq!(
+        a2amx::daemon::validate_quota_windows(
+            [window(100, now + 691_200), window(100, now + 691_200)],
+            now,
+        ),
+        Ok(())
+    );
+    assert_eq!(
+        a2amx::daemon::validate_quota_windows([window(101, now), None], now),
+        Err("quota left must be at most 100")
+    );
+    assert_eq!(
+        a2amx::daemon::validate_quota_windows([window(40, now + 691_201), None], now),
+        Err("quota reset is too far in the future")
+    );
+    assert_eq!(
+        a2amx::daemon::validate_quota_windows([None, window(40, now + 691_201)], now),
+        Err("quota reset is too far in the future")
+    );
+    assert_eq!(
+        a2amx::daemon::validate_quota_windows([window(40, u64::MAX), None], u64::MAX - 1),
+        Ok(())
+    );
+}
+
 #[tokio::test]
-async fn quota_window_bounds_are_inclusive() {
+async fn quota_report_at_the_reset_limit_is_accepted() {
     let (dir, daemon) = common::start_daemon().await;
     let mut admin = Client::connect(dir.path()).await.unwrap();
     let (_, _, mut claude) = session(
@@ -217,26 +245,10 @@ async fn quota_window_bounds_are_inclusive() {
         Harness::Claude,
     )
     .await;
-
-    let mut same_second = false;
-    for _ in 0..5 {
-        let before = unix_now();
-        let at_limit = before + 691_200;
-        let past_limit = report(&mut claude, window(40, before + 691_201), None).await;
-        let reply = report(&mut claude, window(100, at_limit), window(100, at_limit)).await;
-        let after = unix_now();
-        assert_eq!(reply, Response::Ok);
-        if before == after {
-            assert_eq!(
-                past_limit,
-                Response::Error {
-                    message: "quota reset is too far in the future".into(),
-                }
-            );
-            same_second = true;
-            break;
-        }
-    }
-    assert!(same_second, "no attempt completed within the same second");
+    let at_limit = unix_now() + 691_200;
+    assert_eq!(
+        report(&mut claude, window(100, at_limit), window(100, at_limit)).await,
+        Response::Ok
+    );
     daemon.shutdown().await.unwrap();
 }

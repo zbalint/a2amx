@@ -61,7 +61,10 @@ impl Paste {
 }
 
 /// Refuses a quota report whose windows are out of range.
-fn validate_quota_windows(windows: [Option<QuotaWindow>; 2], now: u64) -> Result<(), &'static str> {
+pub fn validate_quota_windows(
+    windows: [Option<QuotaWindow>; 2],
+    now: u64,
+) -> Result<(), &'static str> {
     let latest = now.saturating_add(8 * 24 * 60 * 60);
     for window in windows.into_iter().flatten() {
         if window.left > 100 {
