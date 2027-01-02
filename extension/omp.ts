@@ -107,80 +107,152 @@ function parseStderr(state, chunk) {
   state.stderrTail = Buffer.concat([state.stderrTail, Buffer.from(chunk)]).subarray(-2048);
 }
 
-export default function a2amxExtension(pi) {
-  let ctx = null;
-  let initialized = false;
-  let shuttingDown = false;
-  let bridge = null;
-  let bridgeReady = false;
-  let respawnTimer = null;
-  let pollTimer = null;
-  let lastState = null;
-  let lastSentAt = 0;
-  let backoff = 300;
-  let failedStarts = 0;
-  let lastStderrLine = "";
-  let nextRequestId = 1;
-  let delivering = false;
-  let deferredReceipts = [];
-  let drainingReceipts = false;
-  const pendingCalls = new Map();
+function createReceipts({ send, report, pi, isMain, isIdle }) {
   const fifo = [];
   const late = [];
-  const notified = new Set();
+  let deferred = [];
+  let delivering = false;
+  let draining = false;
 
-  function isMainSession() {
-    return ctx?.agent?.kind === "main";
+  function sendReceipt(id) {
+    send({ type: "receipt", id });
   }
 
-  function notifyOnce(reason, message) {
-    if (notified.has(reason)) return;
-    notified.add(reason);
-    ctx.ui.notify(message, "error");
-  }
-
-  function safeDraft() {
-    if (typeof ctx?.ui?.getEditorText !== "function") return false;
+  function drain() {
+    if (delivering || draining) return;
+    draining = true;
     try {
-      const text = ctx.ui.getEditorText();
-      return typeof text === "string" && text.trim() !== "";
-    } catch {
-      return false;
+      while (fifo.length > 0 && deferred.length > 0) {
+        const index = deferred.indexOf(fifo[0].envelope);
+        if (index < 0) break;
+        const entry = fifo.shift();
+        deferred.splice(index, 1);
+        sendReceipt(entry.id);
+        report(false);
+      }
+    } finally {
+      draining = false;
     }
   }
 
-  function isCurrentBridge(state) {
-    return state !== null && bridge === state && !state.finished && !state.processError;
+  function takeLate(text) {
+    const index = late.findIndex(
+      (entry) => entry.envelope === text && Date.now() - entry.droppedAt < 120000,
+    );
+    if (index < 0) return false;
+    const [entry] = late.splice(index, 1);
+    sendReceipt(entry.id);
+    report(false);
+    return true;
   }
 
-  function sendFrame(state, frame) {
-    if (!isCurrentBridge(state) || !state.child.stdin) return false;
+  function defer(text) {
+    const expected = fifo.length > 0 ? fifo[0].envelope : delivering.envelope;
+    if (text === expected) {
+      deferred.push(text);
+    }
+  }
+
+  function handleReceiptText(text) {
+    if (text === null) return;
+    const isHead = fifo.length > 0 && text === fifo[0].envelope;
+    if (!isHead && takeLate(text)) return;
+    if (delivering) {
+      defer(text);
+      return;
+    }
+    if (!isHead) return;
+    const entry = fifo.shift();
+    sendReceipt(entry.id);
+    report(false);
+    drain();
+  }
+
+  function handleMessageEnd(event) {
+    if (!isMain()) return;
+    handleReceiptText(receiptText(event?.message));
+  }
+
+  function dropHead(now) {
+    const entry = fifo.shift();
+    late.push({ id: entry.id, envelope: entry.envelope, droppedAt: now });
+    drain();
+  }
+
+  function dropSeenPending(now) {
+    if (fifo[0]?.sawPending) {
+      dropHead(now);
+    }
+  }
+
+  function dropTimedOut(now) {
+    // shortcut: fixed 120 s grace for changed message_end events; late receipts share that ceiling.
+    while (fifo.length > 0 && now - fifo[0].at > 120000) {
+      dropHead(now);
+    }
+  }
+
+  function expire(now, hasPending) {
+    if (hasPending && fifo.length > 0) fifo[0].sawPending = true;
+    if (delivering || hasPending) return;
+    dropSeenPending(now);
+    dropTimedOut(now);
+  }
+
+  function pruneLate(now) {
+    while (late.length > 0 && now - late[0].droppedAt >= 120000) late.shift();
+  }
+
+  function forgetLate() {
+    late.length = 0;
+  }
+
+  function deliver(frame) {
+    if (!isMain()) return;
+    const envelope = frame.envelope;
+    const idle = isIdle();
+    delivering = { envelope, id: frame.id };
     try {
-      state.child.stdin.write(`${JSON.stringify(frame)}\n`);
-      return true;
+      pi.sendUserMessage(
+        envelope,
+        // aside: lands at the next step boundary without interrupting the tool batch. followUp
+        // waits for the turn to end, which a long goal-style turn never does, and a user
+        // interrupt then clears it.
+        idle ? { attribution: "agent" } : { deliverAs: "aside", attribution: "agent" },
+      );
     } catch (error) {
-      recordBridgeError(state, error);
-      return false;
+      delivering = false;
+      deferred = deferred.filter((text) =>
+        fifo.some((entry) => entry.envelope === text),
+      );
+      const reason = String(error?.message ?? error).slice(0, 200);
+      send({ type: "nack", id: frame.id, reason });
+      drain();
+      return;
     }
+    fifo.push({ id: frame.id, envelope, at: Date.now(), sawPending: false });
+    send({ type: "ack", id: frame.id });
+    report(true);
+    delivering = false;
+    drain();
   }
 
-  function stopPoll() {
-    if (pollTimer !== null) {
-      clearInterval(pollTimer);
-      pollTimer = null;
-    }
-  }
+  return {
+    deliver,
+    handleMessageEnd,
+    expire,
+    pruneLate,
+    forgetLate,
+    queueLength: () => fifo.length,
+    isDelivering: () => Boolean(delivering),
+  };
+}
 
-  function startPoll() {
-    if (pollTimer !== null || !bridgeReady) return;
-    // shortcut: OMP has no editor-change event; use one if it gains it.
-    pollTimer = setInterval(() => {
-      if (bridgeReady) reportState(false);
-    }, 500);
-    pollTimer.unref?.();
-  }
+function createToolCalls({ send, isReady }) {
+  let nextRequestId = 1;
+  const pendingCalls = new Map();
 
-  function rejectPendingCalls() {
+  function rejectAll() {
     for (const [id, call] of pendingCalls) {
       pendingCalls.delete(id);
       clearTimeout(call.timer);
@@ -188,12 +260,7 @@ export default function a2amxExtension(pi) {
     }
   }
 
-  function stopBridgeWork() {
-    stopPoll();
-    rejectPendingCalls();
-  }
-
-  function handleMcpResponse(response) {
+  function handleResponse(response) {
     if (!response) return;
     const id = response.id;
     const call = pendingCalls.get(id);
@@ -212,98 +279,88 @@ export default function a2amxExtension(pi) {
     call.resolve({ content: result?.content });
   }
 
-  function sendReceipt(id) {
-    const state = bridge;
-    if (state) sendFrame(state, { type: "receipt", id });
+  function execute(name, params) {
+    if (!isReady()) {
+      throw new Error("A2AMX is not connected");
+    }
+    const argumentsObject = { ...params };
+    delete argumentsObject.i;
+    const id = nextRequestId;
+    nextRequestId += 1;
+    const { promise, resolve, reject } = Promise.withResolvers();
+    const timer = setTimeout(() => {
+      pendingCalls.delete(id);
+      reject(new Error("A2AMX did not answer in time"));
+    }, 60000);
+    pendingCalls.set(id, { resolve, reject, timer });
+    if (
+      !send({
+        type: "mcp",
+        request: {
+          jsonrpc: "2.0",
+          id,
+          method: "tools/call",
+          params: { name, arguments: argumentsObject },
+        },
+      })
+    ) {
+      pendingCalls.delete(id);
+      clearTimeout(timer);
+      reject(new Error("A2AMX connection lost"));
+    }
+    return promise;
   }
 
-  function drainDeferredReceipts() {
-    if (delivering || drainingReceipts) return;
-    drainingReceipts = true;
-    try {
-      while (fifo.length > 0 && deferredReceipts.length > 0) {
-        const index = deferredReceipts.indexOf(fifo[0].envelope);
-        if (index < 0) break;
-        const entry = fifo.shift();
-        deferredReceipts.splice(index, 1);
-        sendReceipt(entry.id);
-        reportState(false);
+  function register(pi, notifyOnce) {
+    if (typeof pi?.registerTool !== "function") return;
+    for (const tool of TOOLS) {
+      try {
+        pi.registerTool({
+          name: tool.name,
+          label: tool.name,
+          description: tool.description,
+          parameters: tool.inputSchema,
+          execute: (_toolCallId, params) => execute(tool.name, params),
+        });
+      } catch (error) {
+        notifyOnce(
+          `register_tool:${tool.name}`,
+          String(error?.message ?? error),
+        );
       }
-    } finally {
-      drainingReceipts = false;
     }
   }
 
-  function takeLateReceipt(text) {
-    const index = late.findIndex(
-      (entry) => entry.envelope === text && Date.now() - entry.droppedAt < 120000,
-    );
-    if (index < 0) return false;
-    const [entry] = late.splice(index, 1);
-    sendReceipt(entry.id);
-    reportState(false);
-    return true;
-  }
+  return { register, handleResponse, rejectAll };
+}
 
-  function deferReceipt(text) {
-    const expected = fifo.length > 0 ? fifo[0].envelope : delivering.envelope;
-    if (text === expected) {
-      deferredReceipts.push(text);
-    }
-  }
+function createStateReports({ receipts, send, isReady, getContext }) {
+  let pollTimer = null;
+  let lastState = null;
+  let lastSentAt = 0;
 
-  function handleReceiptText(text) {
-    if (text === null) return;
-    const isHead = fifo.length > 0 && text === fifo[0].envelope;
-    if (!isHead && takeLateReceipt(text)) return;
-    if (delivering) {
-      deferReceipt(text);
-      return;
-    }
-    if (!isHead) return;
-    const entry = fifo.shift();
-    sendReceipt(entry.id);
-    reportState(false);
-    drainDeferredReceipts();
-  }
-
-  function handleMessageEnd(event) {
-    if (!isMainSession()) return;
-    handleReceiptText(receiptText(event?.message));
-  }
-
-  function dropHeadForLateReceipt(now) {
-    const entry = fifo.shift();
-    late.push({ id: entry.id, envelope: entry.envelope, droppedAt: now });
-    drainDeferredReceipts();
-  }
-
-  function pruneLate(now) {
-    while (late.length > 0 && now - late[0].droppedAt >= 120000) late.shift();
-  }
-
-  function expireReceipts(now, hasPending) {
-    if (hasPending && fifo.length > 0) fifo[0].sawPending = true;
-    if (delivering || hasPending) return;
-    if (fifo[0]?.sawPending) {
-      dropHeadForLateReceipt(now);
-    }
-    // shortcut: fixed 120 s grace for changed message_end events; late receipts share that ceiling.
-    while (fifo.length > 0 && now - fifo[0].at > 120000) {
-      dropHeadForLateReceipt(now);
+  function safeDraft() {
+    const ctx = getContext();
+    if (typeof ctx?.ui?.getEditorText !== "function") return false;
+    try {
+      const text = ctx.ui.getEditorText();
+      return typeof text === "string" && text.trim() !== "";
+    } catch {
+      return false;
     }
   }
 
   function currentValue(idle, hasPending) {
+    const queue = receipts.queueLength();
     const value = {
       idle,
-      pending: fifo.length > 0 || hasPending,
+      pending: queue > 0 || hasPending,
       draft: safeDraft(),
-      queue: fifo.length,
+      queue,
       host_pending: hasPending === true,
     };
     try {
-      const provider = ctx?.model?.provider;
+      const provider = getContext()?.model?.provider;
       if (typeof provider === "string") value.provider = provider;
     } catch {
       // OMP can unload the model while changing sessions; omit provider until it is available.
@@ -311,59 +368,78 @@ export default function a2amxExtension(pi) {
     return value;
   }
 
-  function canReport(state, force) {
-    return bridgeReady && isCurrentBridge(state) && (!delivering || force);
-  }
-
   function isUnchanged(value, now) {
     return lastState !== null && sameState(lastState, value) && now - lastSentAt < KEEPALIVE_MS;
   }
 
-  function reportState(force) {
+  function report(force) {
     const now = Date.now();
-    pruneLate(now);
-    const state = bridge;
-    if (!canReport(state, force)) return;
+    receipts.pruneLate(now);
+    if (!isReady()) return;
+    if (receipts.isDelivering() && !force) return;
 
-    const idle = ctx.isIdle();
-    const hasPending = ctx.hasPendingMessages();
-    expireReceipts(now, hasPending);
+    const idle = getContext().isIdle();
+    const hasPending = getContext().hasPendingMessages();
+    receipts.expire(now, hasPending);
 
     const value = currentValue(idle, hasPending);
     if (!force && isUnchanged(value, now)) return;
-    if (!sendFrame(state, { type: "state", ...value })) return;
+    if (!send({ type: "state", ...value })) return;
     lastState = value;
     lastSentAt = now;
   }
 
-  function handleDeliver(frame) {
-    if (!isMainSession()) return;
-    const envelope = frame.envelope;
-    const idle = ctx.isIdle();
-    delivering = { envelope, id: frame.id };
-    try {
-      pi.sendUserMessage(
-        envelope,
-        // aside: lands at the next step boundary without interrupting the tool batch. followUp
-        // waits for the turn to end, which a long goal-style turn never does, and a user
-        // interrupt then clears it.
-        idle ? { attribution: "agent" } : { deliverAs: "aside", attribution: "agent" },
-      );
-    } catch (error) {
-      delivering = false;
-      deferredReceipts = deferredReceipts.filter((text) =>
-        fifo.some((entry) => entry.envelope === text),
-      );
-      const reason = String(error?.message ?? error).slice(0, 200);
-      sendFrame(bridge, { type: "nack", id: frame.id, reason });
-      drainDeferredReceipts();
-      return;
+  function forget() {
+    lastState = null;
+  }
+
+  function stopPoll() {
+    if (pollTimer !== null) {
+      clearInterval(pollTimer);
+      pollTimer = null;
     }
-    fifo.push({ id: frame.id, envelope, at: Date.now(), sawPending: false });
-    sendFrame(bridge, { type: "ack", id: frame.id });
-    reportState(true);
-    delivering = false;
-    drainDeferredReceipts();
+  }
+
+  function startPoll() {
+    if (pollTimer !== null || !isReady()) return;
+    // shortcut: OMP has no editor-change event; use one if it gains it.
+    pollTimer = setInterval(() => {
+      if (isReady()) report(false);
+    }, 500);
+    pollTimer.unref?.();
+  }
+
+  return { startPoll, stopPoll, report, forget };
+}
+
+function createBridge(hooks) {
+  let shuttingDown = false;
+  let bridge = null;
+  let bridgeReady = false;
+  let respawnTimer = null;
+  let backoff = 300;
+  let failedStarts = 0;
+  let lastStderrLine = "";
+  let helloMissing = [];
+  let helloVersion = "unknown";
+
+  function isCurrentBridge(state) {
+    return state !== null && bridge === state && !state.finished && !state.processError;
+  }
+
+  function isReady() {
+    return bridgeReady && isCurrentBridge(bridge);
+  }
+
+  function sendFrame(state, frame) {
+    if (!isCurrentBridge(state) || !state.child.stdin) return false;
+    try {
+      state.child.stdin.write(`${JSON.stringify(frame)}\n`);
+      return true;
+    } catch (error) {
+      recordBridgeError(state, error);
+      return false;
+    }
   }
 
   function handleReady(state) {
@@ -371,9 +447,7 @@ export default function a2amxExtension(pi) {
     bridgeReady = true;
     failedStarts = 0;
     backoff = 300;
-    lastState = null;
-    startPoll();
-    reportState(true);
+    hooks.onReady();
   }
 
   function handleRefused(state, reason) {
@@ -384,14 +458,14 @@ export default function a2amxExtension(pi) {
       state.final = true;
     }
     bridgeReady = false;
-    stopBridgeWork();
+    hooks.onRefused();
     if (!duplicate) {
       const [key, message] = refusalNotice(reason);
-      notifyOnce(key, message);
+      hooks.notifyOnce(key, message);
     }
   }
 
-  function handleBridgeFrame(state, frame) {
+  function handleFrame(state, frame) {
     if (!isCurrentBridge(state) || typeof frame?.type !== "string") return;
     if (frame.type === "ready") {
       handleReady(state);
@@ -402,11 +476,11 @@ export default function a2amxExtension(pi) {
       return;
     }
     if (frame.type === "deliver") {
-      handleDeliver(frame);
+      hooks.onDeliver(frame);
       return;
     }
     if (frame.type === "mcp") {
-      handleMcpResponse(frame.response);
+      hooks.onMcp(frame.response);
     }
   }
 
@@ -425,7 +499,7 @@ export default function a2amxExtension(pi) {
         recordBridgeError(state, error);
         return;
       }
-      handleBridgeFrame(state, frame);
+      handleFrame(state, frame);
     }
   }
 
@@ -433,7 +507,7 @@ export default function a2amxExtension(pi) {
     failedStarts += 1;
     if (failedStarts < 10) return;
     const line = lastStderrLine;
-    notifyOnce(
+    hooks.notifyOnce(
       "cannot_reach_daemon",
       `A2AMX cannot reach its daemon (${line}); still retrying.`,
     );
@@ -460,12 +534,11 @@ export default function a2amxExtension(pi) {
       lastStderrLine = errorTail(error);
     }
     bridgeReady = false;
-    late.length = 0;
-    stopBridgeWork();
+    hooks.onError();
     try {
       state.child.kill();
-    } catch (error) {
-      lastStderrLine = errorTail(error);
+    } catch (killError) {
+      lastStderrLine = errorTail(killError);
     }
   }
 
@@ -478,9 +551,7 @@ export default function a2amxExtension(pi) {
     if (bridge !== state) return;
     bridge = null;
     bridgeReady = false;
-    lastState = null;
-    late.length = 0;
-    stopBridgeWork();
+    hooks.onClose();
     if (shuttingDown || state.final) return;
 
     if (!wantsRespawn(state, code, signal)) return;
@@ -516,7 +587,7 @@ export default function a2amxExtension(pi) {
     };
     bridge = state;
     bridgeReady = false;
-    lastState = null;
+    hooks.onSpawned();
 
     child.stdout.setEncoding("utf8");
     child.stdout.on("data", (chunk) => parseStdout(state, chunk));
@@ -533,61 +604,6 @@ export default function a2amxExtension(pi) {
       omp_version: helloVersion,
       missing: helloMissing,
     });
-  }
-
-  let helloMissing = [];
-  let helloVersion = "unknown";
-
-  function registerTools() {
-    if (typeof pi?.registerTool !== "function") return;
-    for (const tool of TOOLS) {
-      try {
-        pi.registerTool({
-          name: tool.name,
-          label: tool.name,
-          description: tool.description,
-          parameters: tool.inputSchema,
-          execute: (toolCallId, params) => executeTool(tool.name, params),
-        });
-      } catch (error) {
-        notifyOnce(
-          `register_tool:${tool.name}`,
-          String(error?.message ?? error),
-        );
-      }
-    }
-  }
-
-  function executeTool(name, params) {
-    if (!bridgeReady || !isCurrentBridge(bridge)) {
-      throw new Error("A2AMX is not connected");
-    }
-    const argumentsObject = { ...params };
-    delete argumentsObject.i;
-    const id = nextRequestId;
-    nextRequestId += 1;
-    const { promise, resolve, reject } = Promise.withResolvers();
-    const timer = setTimeout(() => {
-      pendingCalls.delete(id);
-      reject(new Error("A2AMX did not answer in time"));
-    }, 60000);
-    pendingCalls.set(id, { resolve, reject, timer });
-    if (
-      !sendFrame(bridge, {
-        type: "mcp",
-        request: {
-          jsonrpc: "2.0",
-          id,
-          method: "tools/call",
-          params: { name, arguments: argumentsObject },
-        },
-      })
-    ) {
-      pendingCalls.delete(id);
-      clearTimeout(timer);
-      reject(new Error("A2AMX connection lost"));
-    }
-    return promise;
   }
 
   function endBridge(state) {
@@ -607,27 +623,99 @@ export default function a2amxExtension(pi) {
     }, 1000);
   }
 
+  function start(missing, version) {
+    helloMissing = missing;
+    helloVersion = version;
+    spawnBridge();
+  }
+
   function shutdown() {
-    if (!isMainSession()) return;
     shuttingDown = true;
-    late.length = 0;
     if (respawnTimer !== null) {
       clearTimeout(respawnTimer);
       respawnTimer = null;
     }
-    stopBridgeWork();
-    const state = bridge;
     bridgeReady = false;
+    hooks.onShutdown();
+    const state = bridge;
     if (!state || state.finished) return;
     endBridge(state);
   }
 
-  pi.on("session_start", (_event, sessionContext) => {
-    if (sessionContext?.agent?.kind !== "main") return;
-    ctx = sessionContext;
-    if (initialized) return;
-    initialized = true;
+  return {
+    start,
+    send: (frame) => sendFrame(bridge, frame),
+    shutdown,
+    isReady,
+  };
+}
 
+export default function a2amxExtension(pi) {
+  let ctx = null;
+  let initialized = false;
+  const notified = new Set();
+  let reports;
+
+  function isMainSession() {
+    return ctx?.agent?.kind === "main";
+  }
+
+  function notifyOnce(reason, message) {
+    if (notified.has(reason)) return;
+    notified.add(reason);
+    ctx.ui.notify(message, "error");
+  }
+
+  const receipts = createReceipts({
+    send: (frame) => bridge.send(frame),
+    report: (force) => reports.report(force),
+    pi,
+    isMain: isMainSession,
+    isIdle: () => ctx.isIdle(),
+  });
+  const tools = createToolCalls({
+    send: (frame) => bridge.send(frame),
+    isReady: () => bridge.isReady(),
+  });
+  const bridge = createBridge({
+    notifyOnce,
+    onSpawned: () => reports.forget(),
+    onReady: () => {
+      reports.forget();
+      reports.startPoll();
+      reports.report(true);
+    },
+    onRefused: () => {
+      reports.stopPoll();
+      tools.rejectAll();
+    },
+    onError: () => {
+      receipts.forgetLate();
+      reports.stopPoll();
+      tools.rejectAll();
+    },
+    onClose: () => {
+      reports.forget();
+      receipts.forgetLate();
+      reports.stopPoll();
+      tools.rejectAll();
+    },
+    onShutdown: () => {
+      receipts.forgetLate();
+      reports.stopPoll();
+      tools.rejectAll();
+    },
+    onDeliver: (frame) => receipts.deliver(frame),
+    onMcp: (response) => tools.handleResponse(response),
+  });
+  reports = createStateReports({
+    receipts,
+    send: (frame) => bridge.send(frame),
+    isReady: () => bridge.isReady(),
+    getContext: () => ctx,
+  });
+
+  function startSession(sessionContext) {
     const missingEnv = missingEnvironmentName(process.env || {});
     if (missingEnv !== undefined) {
       notifyOnce(
@@ -637,17 +725,29 @@ export default function a2amxExtension(pi) {
       return;
     }
 
-    helloMissing = missingApis(pi, sessionContext);
-    helloVersion = String(pi?.pi?.VERSION ?? "unknown");
-    registerTools();
-    spawnBridge();
-  });
+    const helloMissing = missingApis(pi, sessionContext);
+    const helloVersion = String(pi?.pi?.VERSION ?? "unknown");
+    tools.register(pi, notifyOnce);
+    bridge.start(helloMissing, helloVersion);
+  }
+
+  function handleSessionStart(_event, sessionContext) {
+    if (sessionContext?.agent?.kind !== "main") return;
+    ctx = sessionContext;
+    if (initialized) return;
+    initialized = true;
+    startSession(sessionContext);
+  }
+
+  pi.on("session_start", handleSessionStart);
 
   for (const eventName of ["agent_start", "agent_end", "turn_start", "turn_end"]) {
     pi.on(eventName, () => {
-      if (isMainSession()) reportState(false);
+      if (isMainSession()) reports.report(false);
     });
   }
-  pi.on("message_end", handleMessageEnd);
-  pi.on("session_shutdown", shutdown);
+  pi.on("message_end", receipts.handleMessageEnd);
+  pi.on("session_shutdown", () => {
+    if (isMainSession()) bridge.shutdown();
+  });
 }

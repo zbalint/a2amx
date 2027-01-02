@@ -123,3 +123,29 @@ while delivering; keep the first session context. Each survivor is named and cla
 | §3 describes the current code | `extension/omp.ts` | read |
 | A second main `session_start` replaces the context before the `initialized` guard | `extension/omp.ts:625-629` | read |
 | The baseline wrapper passes with Node required | `A2AMX_REQUIRE_NODE=1 cargo test --test omp_extension` | probed |
+
+## Review record
+
+Models: architect Claude Sonnet 5.6; consultant Codex (GPT-6); developer Antigravity Gemini Helium
+(Medium), one model; tester OMP opencode-go/deepseek-v4.1-flash (high). BLOCKED/amend cycles: 0.
+
+| found at | by | problem | resolution |
+| --- | --- | --- | --- |
+| draft review | consultant | §4 asked tests for effects no test can see; wiring constraints, some rules and mutants were missing | fixed before lock |
+| implementation | architect | six mutants were counted as killed on a run timeout | a timeout is not a kill; the tester reran them |
+| implementation | developer | a CodeScene finding on the new test file was first called a parser artifact; CodeScene adds up the parameters of nested callbacks | test split in two |
+| tester pass | tester | the tool registration had moved before the hello fields were computed | old order restored |
+| tester pass | tester | the state report read the session context once; the old code read it at each use | old reads restored |
+| tester pass | tester | five observable rules on the delivery path had surviving mutants (poll stop on refusal, one stale head at a time, force and readiness, tool calls after and during refusal); two had been called unobservable | five tests |
+| tester pass | tester | one test name claimed a guard it did not pin | renamed |
+| tester pass | tester | not rejecting pending calls on close only failed by test timeout | a test with a bounded wait (architect) |
+| tester pass | tester | full suite: `confine::reset_through_a_session_token_keeps_the_confinement_of_the_target` failed under load with `screen not ready`, passed alone | not part of this change; fixed separately |
+| architect review | architect | no test saw a second main `session_start` registering the tools again, or `session_shutdown` while the stored context is not main | one assertion and one test (architect); both mutants then fail |
+| architect review | architect | the developer deleted the whole spec scratch folder, with the tester's plan in it, before the architect had read the plan | recorded; the tester's report carries the results |
+
+Surviving mutants: keeping late entries on a bridge error is equivalent (the close that follows
+clears them); handling a stale child frame has no seam, and not clearing the respawn timer on
+shutdown is unobservable through the public seam (both in the debt ledger). Design tag: engineering
+(four owners for state that was shared by about 20 bindings; the two CodeScene methods alone could
+have been split without it).
+

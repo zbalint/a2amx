@@ -43,6 +43,7 @@ Each is behaviour-preserving, starts with pins, and takes the usual developer, i
 - S2 (spec 3j262): F09 fixed.
 - S3 (spec 3j263): F04 fixed.
 - S4 (spec 3j264): F06 and F16 fixed; F08 reclassified TRADE.
+- S5 (spec 3j265): F01, F02 and F03 fixed.
 
 ## Inventory
 
