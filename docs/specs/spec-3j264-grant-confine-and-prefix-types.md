@@ -126,3 +126,17 @@ Adding the §4 tests to `tests/team/confine_config.rs` gives it a `Low Cohesion`
 forbids. The §4 tests are one subject, the confine lists: they move to a new module
 `tests/team/confine_lists.rs`, declared in `tests/team/main.rs`. Both files join the scope.
 `tests/team/confine_config.rs` returns to its previous content. The moved tests do not change.
+
+## Amendment 2
+
+The mutation pass found two §3 rules that no test holds. Add named tests to
+`tests/team/confine_lists.rs`; no production change. Both pass on unchanged source.
+
+- The 4096-byte limit applies to `hide`, `unhide`, `grants` and `keep_env` too: one 4097-byte entry
+  in each gives `session worker: <label> entry exceeds 4096 bytes: <entry>` (debug-quoted).
+- The path-syntax check covers `write`, `hide` and `unhide` only: `keep_env = ['']` parses and is
+  kept as given, and `grants = ['']` fails with the unknown-grant message of `grant::validate`,
+  pinned as the full literal unchanged source gives, not with `grants entry is empty`.
+
+Mutants that must be killed: the length check applied to `write` only; the syntax loop also taking
+`Grants`; the syntax loop also taking `KeepEnv`.
