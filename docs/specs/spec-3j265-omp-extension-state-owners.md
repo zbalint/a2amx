@@ -149,3 +149,21 @@ shutdown is unobservable through the public seam (both in the debt ledger). Desi
 (four owners for state that was shared by about 20 bindings; the two CodeScene methods alone could
 have been split without it).
 
+
+## Amendment 1: the new tests pass the Sonar gate
+
+The pre-push scan failed on the new test file: four tests with no explicit assertion (S2699) and
+3.9 % duplicated new lines. Test code only; `extension/omp.ts` does not change.
+
+**Scope added:** `tests/omp_extension/harness.mjs` and, only to import what moves there,
+`tests/omp_extension/lifecycle_tools.test.mjs`.
+
+- The `connected` and `ready` helpers, copied from `lifecycle_tools.test.mjs`, move to `harness.mjs`
+  and both files import them. Their behavior does not change.
+- The two tests that watch a pending tool call (on refusal and on close) share one helper for it
+  in `state_owners.test.mjs`.
+- The four tests that only await a frame assert on what they received.
+
+**Acceptance:** the same test names and count pass; `A2AMX_REQUIRE_NODE=1 cargo test --test
+omp_extension` passes; `cs check` reports nothing on the three `.mjs` files; no existing assertion
+changes.
