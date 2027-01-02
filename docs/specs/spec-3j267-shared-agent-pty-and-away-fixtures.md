@@ -91,3 +91,12 @@ above, any assertion or expected value.
 | `Gateway::new` takes a path and two ids, so the gateway can be built before pairing | `tests/common/gateway_stack.rs:68-75` | read |
 | `Stack::agent` may be called once per stack | `tests/common/gateway_stack.rs:48-49` | read |
 | `spawn_inner` has two callers, both in `pty.rs` | `rg 'spawn_inner' tests` | probed |
+
+## Amendment 1: two duplication warnings stay
+
+With the §4 shape, `cs check` still reports `Code Duplication` for the while-away and the send-only
+test in `tests/gateway_away_tags.rs` (three such findings before, two after). They are two named
+cases with the same four steps and different data. A probe that moved the `Stack` into the fixture
+cleared them but added `String Heavy Function Arguments`; a table-driven test would hide the case
+names. §6 item 2 allows these two warnings. They are a recorded trade-off, not waived: they go to
+the owner with the other trade-offs at the closeout.
