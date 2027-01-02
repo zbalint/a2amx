@@ -93,7 +93,7 @@ pub(super) fn project_key(dir: &Path) -> anyhow::Result<&str> {
 pub(super) async fn confirm_new_grants(
     mut accepted: AcceptedGrants,
     project: &Path,
-    new_grants: &[(String, String)],
+    new_grants: &[crate::wire::GrantReason],
     yes: bool,
 ) -> anyhow::Result<()> {
     let lines = crate::grant::consent_lines(new_grants, crate::grant::all());
@@ -110,7 +110,7 @@ pub(super) async fn confirm_new_grants(
         .projects
         .entry(project_key(project)?.to_owned())
         .or_default()
-        .extend(new_grants.iter().map(|(grant, _)| grant.clone()));
+        .extend(new_grants.iter().map(|entry| entry.grant.clone()));
     // shortcut: concurrent team up runs can lose one project's acceptance; add a file lock if repeated prompts matter.
     accepted.save().await
 }

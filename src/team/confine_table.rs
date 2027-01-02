@@ -4,32 +4,70 @@ use anyhow::bail;
 
 use super::{ConfineTable, deduplicated_values};
 
-fn validate_confine_list(session_name: &str, label: &str, values: &[String]) -> anyhow::Result<()> {
-    if values.len() > crate::confine::MAX_LIST_ENTRIES {
-        bail!(
-            "session {session_name}: {label} has at most {} entries",
-            crate::confine::MAX_LIST_ENTRIES
-        );
+#[derive(Clone, Copy)]
+enum ListField {
+    Write,
+    Hide,
+    Unhide,
+    Grants,
+    KeepEnv,
+}
+
+impl ListField {
+    fn label(self) -> &'static str {
+        match self {
+            Self::Write => "write",
+            Self::Hide => "hide",
+            Self::Unhide => "unhide",
+            Self::Grants => "grants",
+            Self::KeepEnv => "keep_env",
+        }
     }
-    if let Some(value) = values
-        .iter()
-        .find(|value| value.len() > crate::confine::MAX_PATH_BYTES)
-    {
-        bail!(
-            "session {session_name}: {label} entry exceeds {} bytes: {value:?}",
-            crate::confine::MAX_PATH_BYTES
-        );
+
+    fn values(self, table: &ConfineTable) -> &[String] {
+        match self {
+            Self::Write => &table.write,
+            Self::Hide => &table.hide,
+            Self::Unhide => &table.unhide,
+            Self::Grants => &table.grants,
+            Self::KeepEnv => &table.keep_env,
+        }
     }
-    Ok(())
+
+    fn merged(
+        self,
+        session_name: &str,
+        team: Option<&ConfineTable>,
+        own: Option<&ConfineTable>,
+    ) -> anyhow::Result<Vec<String>> {
+        let label = self.label();
+        let values = deduplicated_values(
+            team.map_or(&[][..], |table| self.values(table)),
+            own.map_or(&[][..], |table| self.values(table)),
+        );
+        if values.len() > crate::confine::MAX_LIST_ENTRIES {
+            bail!(
+                "session {session_name}: {label} has at most {} entries",
+                crate::confine::MAX_LIST_ENTRIES
+            );
+        }
+        if let Some(value) = values
+            .iter()
+            .find(|value| value.len() > crate::confine::MAX_PATH_BYTES)
+        {
+            bail!(
+                "session {session_name}: {label} entry exceeds {} bytes: {value:?}",
+                crate::confine::MAX_PATH_BYTES
+            );
+        }
+        Ok(values)
+    }
 }
 
 fn validate_confine_syntax(prefix: &str, table: &ConfineTable) -> anyhow::Result<()> {
-    for (label, values) in [
-        ("write", &table.write),
-        ("hide", &table.hide),
-        ("unhide", &table.unhide),
-    ] {
-        for value in values {
+    for field in [ListField::Write, ListField::Hide, ListField::Unhide] {
+        let label = field.label();
+        for value in field.values(table) {
             crate::confine::check_entry_syntax(label, value)
                 .map_err(|error| anyhow::anyhow!("{prefix}{error}"))?;
         }
@@ -91,14 +129,6 @@ fn own_has_options(own: Option<&ConfineTable>) -> bool {
     })
 }
 
-fn merge_confine_list(
-    team: Option<&ConfineTable>,
-    own: Option<&ConfineTable>,
-    field: fn(&ConfineTable) -> &[String],
-) -> Vec<String> {
-    deduplicated_values(team.map_or(&[][..], field), own.map_or(&[][..], field))
-}
-
 pub(super) fn merge_confine(
     session_name: &str,
     team: Option<&ConfineTable>,
@@ -117,16 +147,11 @@ pub(super) fn merge_confine(
     if !enabled {
         return Ok(None);
     }
-    let write = merge_confine_list(team, own, |table| &table.write);
-    let hide = merge_confine_list(team, own, |table| &table.hide);
-    let unhide = merge_confine_list(team, own, |table| &table.unhide);
-    let grants = merge_confine_list(team, own, |table| &table.grants);
-    let keep_env = deduplicated_values(&[], own.map_or(&[][..], |table| &table.keep_env));
-    validate_confine_list(session_name, "write", &write)?;
-    validate_confine_list(session_name, "hide", &hide)?;
-    validate_confine_list(session_name, "unhide", &unhide)?;
-    validate_confine_list(session_name, "grants", &grants)?;
-    validate_confine_list(session_name, "keep_env", &keep_env)?;
+    let write = ListField::Write.merged(session_name, team, own)?;
+    let hide = ListField::Hide.merged(session_name, team, own)?;
+    let unhide = ListField::Unhide.merged(session_name, team, own)?;
+    let grants = ListField::Grants.merged(session_name, team, own)?;
+    let keep_env = ListField::KeepEnv.merged(session_name, team, own)?;
     crate::grant::validate(&grants)?;
     let default_hides = own
         .and_then(|table| table.default_hides)

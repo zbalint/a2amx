@@ -7,7 +7,7 @@ use serde::Deserialize;
 
 use crate::grant::{self, Grant};
 use crate::messaging::{RemoteMode, TeamScope};
-use crate::wire::SessionSummary;
+use crate::wire::{GrantReason, SessionSummary};
 
 mod confine_table;
 mod directory;
@@ -100,7 +100,7 @@ pub enum Action {
 }
 
 /// Collect newly detected auto grants in action order, keeping their first reason.
-pub fn new_auto_grants(actions: &[Action], accepted: &BTreeSet<String>) -> Vec<(String, String)> {
+pub fn new_auto_grants(actions: &[Action], accepted: &BTreeSet<String>) -> Vec<GrantReason> {
     let mut new_grants = Vec::new();
     let mut seen = BTreeSet::new();
     for action in actions {
@@ -112,7 +112,7 @@ pub fn new_auto_grants(actions: &[Action], accepted: &BTreeSet<String>) -> Vec<(
         };
         for reason in &confine.reasons {
             if !accepted.contains(&reason.grant) && seen.insert(reason.grant.clone()) {
-                new_grants.push((reason.grant.clone(), reason.reason.clone()));
+                new_grants.push(reason.clone());
             }
         }
     }

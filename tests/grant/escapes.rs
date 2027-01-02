@@ -36,8 +36,14 @@ fn consent_lines_include_exposure_and_escape_details() {
     let rows = sample_rows();
     let lines = grant::consent_lines(
         &[
-            ("ssh".to_owned(), "git remote uses ssh".to_owned()),
-            ("unknown".to_owned(), "unlisted reason".to_owned()),
+            a2amx::wire::GrantReason {
+                grant: "ssh".to_owned(),
+                reason: "git remote uses ssh".to_owned(),
+            },
+            a2amx::wire::GrantReason {
+                grant: "unknown".to_owned(),
+                reason: "unlisted reason".to_owned(),
+            },
         ],
         &rows,
     );

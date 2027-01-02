@@ -140,3 +140,26 @@ The mutation pass found two §3 rules that no test holds. Add named tests to
 
 Mutants that must be killed: the length check applied to `write` only; the syntax loop also taking
 `Grants`; the syntax loop also taking `KeepEnv`.
+
+## Review record
+
+Models: architect Claude Sonnet 5.6; consultant Codex (GPT-6, as it reported); developer Gemini
+Helium (Medium), one model for planning, working and advisor; tester `deepseek-v4.1-flash` (high)
+on OMP, advisor model not exposed. BLOCKED cycles: 0. Amendments: 2.
+
+| Found at | By | Problem | Resolution |
+| --- | --- | --- | --- |
+| Draft review | consultant (Codex) | No test would fail if `unhide` were dropped from the syntax check | Syntax order cases in §4 |
+| Draft review | consultant (Codex) | Limit and order rules were only partly pinned | §4 and §5 extended before lock |
+| Draft review | consultant (Codex) | Separate merge and check steps per list field left the shape half done | One `ListField::merged` call |
+| Draft review | consultant (Codex) | The `--prefix` key type (F08) would guarantee nothing | F08 reclassified as a trade-off |
+| Implementation | developer (Gemini) | The new tests gave `confine_config.rs` a `Low Cohesion` finding; the architect had not checked the test file before lock | Amendment 1 |
+| Tester pass | tester (DeepSeek) | A byte limit applied to `write` only passed every test | Amendment 2 |
+| Tester pass | tester (DeepSeek) | A syntax check that also covered `grants` or `keep_env` passed every test | Amendment 2 |
+
+Design read (consultant, before lock): the split of `grant.rs` and `ListField` are
+`engineering`.
+
+Result: `codescene-count.sh` compare of the staged tree against `7f0458f` goes from 76 to 74
+findings, F06 and F16, none added. Architect's run: 77 suites, 2472 passed, 0 failed, 3 ignored;
+clippy and fmt clean. Five mutants of the architect's own were all killed.

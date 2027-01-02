@@ -77,7 +77,10 @@ fn new_auto_grants_deduplicates_across_sessions_with_first_reason() {
 
     assert_eq!(
         new_auto_grants(&actions, &BTreeSet::new()),
-        vec![("cache".to_owned(), "first reason".to_owned())]
+        vec![GrantReason {
+            grant: "cache".to_owned(),
+            reason: "first reason".to_owned(),
+        }]
     );
 }
 
@@ -95,7 +98,10 @@ fn new_auto_grants_skips_accepted_grants() {
 
     assert_eq!(
         new_auto_grants(&actions, &accepted),
-        vec![("cargo".to_owned(), "cargo reason".to_owned())]
+        vec![GrantReason {
+            grant: "cargo".to_owned(),
+            reason: "cargo reason".to_owned(),
+        }]
     );
 }
 
