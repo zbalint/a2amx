@@ -26,6 +26,7 @@ async fn reset_rejects_an_in_flight_native_delivery_as_busy() {
     let mut admin = Client::connect(dir.path()).await.unwrap();
     let (reset, mut bridge, _target_token) =
         omp_reset_target(&mut admin, dir.path(), daemon.addrs()[0]).await;
+    common::ready::wait_until_session_ready(dir.path(), &reset.target).await;
     send_native_state(&mut bridge, NativeFlags::IDLE).await;
     let mut sender = reset.client().await;
     let message = send(&mut sender, "target@host-a", "native", "queued").await;

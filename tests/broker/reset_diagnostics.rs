@@ -16,7 +16,7 @@ async fn claude_draft_held_past_margin(composer: &str) -> HeldClaudeDraft {
     let daemon = common::start_daemon_in(dir.path(), Some("host-a"), Limits::default()).await;
     let mut admin = Client::connect(dir.path()).await.unwrap();
     let target = claude_reset_target(&mut admin, composer).await;
-    wait_claude_ready(dir.path(), &target).await;
+    common::ready::wait_until_session_ready(dir.path(), &target).await;
     let _attachment = attach_and_type(dir.path(), &target, b"x").await;
     wait_claude_hold(dir.path(), &target).await;
     reset_rejection_admin(dir.path(), &target, "draft_present", "hold human_draft").await;
@@ -309,7 +309,7 @@ async fn reset_diagnostic_native_bridge_refused() {
         })
     );
     assert_eq!(bridge.recv().await.unwrap(), None);
-    wait_claude_ready(dir.path(), &reset.target).await;
+    common::ready::wait_until_session_ready(dir.path(), &reset.target).await;
 
     let mut controller = reset.client().await;
     let response = controller

@@ -67,3 +67,18 @@ delayed fixture (`tests/broker/main.rs`, the `printf` of the OMP target) the gat
 `common::ready::wait_until_session_ready(dir.path(), &reset.target)` after `omp_reset_target`.
 Scope adds that file. Red before, green after, with the same temporary delay.
 
+
+## Review record
+
+Models: architect Claude Sonnet 5.6; consultant Codex (GPT-6); no developer (the architect made the
+test-only change); tester OMP opencode-go/deepseek-v4.1-flash. BLOCKED/amend cycles: 0.
+
+| found at | by | problem | resolution |
+| --- | --- | --- | --- |
+| draft review | consultant | `Explain` takes an id, not an address; the daemon test needs `bwrap` | fixed before lock |
+| implementation | architect | the inline wait made the daemon test a CodeScene `Large Method` | Amendment 1 (the existing broker wait, shared) |
+| implementation | architect | putting it in `tests/common/mod.rs` added a `Low Cohesion` finding | its own module, `tests/common/ready.rs` |
+| tester pass | tester | a fourth test, `reset_rejects_an_in_flight_native_delivery_as_busy`, had the same race; the consultant and the architect had cleared it by reading | Amendment 2 |
+
+With a 2 s delay before the composer's ready signal, the four tests fail before the change and pass
+after it. Design tag: engineering.

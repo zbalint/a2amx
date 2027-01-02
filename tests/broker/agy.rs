@@ -111,7 +111,7 @@ impl AgyFixture {
         let mut admin = Client::connect(dir.path()).await.unwrap();
         let target =
             agy_reset_target(&mut admin, harness, Some(Deliver::Auto), screen.command()).await;
-        wait_claude_ready(dir.path(), &target).await;
+        common::ready::wait_until_session_ready(dir.path(), &target).await;
         Self {
             admin,
             daemon,
@@ -188,7 +188,7 @@ async fn agy_default_delivery_is_auto() {
         AgyScreen::default().command(),
     )
     .await;
-    wait_claude_ready(dir.path(), &target).await;
+    common::ready::wait_until_session_ready(dir.path(), &target).await;
     let Response::Explain { info } = admin
         .request(Request::Explain {
             session: target.clone(),
@@ -431,13 +431,13 @@ async fn agy_background_job_activity_is_waiting_after_quiet_and_working_on_chang
     let idle_id = spawn_screen_session(&mut admin, "agy-idle", Harness::Agy, "").await;
     let generic_id =
         spawn_screen_session(&mut admin, "generic-job", Harness::Generic, &job_below).await;
-    wait_claude_ready(dir.path(), &waiting_id).await;
-    wait_claude_ready(dir.path(), &idle_id).await;
-    wait_claude_ready(dir.path(), &generic_id).await;
+    common::ready::wait_until_session_ready(dir.path(), &waiting_id).await;
+    common::ready::wait_until_session_ready(dir.path(), &idle_id).await;
+    common::ready::wait_until_session_ready(dir.path(), &generic_id).await;
 
     tokio::time::sleep(Duration::from_millis(10_500)).await;
     let working_id = spawn_screen_session(&mut admin, "agy-fresh", Harness::Agy, &job_below).await;
-    wait_claude_ready(dir.path(), &working_id).await;
+    common::ready::wait_until_session_ready(dir.path(), &working_id).await;
 
     let Response::Sessions { sessions } = admin.request(Request::List).await.unwrap() else {
         panic!("expected sessions response");

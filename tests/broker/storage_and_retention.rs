@@ -315,7 +315,7 @@ async fn attempt_rows_keep_the_outcome_and_detail_of_each_ending() {
         ("m_2", "undeliverable", exit_script),
     ] {
         let target = spawn_reset_target(&mut admin, Harness::Claude, &script, &[]).await;
-        wait_claude_ready(dir.path(), &target).await;
+        common::ready::wait_until_session_ready(dir.path(), &target).await;
         accepted(
             send(&mut sender, "target@host-a", "subject", "body").await,
             id,

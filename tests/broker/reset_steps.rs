@@ -34,7 +34,7 @@ async fn reset_unsubmitted_when_screen_becomes_not_ready_after_paste() {
         &[],
     )
     .await;
-    wait_claude_ready(dir.path(), &target).await;
+    common::ready::wait_until_session_ready(dir.path(), &target).await;
 
     let (code, message) = send_one_reset(controller_addr, &controller_token, &target).await;
     assert_eq!(code, "held");
@@ -63,7 +63,7 @@ async fn reset_failed_write_when_recipient_exits_after_paste() {
         &[],
     )
     .await;
-    wait_claude_ready(dir.path(), &target).await;
+    common::ready::wait_until_session_ready(dir.path(), &target).await;
 
     let (code, message) = send_one_reset(controller_addr, &controller_token, &target).await;
     assert_eq!(code, "write_failed");
@@ -95,7 +95,7 @@ async fn reset_exited_when_session_exits_during_step_settle() {
         &[],
     )
     .await;
-    wait_claude_ready(dir.path(), &target).await;
+    common::ready::wait_until_session_ready(dir.path(), &target).await;
 
     let (code, message) = send_one_reset(controller_addr, &controller_token, &target).await;
     assert_eq!(code, "exited");

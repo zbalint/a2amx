@@ -150,7 +150,9 @@ async fn reset_through_a_session_token_keeps_the_confinement_of_the_target() {
     )
     .await;
     let mut socket = raw_connect(addr, token).await;
-    let Response::Created { .. } = admin.request(confined_reset_request()).await.unwrap() else {
+    let Response::Created { session: target_id } =
+        admin.request(confined_reset_request()).await.unwrap()
+    else {
         panic!("admin confined reset session creation failed");
     };
     let before_agents = agents(&mut admin).await;
@@ -167,6 +169,7 @@ async fn reset_through_a_session_token_keeps_the_confinement_of_the_target() {
         .confine
         .clone()
         .expect("target confinement in list_agents");
+    common::ready::wait_until_session_ready(dir.path(), &target_id).await;
     raw_send(
         &mut socket,
         &Request::Reset {

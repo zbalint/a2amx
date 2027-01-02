@@ -158,7 +158,7 @@ async fn reset_unsubmitted_envelope_hold_is_never_stale() {
     );
     // Claude is required because Generic never treats any hold as a stale draft.
     let target = spawn_reset_target(&mut admin, Harness::Claude, &script, &[]).await;
-    wait_claude_ready(dir.path(), &target).await;
+    common::ready::wait_until_session_ready(dir.path(), &target).await;
 
     let mut controller = Client::connect_addr(controller_addr, &controller_token)
         .await
@@ -168,7 +168,7 @@ async fn reset_unsubmitted_envelope_hold_is_never_stale() {
     assert_eq!(message, "step 1 of 1 was not submitted: screen_not_ready");
 
     std::fs::write(&ready_flag, b"").unwrap();
-    wait_claude_ready(dir.path(), &target).await;
+    common::ready::wait_until_session_ready(dir.path(), &target).await;
 
     let (code, message) = reset_failed(&mut controller, &target).await;
     assert_eq!(code, "held");
@@ -197,7 +197,7 @@ async fn reset_corrupted_submissions_hold_is_never_stale() {
         .await
         .unwrap();
     let (target, target_token, capture) = spawn_claude_capture_target(&mut admin, dir.path()).await;
-    wait_claude_ready(dir.path(), &target).await;
+    common::ready::wait_until_session_ready(dir.path(), &target).await;
     let mut target_client = Client::connect_addr(daemon.addrs()[0], &target_token)
         .await
         .unwrap();
@@ -359,7 +359,7 @@ async fn reset_stale_draft_clears_during_final_step_wait() {
     let ready_flag = dir.path().join("ready");
     let script = two_step_claude_script(&marker, &ready_flag);
     let target = spawn_reset_target(&mut admin, Harness::Claude, &script, &["/one", "/two"]).await;
-    wait_claude_ready(dir.path(), &target).await;
+    common::ready::wait_until_session_ready(dir.path(), &target).await;
 
     let mut attachment = Client::connect(dir.path())
         .await

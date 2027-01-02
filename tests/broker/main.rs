@@ -489,22 +489,6 @@ async fn reset_success_admin(home: &Path, target: &str) -> u32 {
     .await
 }
 
-async fn wait_claude_ready(home: &Path, target: &str) {
-    common::eventually(|| async {
-        let mut controller = Client::connect(home).await.ok()?;
-        let response = controller
-            .request(Request::Explain {
-                session: target.to_owned(),
-            })
-            .await
-            .ok()?;
-        let Response::Explain { info } = response else {
-            return None;
-        };
-        (info.ready == Some(true)).then_some(())
-    })
-    .await;
-}
 async fn wait_claude_hold(home: &Path, target: &str) {
     common::eventually(|| async {
         let mut controller = Client::connect(home).await.ok()?;

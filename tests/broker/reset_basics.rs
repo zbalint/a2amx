@@ -93,6 +93,7 @@ async fn reset_runs_the_sequence_for_a_listed_controller() {
         &[],
     )
     .await;
+    common::ready::wait_until_session_ready(dir.path(), &target).await;
 
     let mut sender = Client::connect_addr(sender_addr, &sender_token)
         .await
@@ -125,6 +126,7 @@ async fn reset_holds_message_delivery_until_sequence_finishes() {
         &["/clear", "/second"],
     )
     .await;
+    common::ready::wait_until_session_ready(dir.path(), &target).await;
     let target_for_reset = target.clone();
     let mut resetter = Client::connect_addr(sender_addr, &sender_token)
         .await
