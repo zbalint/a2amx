@@ -57,3 +57,13 @@ already used for generic and agy sessions), its broker callers are renamed, and 
 it. Scope adds `tests/common/ready.rs`, its `mod` line in `tests/common/mod.rs` and the `tests/broker` files that call it.
 
 **Acceptance:** as §4; `cs check` reports nothing new in any touched file.
+
+## Amendment 2: the fourth test
+
+The tester found one more: `reset_rejects_an_in_flight_native_delivery_as_busy` in
+`tests/broker/reset_in_flight.rs` sends one `Reset` without waiting for its OMP composer; with the
+delayed fixture (`tests/broker/main.rs`, the `printf` of the OMP target) the gate answers
+`not_ready` before the in-flight check answers `busy`. Call
+`common::ready::wait_until_session_ready(dir.path(), &reset.target)` after `omp_reset_target`.
+Scope adds that file. Red before, green after, with the same temporary delay.
+
