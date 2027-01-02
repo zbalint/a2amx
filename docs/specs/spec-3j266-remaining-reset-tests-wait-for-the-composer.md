@@ -48,3 +48,12 @@ rejected before the gate and passes with a delayed composer.
 | For these generic fixtures `ready` and the reset gate read the same condition (bracketed paste on, not scrolled) | `src/daemon/views.rs:248`, `src/session/reset.rs:151-178` | read by the consultant |
 | `wait_claude_ready` polls `Explain` until `ready == Some(true)` | `tests/broker/main.rs:492-507` | read |
 | The `reset_steps` tests already call it | `tests/broker/reset_steps.rs:37,66,98` | read |
+
+## Amendment 1: one shared ready wait
+
+Written inline, the daemon wait made its test a CodeScene `Large Method`. `wait_claude_ready` from
+`tests/broker/main.rs` moves unchanged to `tests/common/mod.rs` as `wait_until_session_ready` (it is
+already used for generic and agy sessions), its broker callers are renamed, and the daemon test calls
+it. Scope adds `tests/common/mod.rs` and the `tests/broker` files that call it.
+
+**Acceptance:** as §4; `cs check` reports nothing new in any touched file.
