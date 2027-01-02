@@ -100,3 +100,21 @@ cases with the same four steps and different data. A probe that moved the `Stack
 cleared them but added `String Heavy Function Arguments`; a table-driven test would hide the case
 names. §6 item 2 allows these two warnings. They are a recorded trade-off, not waived: they go to
 the owner with the other trade-offs at the closeout.
+
+## Review record
+
+Models: architect Claude Sonnet 5.6; consultant Codex (GPT-6); developer antigravity
+(Gemini Helium Medium); tester OMP opencode-go/deepseek-v4.1-flash. BLOCKED/amend cycles: 0.
+
+| found at | by | problem | resolution |
+| --- | --- | --- | --- |
+| draft review | consultant | the mutant list named a bot-sender branch that does not exist; it missed the sender-receives guard | fixed before lock |
+| draft review | consultant | one fixed channel in the fixture would have stopped the feature-off test from catching a hardcoded channel | the channel is a fixture input |
+| draft review | consultant | wrappers, unnamed agents and `super::*` imports had no rule | §2 |
+| implementation | developer | §6 item 2 could not pass: two duplication findings stay | Amendment 1 |
+| architect review | architect | `let _ =` on discarded agents; `spawn` had no doc comment | fixed by the architect |
+
+Tester pass: no findings; 74 call sites compared; six mutants, none survived. Architect spot check:
+four more mutants of the tag rules, each caught. Design tags: `TeamAgent::spawn` returning `Agent`
+and the PTY options split are engineering; the away-tags fixture is engineering with one cs-driven
+aim (F54 to F56) that is only partly met.

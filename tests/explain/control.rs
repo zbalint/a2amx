@@ -63,14 +63,13 @@ async fn wait_explain(home: &Path, target: &str, matches: impl Fn(&ExplainInfo) 
 async fn session_token_cannot_explain() {
     let (dir, daemon) = common::start_daemon().await;
     let mut admin = Client::connect(dir.path()).await.unwrap();
-    let (_session, token, address) = common::new_agent(
-        &mut admin,
-        dir.path(),
-        Some("worker"),
-        Harness::Generic,
-        Deliver::Hold,
-    )
-    .await;
+    let common::Agent {
+        token,
+        addr: address,
+        ..
+    } = common::TeamAgent::named("worker")
+        .spawn(&mut admin, dir.path())
+        .await;
     let mut session = Client::connect_addr(address, &token).await.unwrap();
     let response = session
         .request(Request::Explain {
@@ -160,14 +159,9 @@ async fn omp_explain_target(admin: &mut Client, home: &Path) -> (String, BridgeL
 async fn stale_omp_draft_preview_does_not_clear_the_hold() {
     let (dir, daemon) = common::start_daemon().await;
     let mut admin = Client::connect(dir.path()).await.unwrap();
-    let (_controller, _controller_token, _controller_address) = common::new_agent(
-        &mut admin,
-        dir.path(),
-        Some("controller"),
-        Harness::Generic,
-        Deliver::Hold,
-    )
-    .await;
+    common::TeamAgent::named("controller")
+        .spawn(&mut admin, dir.path())
+        .await;
     let (target, _bridge) = omp_explain_target(&mut admin, dir.path()).await;
 
     let mut attachment = Client::connect(dir.path())
@@ -395,22 +389,17 @@ async fn wait_pty_draft_registered(home: &Path, session_id: &str) {
 async fn pty_channel_hold_and_deliver_hold_priority_in_explain() {
     let (dir, daemon) = common::start_daemon().await;
     let mut admin = Client::connect(dir.path()).await.unwrap();
-    let (auto_id, _, _) = common::new_agent(
-        &mut admin,
-        dir.path(),
-        Some("auto-pty"),
-        Harness::Generic,
-        Deliver::Auto,
-    )
-    .await;
-    let (hold_id, _, _) = common::new_agent(
-        &mut admin,
-        dir.path(),
-        Some("hold-pty"),
-        Harness::Generic,
-        Deliver::Hold,
-    )
-    .await;
+    let auto_id = common::TeamAgent {
+        deliver: Deliver::Auto,
+        ..common::TeamAgent::named("auto-pty")
+    }
+    .spawn(&mut admin, dir.path())
+    .await
+    .session;
+    let hold_id = common::TeamAgent::named("hold-pty")
+        .spawn(&mut admin, dir.path())
+        .await
+        .session;
 
     for (id, expected_reason, expected_explanation) in [
         (

@@ -76,14 +76,13 @@ impl ConfinedCodex {
     ) -> Option<Self> {
         let (state_dir, daemon) = confined_daemon().await?;
         let mut admin = Client::connect(state_dir.path()).await.unwrap();
-        let (_, sender_token, sender_addr) = common::new_agent(
-            &mut admin,
-            state_dir.path(),
-            Some("sender"),
-            Harness::Generic,
-            Deliver::Hold,
-        )
-        .await;
+        let common::Agent {
+            token: sender_token,
+            addr: sender_addr,
+            ..
+        } = common::TeamAgent::named("sender")
+            .spawn(&mut admin, state_dir.path())
+            .await;
         let work = tempfile::tempdir().unwrap();
         let cwd = work.path().join("workspace");
         std::fs::create_dir_all(&cwd).unwrap();
@@ -127,14 +126,9 @@ async fn confined_codex_replaces_stale_links_in_a_private_socket_dir() {
         return;
     };
     let mut admin = Client::connect(state_dir.path()).await.unwrap();
-    let _ = common::new_agent(
-        &mut admin,
-        state_dir.path(),
-        Some("sender"),
-        Harness::Generic,
-        Deliver::Hold,
-    )
-    .await;
+    common::TeamAgent::named("sender")
+        .spawn(&mut admin, state_dir.path())
+        .await;
     let work = tempfile::tempdir().unwrap();
     let cwd = work.path().join("workspace");
     std::fs::create_dir_all(&cwd).unwrap();
@@ -393,14 +387,9 @@ async fn confined_codex_rejects_hostile_socket_links() {
         return;
     };
     let mut admin = Client::connect(state_dir.path()).await.unwrap();
-    let _ = common::new_agent(
-        &mut admin,
-        state_dir.path(),
-        Some("sender"),
-        Harness::Generic,
-        Deliver::Hold,
-    )
-    .await;
+    common::TeamAgent::named("sender")
+        .spawn(&mut admin, state_dir.path())
+        .await;
     let work = tempfile::tempdir().unwrap();
     let outside = tempfile::tempdir().unwrap();
     let outside_socket = outside.path().join("outside.sock");
@@ -447,14 +436,9 @@ async fn confined_codex_rejects_an_overlong_socket_link() {
         return;
     };
     let mut admin = Client::connect(state_dir.path()).await.unwrap();
-    let _ = common::new_agent(
-        &mut admin,
-        state_dir.path(),
-        Some("sender"),
-        Harness::Generic,
-        Deliver::Hold,
-    )
-    .await;
+    common::TeamAgent::named("sender")
+        .spawn(&mut admin, state_dir.path())
+        .await;
     let work = tempfile::tempdir().unwrap();
     let cwd = work.path().join("case-2");
     std::fs::create_dir_all(&cwd).unwrap();
@@ -514,14 +498,9 @@ async fn confined_codex_rejects_host_substituted_socket_dir() {
         return;
     };
     let mut admin = Client::connect(state_dir.path()).await.unwrap();
-    let _ = common::new_agent(
-        &mut admin,
-        state_dir.path(),
-        Some("sender"),
-        Harness::Generic,
-        Deliver::Hold,
-    )
-    .await;
+    common::TeamAgent::named("sender")
+        .spawn(&mut admin, state_dir.path())
+        .await;
     let work = tempfile::tempdir().unwrap();
     let cwd = work.path().join("workspace");
     std::fs::create_dir_all(&cwd).unwrap();
@@ -567,14 +546,9 @@ async fn confined_codex_guest_cannot_replace_socket_directory() {
         return;
     };
     let mut admin = Client::connect(state_dir.path()).await.unwrap();
-    let _ = common::new_agent(
-        &mut admin,
-        state_dir.path(),
-        Some("sender"),
-        Harness::Generic,
-        Deliver::Hold,
-    )
-    .await;
+    common::TeamAgent::named("sender")
+        .spawn(&mut admin, state_dir.path())
+        .await;
     let work = tempfile::tempdir().unwrap();
     let cwd = work.path().join("workspace");
     std::fs::create_dir_all(&cwd).unwrap();

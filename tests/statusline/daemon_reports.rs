@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use a2amx::client::Client;
 use a2amx::daemon::Daemon;
-use a2amx::harness::{Deliver, Harness};
+use a2amx::harness::Harness;
 use a2amx::wire::{QuotaInfo, Request, Response};
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -80,9 +80,13 @@ async fn daemon_case(
 ) -> (TempDir, Daemon, Client, String, String, SocketAddr) {
     let (dir, daemon) = common::start_daemon().await;
     let mut admin = Client::connect(dir.path()).await.unwrap();
-    let (id, token, address) =
-        common::new_agent(&mut admin, dir.path(), Some(name), harness, Deliver::Hold).await;
-    (dir, daemon, admin, id, token, address)
+    let agent = common::TeamAgent {
+        harness,
+        ..common::TeamAgent::named(name)
+    }
+    .spawn(&mut admin, dir.path())
+    .await;
+    (dir, daemon, admin, agent.session, agent.token, agent.addr)
 }
 
 #[tokio::test]
@@ -189,13 +193,16 @@ async fn statusline_bounds_input_and_fails_open() {
     let accepted_quota = wait_quota(&mut admin, &accepted_id).await;
     assert_eq!(accepted_quota.weekly_left, Some(59));
 
-    let (rejected_id, rejected_token, rejected_address) = common::new_agent(
-        &mut admin,
-        _dir.path(),
-        Some("agent-too-large"),
-        Harness::Claude,
-        Deliver::Hold,
-    )
+    let common::Agent {
+        session: rejected_id,
+        token: rejected_token,
+        addr: rejected_address,
+        ..
+    } = common::TeamAgent {
+        harness: Harness::Claude,
+        ..common::TeamAgent::named("agent-too-large")
+    }
+    .spawn(&mut admin, _dir.path())
     .await;
     let too_large = run_statusline_async(
         rejected_address,

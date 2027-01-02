@@ -97,7 +97,6 @@ fn idle_watcher_skips_heartbeat_for_ready_peer() {
 #[tokio::test]
 async fn idle_watcher_receives_heartbeat_for_queued_idle_peer() {
     use a2amx::client::Client;
-    use a2amx::harness::{Deliver, Harness};
     use a2amx::wire::{Request, Response};
 
     let daemon = StartedDaemon::start();
@@ -107,14 +106,13 @@ async fn idle_watcher_receives_heartbeat_for_queued_idle_peer() {
     );
     tokio::time::sleep(Duration::from_millis(10_500)).await;
     let mut admin = Client::connect(&daemon.home).await.unwrap();
-    let (_, token, address) = common::new_agent(
-        &mut admin,
-        &daemon.home,
-        Some("sender"),
-        Harness::Generic,
-        Deliver::Hold,
-    )
-    .await;
+    let common::Agent {
+        token,
+        addr: address,
+        ..
+    } = common::TeamAgent::named("sender")
+        .spawn(&mut admin, &daemon.home)
+        .await;
     let mut sender = Client::connect_addr(address, &token).await.unwrap();
     assert!(matches!(
         sender

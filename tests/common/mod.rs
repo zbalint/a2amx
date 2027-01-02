@@ -419,6 +419,12 @@ where
     .expect("condition becomes true")
 }
 
+pub struct Agent {
+    pub session: String,
+    pub token: String,
+    pub addr: SocketAddr,
+}
+
 pub struct TeamAgent<'a> {
     pub name: Option<&'a str>,
     pub harness: Harness,
@@ -429,15 +435,23 @@ pub struct TeamAgent<'a> {
 }
 
 impl<'a> TeamAgent<'a> {
-    /// A held generic agent with no team, watches or controllers.
-    pub fn named(name: &'a str) -> Self {
+    /// A held generic agent with no name, team, watches or controllers.
+    pub fn unnamed() -> Self {
         Self {
-            name: Some(name),
+            name: None,
             harness: Harness::Generic,
             deliver: Deliver::Hold,
             team: None,
             watch: &[],
             control_from: &[],
+        }
+    }
+
+    /// A held generic agent with no team, watches or controllers.
+    pub fn named(name: &'a str) -> Self {
+        Self {
+            name: Some(name),
+            ..Self::unnamed()
         }
     }
 
@@ -448,77 +462,57 @@ impl<'a> TeamAgent<'a> {
             ..Self::named(name)
         }
     }
-}
 
-pub async fn new_agent(
-    admin: &mut Client,
-    dir: &Path,
-    name: Option<&str>,
-    harness: Harness,
-    deliver: Deliver,
-) -> (String, String, SocketAddr) {
-    new_team_agent(
-        admin,
-        dir,
-        TeamAgent {
-            name,
-            harness,
-            deliver,
-            team: None,
-            watch: &[],
-            control_from: &[],
-        },
-    )
-    .await
-}
-
-pub async fn new_team_agent(
-    admin: &mut Client,
-    dir: &Path,
-    agent: TeamAgent<'_>,
-) -> (String, String, SocketAddr) {
-    let output = tempfile::NamedTempFile::new_in(dir).expect("credential capture path");
-    let response = admin
-        .request(Request::NewSession(NewSession {
-            argv: vec![
-                "sh".into(),
-                "-c".into(),
-                "printf '%s\\n%s\\n' \"$A2AMX_TOKEN\" \"$A2AMX_ADDR\" > \"$OUT\"; sleep 30".into(),
-            ],
-            cols: 40,
-            rows: 10,
-            cwd: None,
-            env: vec![("OUT".into(), output.path().to_string_lossy().into_owned())],
-            reset: vec![],
-            control_from: agent
-                .control_from
-                .iter()
-                .map(|name| (*name).to_owned())
-                .collect(),
-            watch: agent.watch.iter().map(|name| (*name).to_owned()).collect(),
-            name: agent.name.map(str::to_owned),
-            harness: agent.harness,
-            deliver: Some(agent.deliver),
-            team: agent.team,
-            role: None,
-            remote: None,
-            heartbeat: None,
-            activity: None,
-        }))
-        .await
-        .expect("create credential session");
-    let Response::Created { session } = response else {
-        panic!("session creation failed");
-    };
-    let credentials = eventually(|| async {
-        let text = std::fs::read_to_string(output.path()).ok()?;
-        let mut lines = text.lines();
-        let token = lines.next()?.to_owned();
-        let addr = lines.next()?.parse::<SocketAddr>().ok()?;
-        (token.len() == 64).then_some((token, addr))
-    })
-    .await;
-    (session, credentials.0, credentials.1)
+    /// Create the session and wait until it has written its token and address.
+    pub async fn spawn(self, admin: &mut Client, dir: &Path) -> Agent {
+        let output = tempfile::NamedTempFile::new_in(dir).expect("credential capture path");
+        let response = admin
+            .request(Request::NewSession(NewSession {
+                argv: vec![
+                    "sh".into(),
+                    "-c".into(),
+                    "printf '%s\\n%s\\n' \"$A2AMX_TOKEN\" \"$A2AMX_ADDR\" > \"$OUT\"; sleep 30"
+                        .into(),
+                ],
+                cols: 40,
+                rows: 10,
+                cwd: None,
+                env: vec![("OUT".into(), output.path().to_string_lossy().into_owned())],
+                reset: vec![],
+                control_from: self
+                    .control_from
+                    .iter()
+                    .map(|name| (*name).to_owned())
+                    .collect(),
+                watch: self.watch.iter().map(|name| (*name).to_owned()).collect(),
+                name: self.name.map(str::to_owned),
+                harness: self.harness,
+                deliver: Some(self.deliver),
+                team: self.team,
+                role: None,
+                remote: None,
+                heartbeat: None,
+                activity: None,
+            }))
+            .await
+            .expect("create credential session");
+        let Response::Created { session } = response else {
+            panic!("session creation failed");
+        };
+        let credentials = eventually(|| async {
+            let text = std::fs::read_to_string(output.path()).ok()?;
+            let mut lines = text.lines();
+            let token = lines.next()?.to_owned();
+            let addr = lines.next()?.parse::<SocketAddr>().ok()?;
+            (token.len() == 64).then_some((token, addr))
+        })
+        .await;
+        Agent {
+            session,
+            token: credentials.0,
+            addr: credentials.1,
+        }
+    }
 }
 
 pub async fn fake_recv_frame(stream: &mut TcpStream) -> anyhow::Result<Option<Vec<u8>>> {

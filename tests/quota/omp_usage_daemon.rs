@@ -299,14 +299,13 @@ async fn send_message_uses_recipient_omp_provider_quota() {
         }
     );
 
-    let (_, sender_token, sender_address) = common::new_agent(
-        &mut admin,
-        dir.path(),
-        Some("agent-omp-sender"),
-        Harness::Generic,
-        Deliver::Hold,
-    )
-    .await;
+    let common::Agent {
+        token: sender_token,
+        addr: sender_address,
+        ..
+    } = common::TeamAgent::named("agent-omp-sender")
+        .spawn(&mut admin, dir.path())
+        .await;
     let mut sender = Client::connect_addr(sender_address, &sender_token)
         .await
         .unwrap();

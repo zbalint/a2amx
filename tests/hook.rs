@@ -42,14 +42,13 @@ impl HookCase {
     async fn start() -> Self {
         let (dir, daemon) = common::start_daemon().await;
         let mut admin = Client::connect(dir.path()).await.unwrap();
-        let (_, sender_token, sender_addr) = common::new_agent(
-            &mut admin,
-            dir.path(),
-            Some("agent-plan"),
-            Harness::Generic,
-            Deliver::Hold,
-        )
-        .await;
+        let common::Agent {
+            token: sender_token,
+            addr: sender_addr,
+            ..
+        } = common::TeamAgent::named("agent-plan")
+            .spawn(&mut admin, dir.path())
+            .await;
         let sender = Client::connect_addr(sender_addr, &sender_token)
             .await
             .unwrap();

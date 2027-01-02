@@ -127,17 +127,14 @@ async fn agy_never_reports_starting_before_ready() {
     let (dir, daemon) = common::start_daemon().await;
     let mut admin = Client::connect(dir.path()).await.unwrap();
     let team = team_scope("agy-starting");
-    let agy = common::new_team_agent(
-        &mut admin,
-        dir.path(),
-        TeamAgent {
-            harness: Harness::Agy,
-            deliver: Deliver::Auto,
-            ..TeamAgent::in_team("agy", team)
-        },
-    )
+    let agy = TeamAgent {
+        harness: Harness::Agy,
+        deliver: Deliver::Auto,
+        ..TeamAgent::in_team("agy", team)
+    }
+    .spawn(&mut admin, dir.path())
     .await
-    .0;
+    .session;
     let (_attachment, status) =
         attach_status(dir.path(), &agy, false, Size { cols: 40, rows: 5 }).await;
     assert!(!status.starting);
@@ -209,14 +206,13 @@ async fn claude_needs_input_label_reaches_list_and_attach_status() {
     })
     .await;
 
-    let (_, token, sender_addr) = common::new_agent(
-        &mut admin,
-        dir.path(),
-        Some("agent-plan"),
-        a2amx::harness::Harness::Generic,
-        a2amx::harness::Deliver::Hold,
-    )
-    .await;
+    let common::Agent {
+        token,
+        addr: sender_addr,
+        ..
+    } = common::TeamAgent::named("agent-plan")
+        .spawn(&mut admin, dir.path())
+        .await;
     let mut sender = Client::connect_addr(sender_addr, &token).await.unwrap();
     let Response::Accepted { recipient_hold, .. } = sender
         .request(Request::SendMessage {

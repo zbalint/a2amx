@@ -11,7 +11,6 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use a2amx::client::Client;
-use a2amx::harness::{Deliver, Harness};
 use a2amx::wire::{BridgeUp, MAX_FRAME_LEN, MessageInfo, Request, Response, encode_frame};
 use serde_json::{Value, json};
 
@@ -233,14 +232,9 @@ async fn mcp_scenario(agents: &[&str], scenario: impl FnOnce(McpProcess) + Send 
     let mut admin = Client::connect(dir.path()).await.expect("admin client");
     let mut first = None;
     for name in agents {
-        let (_, token, addr) = common::new_agent(
-            &mut admin,
-            dir.path(),
-            Some(name),
-            Harness::Generic,
-            Deliver::Hold,
-        )
-        .await;
+        let common::Agent { token, addr, .. } = common::TeamAgent::named(name)
+            .spawn(&mut admin, dir.path())
+            .await;
         if first.is_none() {
             first = Some((addr, token));
         }

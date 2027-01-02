@@ -39,13 +39,12 @@ async fn shutdown_replies_ok_once_then_closes() {
 async fn bridge_midstream_hello_closes_the_bridge() {
     let (dir, daemon) = common::start_daemon().await;
     let mut admin = Client::connect(dir.path()).await.unwrap();
-    let (_, token, addr) = common::new_agent(
-        &mut admin,
-        dir.path(),
-        Some("omp-mid-hello"),
-        Harness::Omp,
-        Deliver::Auto,
-    )
+    let common::Agent { token, addr, .. } = common::TeamAgent {
+        harness: Harness::Omp,
+        deliver: Deliver::Auto,
+        ..common::TeamAgent::named("omp-mid-hello")
+    }
+    .spawn(&mut admin, dir.path())
     .await;
     let mut link = Client::connect_addr(addr, &token)
         .await
@@ -189,21 +188,22 @@ async fn send_bridge_message(sender: &mut Client, body: &str) -> String {
 async fn bridge_receipt_clears_in_flight_without_state_frame() {
     let (dir, daemon) = common::start_daemon().await;
     let mut admin = Client::connect(dir.path()).await.unwrap();
-    let (_, sender_token, addr) = common::new_agent(
-        &mut admin,
-        dir.path(),
-        Some("agent-plan"),
-        Harness::Generic,
-        Deliver::Hold,
-    )
-    .await;
-    let (_, recipient_token, _) = common::new_agent(
-        &mut admin,
-        dir.path(),
-        Some("agent-review"),
-        Harness::Omp,
-        Deliver::Auto,
-    )
+    let common::Agent {
+        token: sender_token,
+        addr,
+        ..
+    } = common::TeamAgent::named("agent-plan")
+        .spawn(&mut admin, dir.path())
+        .await;
+    let common::Agent {
+        token: recipient_token,
+        ..
+    } = common::TeamAgent {
+        harness: Harness::Omp,
+        deliver: Deliver::Auto,
+        ..common::TeamAgent::named("agent-review")
+    }
+    .spawn(&mut admin, dir.path())
     .await;
     let mut link = attach_ready_bridge(addr, &recipient_token).await;
 

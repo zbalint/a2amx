@@ -11,7 +11,7 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 use a2amx::client::Client;
-use a2amx::harness::{Deliver, Harness};
+use a2amx::harness::Deliver;
 use a2amx::wire::{MessageInfo, Request, Response};
 use anyhow::{Result, bail, ensure};
 use fake_model::{FakeServer, RequestRecord, content_text, write_models};
@@ -254,13 +254,15 @@ async fn expect_native_receipt_and_envelope(
 async fn native_message_case(home: &Path, server: &FakeServer, scratch: &Path) -> Result<()> {
     write_models(scratch, server.port())?;
     let mut admin = Client::connect(home).await?;
-    let (_, sender_token, sender_addr) = common::new_agent(
-        &mut admin,
-        home,
-        Some("agent-plan"),
-        Harness::Generic,
-        Deliver::Auto,
-    )
+    let common::Agent {
+        token: sender_token,
+        addr: sender_addr,
+        ..
+    } = common::TeamAgent {
+        deliver: Deliver::Auto,
+        ..common::TeamAgent::named("agent-plan")
+    }
+    .spawn(&mut admin, home)
     .await;
     launch_omp(home, scratch, "SLOW work").await?;
     wait_for_record(

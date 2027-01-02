@@ -1,7 +1,6 @@
 use super::*;
 use a2amx::client::{AttachMode, AttachOptions, Client};
 use a2amx::emulator::Size;
-use a2amx::harness::{Deliver, Harness};
 use a2amx::wire::{Activity, ClientFrame, MessageInfo, Request, Response};
 
 async fn session_id_and_activity(admin: &mut Client, name: &str) -> (String, Option<Activity>) {
@@ -124,14 +123,13 @@ async fn refused_activity_post_leaves_tracker_unchanged() {
     )
     .unwrap();
     let (mut admin, watcher_id) = setup_activity_watcher(&home).await;
-    let (_, token, address) = common::new_agent(
-        &mut admin,
-        &home,
-        Some("sender"),
-        Harness::Generic,
-        Deliver::Hold,
-    )
-    .await;
+    let common::Agent {
+        token,
+        addr: address,
+        ..
+    } = common::TeamAgent::named("sender")
+        .spawn(&mut admin, &home)
+        .await;
     let mut sender = Client::connect_addr(address, &token).await.unwrap();
     let Response::Accepted { id: first_id, .. } = sender
         .request(Request::SendMessage {
@@ -273,14 +271,13 @@ async fn setup_heartbeat_peers(home: &Path) {
         .send(ClientFrame::Input(b"draft".to_vec()))
         .await
         .unwrap();
-    let (_, token, address) = common::new_agent(
-        &mut admin,
-        home,
-        Some("sender"),
-        Harness::Generic,
-        Deliver::Hold,
-    )
-    .await;
+    let common::Agent {
+        token,
+        addr: address,
+        ..
+    } = common::TeamAgent::named("sender")
+        .spawn(&mut admin, home)
+        .await;
     let mut sender = Client::connect_addr(address, &token).await.unwrap();
     assert!(matches!(
         sender

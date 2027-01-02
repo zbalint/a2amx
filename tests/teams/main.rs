@@ -27,9 +27,11 @@ fn scope_with_agents(name: &str, private: bool, allow: &[&str], agents: &[&str])
 }
 
 async fn session(admin: &mut Client, dir: &Path, agent: TeamAgent<'_>) -> (String, Client) {
-    let (id, token, address) = common::new_team_agent(admin, dir, agent).await;
-    let client = Client::connect_addr(address, &token).await.unwrap();
-    (id, client)
+    let agent = agent.spawn(admin, dir).await;
+    let client = Client::connect_addr(agent.addr, &agent.token)
+        .await
+        .unwrap();
+    (agent.session, client)
 }
 
 mod team_up_remote;

@@ -135,14 +135,13 @@ impl Case {
         }
         let daemon = common::start_daemon_in(&state, Some("host-a"), Limits::default()).await;
         let mut admin = Client::connect(&state).await.unwrap();
-        let (_, sender_token, addr) = common::new_agent(
-            &mut admin,
-            dir.path(),
-            Some("agent-plan"),
-            Harness::Generic,
-            Deliver::Hold,
-        )
-        .await;
+        let common::Agent {
+            token: sender_token,
+            addr,
+            ..
+        } = common::TeamAgent::named("agent-plan")
+            .spawn(&mut admin, dir.path())
+            .await;
         // Not under the state dir's own `codex/`, where the daemon keeps its sockets.
         let bin = tempfile::tempdir().unwrap();
         let program = bin.path().join("codex");

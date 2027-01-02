@@ -44,6 +44,8 @@ Each is behaviour-preserving, starts with pins, and takes the usual developer, i
 - S3 (spec 3j263): F04 fixed.
 - S4 (spec 3j264): F06 and F16 fixed; F08 reclassified TRADE.
 - S5 (spec 3j265): F01, F02 and F03 fixed.
+- T1, first half (spec 3j267): F31 and F32 fixed. Of F54 to F56 one is fixed; two duplication findings
+  stay as a recorded trade-off (spec 3j267, Amendment 1), not waived.
 
 ## Inventory
 

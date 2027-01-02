@@ -192,14 +192,13 @@ async fn notice_without_hold_change(
 ) -> Option<String> {
     let (exhausted_id, exhausted_address) = exhausted;
     let (healthy_id, healthy_address) = healthy;
-    let (_, token, address) = common::new_agent(
-        admin,
-        root,
-        Some("agent-sender"),
-        Harness::Generic,
-        Deliver::Hold,
-    )
-    .await;
+    let common::Agent {
+        token,
+        addr: address,
+        ..
+    } = common::TeamAgent::named("agent-sender")
+        .spawn(admin, root)
+        .await;
     let mut sender = Client::connect_addr(address, &token).await.unwrap();
 
     let (exhausted_hold, exhausted_quota) = send_to(&mut sender, exhausted_address).await;
@@ -289,14 +288,13 @@ async fn send_message_reports_an_exhausted_recipient_with_automatic_delivery_wit
         panic!("session creation failed: {response:?}");
     };
     quota_of(&mut admin, &exhausted).await;
-    let (_, token, address) = common::new_agent(
-        &mut admin,
-        dir.path(),
-        Some("agent-sender"),
-        Harness::Generic,
-        Deliver::Hold,
-    )
-    .await;
+    let common::Agent {
+        token,
+        addr: address,
+        ..
+    } = common::TeamAgent::named("agent-sender")
+        .spawn(&mut admin, dir.path())
+        .await;
     let mut sender = Client::connect_addr(address, &token).await.unwrap();
 
     let (hold, quota) = send_to(&mut sender, "agent-auto@host-a").await;

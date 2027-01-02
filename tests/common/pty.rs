@@ -62,13 +62,9 @@ impl PtyHarness {
         cwd: &Path,
         environment: &[(&str, &str)],
     ) -> anyhow::Result<Self> {
-        Self::spawn_inner(
-            env!("CARGO_BIN_EXE_a2amx"),
-            args,
-            home,
-            Some(cwd),
-            environment,
-        )
+        let mut options = Self::tty_options(env!("CARGO_BIN_EXE_a2amx"), args, home, environment);
+        options.working_directory = Some(cwd.to_owned());
+        Self::start(options)
     }
 
     pub fn spawn_program(
@@ -77,29 +73,29 @@ impl PtyHarness {
         home: &Path,
         environment: &[(&str, &str)],
     ) -> anyhow::Result<Self> {
-        Self::spawn_inner(program, args, home, None, environment)
+        Self::start(Self::tty_options(program, args, home, environment))
     }
 
-    fn spawn_inner(
+    fn tty_options(
         program: &str,
         args: &[String],
         home: &Path,
-        cwd: Option<&Path>,
         environment: &[(&str, &str)],
-    ) -> anyhow::Result<Self> {
+    ) -> tty::Options {
         let mut options = tty::Options {
             shell: Some(tty::Shell::new(program.to_owned(), args.to_vec())),
             ..tty::Options::default()
         };
-        if let Some(cwd) = cwd {
-            options.working_directory = Some(cwd.to_owned());
-        }
         options
             .env
             .insert("A2AMX_HOME".to_owned(), home.to_string_lossy().into_owned());
         for (key, value) in environment {
             options.env.insert((*key).to_owned(), (*value).to_owned());
         }
+        options
+    }
+
+    fn start(options: tty::Options) -> anyhow::Result<Self> {
         let pty = tty::new(
             &options,
             WindowSize {

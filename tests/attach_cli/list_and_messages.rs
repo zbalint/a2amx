@@ -248,14 +248,13 @@ async fn attached_input_sets_hold_and_prefix_release_clears_it() -> anyhow::Resu
 async fn messages_cli_prints_a_submitted_row() -> anyhow::Result<()> {
     let (dir, _daemon) = common::start_daemon().await;
     let mut admin = Client::connect(dir.path()).await?;
-    let (_, sender_token, sender_addr) = new_agent(
-        &mut admin,
-        dir.path(),
-        Some("agent-plan"),
-        Harness::Generic,
-        Deliver::Hold,
-    )
-    .await;
+    let Agent {
+        token: sender_token,
+        addr: sender_addr,
+        ..
+    } = common::TeamAgent::named("agent-plan")
+        .spawn(&mut admin, dir.path())
+        .await;
     let recipient_output = run_cli(
         dir.path(),
         &[
@@ -304,22 +303,17 @@ async fn messages_cli_prints_undeliverable_rows_with_the_recipient_exit_detail()
 -> anyhow::Result<()> {
     let (dir, _daemon) = common::start_daemon().await;
     let mut admin = Client::connect(dir.path()).await?;
-    let (_, sender_token, sender_addr) = new_agent(
-        &mut admin,
-        dir.path(),
-        Some("agent-plan"),
-        Harness::Generic,
-        Deliver::Hold,
-    )
-    .await;
-    let (hold_session, _, _) = new_agent(
-        &mut admin,
-        dir.path(),
-        Some("agent-hold"),
-        Harness::Generic,
-        Deliver::Hold,
-    )
-    .await;
+    let Agent {
+        token: sender_token,
+        addr: sender_addr,
+        ..
+    } = common::TeamAgent::named("agent-plan")
+        .spawn(&mut admin, dir.path())
+        .await;
+    let hold_session = common::TeamAgent::named("agent-hold")
+        .spawn(&mut admin, dir.path())
+        .await
+        .session;
     assert_eq!(hold_session, "s2");
     let mut sender = Client::connect_addr(sender_addr, &sender_token).await?;
     let reply = sender
@@ -369,22 +363,16 @@ async fn messages_cli_prints_undeliverable_rows_with_the_recipient_exit_detail()
 async fn cancel_is_silent_on_success_and_reports_errors() -> anyhow::Result<()> {
     let (dir, _daemon) = common::start_daemon().await;
     let mut admin = Client::connect(dir.path()).await?;
-    let (_, sender_token, sender_addr) = new_agent(
-        &mut admin,
-        dir.path(),
-        Some("agent-plan"),
-        Harness::Generic,
-        Deliver::Hold,
-    )
-    .await;
-    let (_, _, _) = new_agent(
-        &mut admin,
-        dir.path(),
-        Some("agent-review"),
-        Harness::Generic,
-        Deliver::Hold,
-    )
-    .await;
+    let Agent {
+        token: sender_token,
+        addr: sender_addr,
+        ..
+    } = common::TeamAgent::named("agent-plan")
+        .spawn(&mut admin, dir.path())
+        .await;
+    common::TeamAgent::named("agent-review")
+        .spawn(&mut admin, dir.path())
+        .await;
     let mut sender = Client::connect_addr(sender_addr, &sender_token).await?;
     assert_eq!(
         sender

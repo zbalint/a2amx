@@ -19,14 +19,13 @@ async fn reset_unsubmitted_when_screen_becomes_not_ready_after_paste() {
     let dir = tempfile::tempdir().unwrap();
     let daemon = common::start_daemon_in(dir.path(), Some("host-a"), Limits::default()).await;
     let mut admin = Client::connect(dir.path()).await.unwrap();
-    let (_, controller_token, controller_addr) = common::new_agent(
-        &mut admin,
-        dir.path(),
-        Some("controller"),
-        Harness::Generic,
-        Deliver::Hold,
-    )
-    .await;
+    let common::Agent {
+        token: controller_token,
+        addr: controller_addr,
+        ..
+    } = common::TeamAgent::named("controller")
+        .spawn(&mut admin, dir.path())
+        .await;
     let target = spawn_reset_target(
         &mut admin,
         Harness::Generic,
@@ -48,14 +47,13 @@ async fn reset_failed_write_when_recipient_exits_after_paste() {
     let dir = tempfile::tempdir().unwrap();
     let daemon = common::start_daemon_in(dir.path(), Some("host-a"), Limits::default()).await;
     let mut admin = Client::connect(dir.path()).await.unwrap();
-    let (_, controller_token, controller_addr) = common::new_agent(
-        &mut admin,
-        dir.path(),
-        Some("controller"),
-        Harness::Generic,
-        Deliver::Hold,
-    )
-    .await;
+    let common::Agent {
+        token: controller_token,
+        addr: controller_addr,
+        ..
+    } = common::TeamAgent::named("controller")
+        .spawn(&mut admin, dir.path())
+        .await;
     let target = spawn_reset_target(
         &mut admin,
         Harness::Generic,
@@ -80,14 +78,13 @@ async fn reset_exited_when_session_exits_during_step_settle() {
     let dir = tempfile::tempdir().unwrap();
     let daemon = common::start_daemon_in(dir.path(), Some("host-a"), Limits::default()).await;
     let mut admin = Client::connect(dir.path()).await.unwrap();
-    let (_, controller_token, controller_addr) = common::new_agent(
-        &mut admin,
-        dir.path(),
-        Some("controller"),
-        Harness::Generic,
-        Deliver::Hold,
-    )
-    .await;
+    let common::Agent {
+        token: controller_token,
+        addr: controller_addr,
+        ..
+    } = common::TeamAgent::named("controller")
+        .spawn(&mut admin, dir.path())
+        .await;
     let target = spawn_reset_target(
         &mut admin,
         Harness::Generic,

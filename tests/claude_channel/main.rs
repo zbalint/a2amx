@@ -35,14 +35,13 @@ impl Case {
     async fn start_with_watch(channel: bool, watch: Vec<String>) -> Self {
         let (dir, daemon) = common::start_daemon().await;
         let mut admin = Client::connect(dir.path()).await.unwrap();
-        let (_, sender_token, address) = common::new_agent(
-            &mut admin,
-            dir.path(),
-            Some("agent-plan"),
-            Harness::Generic,
-            Deliver::Hold,
-        )
-        .await;
+        let common::Agent {
+            token: sender_token,
+            addr: address,
+            ..
+        } = common::TeamAgent::named("agent-plan")
+            .spawn(&mut admin, dir.path())
+            .await;
         let output = dir.path().join("recipient-credentials");
         let mut env = vec![("OUT".into(), output.to_string_lossy().into_owned())];
         if channel {

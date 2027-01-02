@@ -6,7 +6,7 @@ mod common;
 use a2amx::client::Client;
 use a2amx::confine::ConfineRequest;
 use a2amx::daemon::{Daemon, DaemonConfig};
-use a2amx::harness::{Deliver, Harness};
+use a2amx::harness::Deliver;
 use a2amx::messaging::{HUMAN_SESSION, HUMAN_SUBJECT, Limits, RemoteMode, code};
 use a2amx::wire::{NewSession, Request, Response};
 use common::dirs::Dirs;

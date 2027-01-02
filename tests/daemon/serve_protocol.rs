@@ -120,25 +120,14 @@ async fn serve_control_validation_messages_and_attachment_precedence() {
 
 #[tokio::test]
 async fn serve_cancelled_message_reports_full_state_error() {
-    use a2amx::harness::{Deliver, Harness};
     let (dir, daemon) = common::start_daemon().await;
     let mut admin = Client::connect(dir.path()).await.unwrap();
-    let (_, token, addr) = common::new_agent(
-        &mut admin,
-        dir.path(),
-        Some("sender"),
-        Harness::Generic,
-        Deliver::Hold,
-    )
-    .await;
-    common::new_agent(
-        &mut admin,
-        dir.path(),
-        Some("recipient"),
-        Harness::Generic,
-        Deliver::Hold,
-    )
-    .await;
+    let common::Agent { token, addr, .. } = common::TeamAgent::named("sender")
+        .spawn(&mut admin, dir.path())
+        .await;
+    common::TeamAgent::named("recipient")
+        .spawn(&mut admin, dir.path())
+        .await;
     let mut sender = Client::connect_addr(addr, &token).await.unwrap();
     let Response::Accepted { id, .. } = sender
         .request(Request::SendMessage {
@@ -170,17 +159,11 @@ async fn serve_cancelled_message_reports_full_state_error() {
 
 #[tokio::test]
 async fn serve_session_token_parse_precedes_permission_check() {
-    use a2amx::harness::{Deliver, Harness};
     let (dir, daemon) = common::start_daemon().await;
     let mut admin = Client::connect(dir.path()).await.unwrap();
-    let (_, token, addr) = common::new_agent(
-        &mut admin,
-        dir.path(),
-        Some("sender"),
-        Harness::Generic,
-        Deliver::Hold,
-    )
-    .await;
+    let common::Agent { token, addr, .. } = common::TeamAgent::named("sender")
+        .spawn(&mut admin, dir.path())
+        .await;
     let mut socket = raw_connect(addr, token).await;
     socket
         .write_all(&encode_frame(b"invalid").unwrap())

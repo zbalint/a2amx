@@ -142,14 +142,13 @@ async fn reset_unsubmitted_envelope_hold_is_never_stale() {
     let dir = tempfile::tempdir().unwrap();
     let daemon = common::start_daemon_in(dir.path(), Some("host-a"), Limits::default()).await;
     let mut admin = Client::connect(dir.path()).await.unwrap();
-    let (_, controller_token, controller_addr) = common::new_agent(
-        &mut admin,
-        dir.path(),
-        Some("controller"),
-        Harness::Generic,
-        Deliver::Hold,
-    )
-    .await;
+    let common::Agent {
+        token: controller_token,
+        addr: controller_addr,
+        ..
+    } = common::TeamAgent::named("controller")
+        .spawn(&mut admin, dir.path())
+        .await;
     let ready_flag = dir.path().join("ready");
     let screen = claude_ready_screen("");
     let script = format!(
@@ -185,14 +184,13 @@ async fn reset_corrupted_submissions_hold_is_never_stale() {
     let dir = tempfile::tempdir().unwrap();
     let daemon = common::start_daemon_in(dir.path(), Some("host-a"), Limits::default()).await;
     let mut admin = Client::connect(dir.path()).await.unwrap();
-    let (_, controller_token, controller_addr) = common::new_agent(
-        &mut admin,
-        dir.path(),
-        Some("controller"),
-        Harness::Generic,
-        Deliver::Hold,
-    )
-    .await;
+    let common::Agent {
+        token: controller_token,
+        addr: controller_addr,
+        ..
+    } = common::TeamAgent::named("controller")
+        .spawn(&mut admin, dir.path())
+        .await;
     let mut controller = Client::connect_addr(controller_addr, &controller_token)
         .await
         .unwrap();
@@ -347,14 +345,13 @@ async fn reset_stale_draft_clears_during_final_step_wait() {
     let dir = tempfile::tempdir().unwrap();
     let daemon = common::start_daemon_in(dir.path(), Some("host-a"), Limits::default()).await;
     let mut admin = Client::connect(dir.path()).await.unwrap();
-    let (_, controller_token, controller_addr) = common::new_agent(
-        &mut admin,
-        dir.path(),
-        Some("controller"),
-        Harness::Generic,
-        Deliver::Hold,
-    )
-    .await;
+    let common::Agent {
+        token: controller_token,
+        addr: controller_addr,
+        ..
+    } = common::TeamAgent::named("controller")
+        .spawn(&mut admin, dir.path())
+        .await;
     let marker = dir.path().join("step2_seen");
     let ready_flag = dir.path().join("ready");
     let script = two_step_claude_script(&marker, &ready_flag);

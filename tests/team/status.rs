@@ -61,22 +61,19 @@ async fn start_config_agent(dir: &Path, name: &str, harness: Harness) {
     let mut admin = Client::connect(dir)
         .await
         .unwrap_or_else(|err| panic!("connect admin client: {err}"));
-    common::new_team_agent(
-        &mut admin,
-        dir,
-        TeamAgent {
-            harness,
-            ..TeamAgent::in_team(
-                name,
-                a2amx::messaging::TeamScope {
-                    name: "config".into(),
-                    private: true,
-                    allow: Vec::new(),
-                    agents: Vec::new(),
-                },
-            )
-        },
-    )
+    TeamAgent {
+        harness,
+        ..TeamAgent::in_team(
+            name,
+            a2amx::messaging::TeamScope {
+                name: "config".into(),
+                private: true,
+                allow: Vec::new(),
+                agents: Vec::new(),
+            },
+        )
+    }
+    .spawn(&mut admin, dir)
     .await;
 }
 

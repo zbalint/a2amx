@@ -5,22 +5,16 @@ async fn status_notes_messages_lost_in_a_daemon_restart_only_for_wanted_names() 
     let dir = tempfile::tempdir().unwrap();
     let daemon = common::start_daemon_in(dir.path(), Some("host-a"), Default::default()).await;
     let mut admin = Client::connect(dir.path()).await.unwrap();
-    let (_recipient_id, _recipient_token, _recipient_addr) = common::new_agent(
-        &mut admin,
-        dir.path(),
-        Some("wanted-wanted"),
-        Harness::Generic,
-        Deliver::Hold,
-    )
-    .await;
-    let (_sender_id, sender_token, sender_addr) = common::new_agent(
-        &mut admin,
-        dir.path(),
-        Some("sender"),
-        Harness::Generic,
-        Deliver::Hold,
-    )
-    .await;
+    common::TeamAgent::named("wanted-wanted")
+        .spawn(&mut admin, dir.path())
+        .await;
+    let common::Agent {
+        token: sender_token,
+        addr: sender_addr,
+        ..
+    } = common::TeamAgent::named("sender")
+        .spawn(&mut admin, dir.path())
+        .await;
     let mut sender = Client::connect_addr(sender_addr, &sender_token)
         .await
         .unwrap();
@@ -225,22 +219,16 @@ async fn team_up_notes_lost_messages_before_conflict_lines() {
     let dir = tempfile::tempdir().unwrap();
     let daemon = common::start_daemon_in(dir.path(), Some("host-a"), Default::default()).await;
     let mut admin = Client::connect(dir.path()).await.unwrap();
-    let (_recipient_id, _recipient_token, _recipient_addr) = common::new_agent(
-        &mut admin,
-        dir.path(),
-        Some("wanted-wanted"),
-        Harness::Generic,
-        Deliver::Hold,
-    )
-    .await;
-    let (_sender_id, sender_token, sender_addr) = common::new_agent(
-        &mut admin,
-        dir.path(),
-        Some("sender"),
-        Harness::Generic,
-        Deliver::Hold,
-    )
-    .await;
+    common::TeamAgent::named("wanted-wanted")
+        .spawn(&mut admin, dir.path())
+        .await;
+    let common::Agent {
+        token: sender_token,
+        addr: sender_addr,
+        ..
+    } = common::TeamAgent::named("sender")
+        .spawn(&mut admin, dir.path())
+        .await;
     let mut sender = Client::connect_addr(sender_addr, &sender_token)
         .await
         .unwrap();
@@ -257,14 +245,10 @@ async fn team_up_notes_lost_messages_before_conflict_lines() {
 
     let _restarted = common::start_daemon_in(dir.path(), Some("host-a"), Default::default()).await;
     let mut admin2 = Client::connect(dir.path()).await.unwrap();
-    let (conflict_id, _, _) = common::new_agent(
-        &mut admin2,
-        dir.path(),
-        Some("wanted-wanted"),
-        Harness::Generic,
-        Deliver::Hold,
-    )
-    .await;
+    let conflict_id = common::TeamAgent::named("wanted-wanted")
+        .spawn(&mut admin2, dir.path())
+        .await
+        .session;
     std::fs::write(
         dir.path().join("wanted.toml"),
         "team = \"wanted\"\n[[session]]\nname = 'wanted'\ncommand = ['cat']",

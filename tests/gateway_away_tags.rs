@@ -24,45 +24,68 @@ async fn send_to_human(sender: &mut Client, to: &str, message: &str) -> String {
     id
 }
 
-async fn expect_sent(gateway: &mut Gateway, daemon: &mut Client, expected: &Outbound) {
-    assert_eq!(
-        gateway.outbound(daemon).await.unwrap(),
-        Next::Send(expected.clone())
-    );
-    gateway
-        .outbound_done(daemon, &expected.id, true)
-        .await
-        .unwrap();
-}
-
 struct AwayFixture {
     session: String,
     sender: Client,
     daemon: Client,
     gateway: Gateway,
+    channel: &'static str,
 }
 
-async fn away_fixture(stack: &mut Stack) -> AwayFixture {
-    let (session, sender) = stack
-        .agent("gw-away-agent", RemoteMode::Both, "gw-away-team")
-        .await;
+impl AwayFixture {
+    async fn expect_relayed(&mut self, to: &str, message: &str, tags: &[&str]) {
+        let id = send_to_human(&mut self.sender, to, message).await;
+        assert_eq!(
+            self.gateway.outbound(&mut self.daemon).await.unwrap(),
+            Next::Send(Outbound {
+                id: id.clone(),
+                channel: self.channel.into(),
+                pieces: vec![message.into()],
+                tags: tags.iter().map(|tag| (*tag).to_owned()).collect(),
+            })
+        );
+        self.gateway
+            .outbound_done(&mut self.daemon, &id, true)
+            .await
+            .unwrap();
+    }
+}
+
+async fn away_fixture(
+    stack: &mut Stack,
+    mode: RemoteMode,
+    channel: &'static str,
+    mut gateway: Gateway,
+) -> AwayFixture {
+    let (session, sender) = stack.agent("gw-away-agent", mode, "gw-away-team").await;
     let daemon = stack.pair("gw-away-team").await;
-    let mut gateway = stack
-        .gateway()
-        .with_allowed_bots([
-            ("majel".into(), "UBOT1".into()),
-            ("other".into(), "UBOT2".into()),
-        ])
-        .with_away_tags(true, ["UBOT2".into(), "UBOT1".into()]);
     gateway
-        .bind_channel("CCHAN1".into(), "gw-away-agent@host-a".into())
+        .bind_channel(channel.into(), "gw-away-agent@host-a".into())
         .unwrap();
     AwayFixture {
         session,
         sender,
         daemon,
         gateway,
+        channel,
     }
+}
+
+fn two_bot_gateway(stack: &Stack) -> Gateway {
+    stack
+        .gateway()
+        .with_allowed_bots([
+            ("majel".into(), "UBOT1".into()),
+            ("other".into(), "UBOT2".into()),
+        ])
+        .with_away_tags(true, ["UBOT2".into(), "UBOT1".into()])
+}
+
+fn one_bot_gateway(stack: &Stack) -> Gateway {
+    stack
+        .gateway()
+        .with_allowed_bots([("majel".into(), "UBOT1".into())])
+        .with_away_tags(true, ["UBOT1".into()])
 }
 
 #[tokio::test]
@@ -70,20 +93,11 @@ async fn gateway_outbound_tags_owner_then_away_bots_in_config_order_while_away()
     let Some(mut stack) = Stack::start().await else {
         return;
     };
-    let mut fx = away_fixture(&mut stack).await;
+    let gateway = two_bot_gateway(&stack);
+    let mut fx = away_fixture(&mut stack, RemoteMode::Both, "CCHAN1", gateway).await;
 
-    let id = send_to_human(&mut fx.sender, HUMAN_SESSION, "while away").await;
-    expect_sent(
-        &mut fx.gateway,
-        &mut fx.daemon,
-        &Outbound {
-            id,
-            channel: "CCHAN1".into(),
-            pieces: vec!["while away".into()],
-            tags: vec!["UOWNER".into(), "UBOT2".into(), "UBOT1".into()],
-        },
-    )
-    .await;
+    fx.expect_relayed(HUMAN_SESSION, "while away", &["UOWNER", "UBOT2", "UBOT1"])
+        .await;
 
     stack.shutdown().await;
 }
@@ -93,7 +107,8 @@ async fn gateway_outbound_has_no_tags_while_the_agent_is_attached() {
     let Some(mut stack) = Stack::start().await else {
         return;
     };
-    let mut fx = away_fixture(&mut stack).await;
+    let gateway = two_bot_gateway(&stack);
+    let mut fx = away_fixture(&mut stack, RemoteMode::Both, "CCHAN1", gateway).await;
 
     let attachment = Client::connect(stack.dir.path())
         .await
@@ -104,18 +119,7 @@ async fn gateway_outbound_has_no_tags_while_the_agent_is_attached() {
         )
         .await
         .unwrap();
-    let id = send_to_human(&mut fx.sender, HUMAN_SESSION, "while present").await;
-    expect_sent(
-        &mut fx.gateway,
-        &mut fx.daemon,
-        &Outbound {
-            id,
-            channel: "CCHAN1".into(),
-            pieces: vec!["while present".into()],
-            tags: Vec::new(),
-        },
-    )
-    .await;
+    fx.expect_relayed(HUMAN_SESSION, "while present", &[]).await;
     drop(attachment);
 
     stack.shutdown().await;
@@ -126,27 +130,10 @@ async fn gateway_outbound_has_no_tags_when_the_feature_is_off() {
     let Some(mut stack) = Stack::start().await else {
         return;
     };
-    let (_session, mut sender) = stack
-        .agent("gw-off-agent", RemoteMode::Both, "gw-away-team")
-        .await;
-    let mut daemon = stack.pair("gw-away-team").await;
-    let mut gateway = stack.gateway().with_away_tags(false, ["UBOT1".into()]);
-    gateway
-        .bind_channel("CCHAN2".into(), "gw-off-agent@host-a".into())
-        .unwrap();
+    let gateway = stack.gateway().with_away_tags(false, ["UBOT1".into()]);
+    let mut fx = away_fixture(&mut stack, RemoteMode::Both, "CCHAN2", gateway).await;
 
-    let id = send_to_human(&mut sender, HUMAN_SESSION, "feature off").await;
-    expect_sent(
-        &mut gateway,
-        &mut daemon,
-        &Outbound {
-            id,
-            channel: "CCHAN2".into(),
-            pieces: vec!["feature off".into()],
-            tags: Vec::new(),
-        },
-    )
-    .await;
+    fx.expect_relayed(HUMAN_SESSION, "feature off", &[]).await;
 
     stack.shutdown().await;
 }
@@ -156,30 +143,11 @@ async fn gateway_outbound_send_only_sender_gets_owner_tag_and_no_bot_tag() {
     let Some(mut stack) = Stack::start().await else {
         return;
     };
-    let (_session, mut sender) = stack
-        .agent("gw-sendonly-agent", RemoteMode::Send, "gw-sendonly-team")
-        .await;
-    let mut daemon = stack.pair("gw-sendonly-team").await;
-    let mut gateway = stack
-        .gateway()
-        .with_allowed_bots([("majel".into(), "UBOT1".into())])
-        .with_away_tags(true, ["UBOT1".into()]);
-    gateway
-        .bind_channel("CCHAN1".into(), "gw-sendonly-agent@host-a".into())
-        .unwrap();
+    let gateway = one_bot_gateway(&stack);
+    let mut fx = away_fixture(&mut stack, RemoteMode::Send, "CCHAN1", gateway).await;
 
-    let id = send_to_human(&mut sender, HUMAN_SESSION, "from send-only").await;
-    expect_sent(
-        &mut gateway,
-        &mut daemon,
-        &Outbound {
-            id,
-            channel: "CCHAN1".into(),
-            pieces: vec!["from send-only".into()],
-            tags: vec!["UOWNER".into()],
-        },
-    )
-    .await;
+    fx.expect_relayed(HUMAN_SESSION, "from send-only", &["UOWNER"])
+        .await;
 
     stack.shutdown().await;
 }
@@ -189,37 +157,17 @@ async fn gateway_outbound_bot_reply_gets_no_away_tags() {
     let Some(mut stack) = Stack::start().await else {
         return;
     };
-    let (_session, mut sender) = stack
-        .agent(
-            "gw-bot-noaway-agent",
-            RemoteMode::Both,
-            "gw-bot-noaway-team",
-        )
-        .await;
-    let mut daemon = stack.pair("gw-bot-noaway-team").await;
-    let mut gateway = stack
+    let gateway = stack
         .gateway()
         .with_allowed_bots([
             ("majel".into(), "UBOT1".into()),
             ("other".into(), "UBOT2".into()),
         ])
         .with_away_tags(true, ["UBOT2".into()]);
-    gateway
-        .bind_channel("CCHAN1".into(), "gw-bot-noaway-agent@host-a".into())
-        .unwrap();
+    let mut fx = away_fixture(&mut stack, RemoteMode::Both, "CCHAN1", gateway).await;
 
-    let id = send_to_human(&mut sender, "bot:majel", "for majel only").await;
-    expect_sent(
-        &mut gateway,
-        &mut daemon,
-        &Outbound {
-            id,
-            channel: "CCHAN1".into(),
-            pieces: vec!["for majel only".into()],
-            tags: vec!["UBOT1".into()],
-        },
-    )
-    .await;
+    fx.expect_relayed("bot:majel", "for majel only", &["UBOT1"])
+        .await;
 
     stack.shutdown().await;
 }
@@ -229,21 +177,12 @@ async fn gateway_outbound_long_owner_message_carries_away_tags_on_every_piece() 
     let Some(mut stack) = Stack::start().await else {
         return;
     };
-    let (_session, mut sender) = stack
-        .agent("gw-long-away-agent", RemoteMode::Both, "gw-long-away-team")
-        .await;
-    let mut daemon = stack.pair("gw-long-away-team").await;
-    let mut gateway = stack
-        .gateway()
-        .with_allowed_bots([("majel".into(), "UBOT1".into())])
-        .with_away_tags(true, ["UBOT1".into()]);
-    gateway
-        .bind_channel("CCHAN1".into(), "gw-long-away-agent@host-a".into())
-        .unwrap();
+    let gateway = one_bot_gateway(&stack);
+    let mut fx = away_fixture(&mut stack, RemoteMode::Both, "CCHAN1", gateway).await;
 
     let long_body = format!("{} {}", "alpha ".repeat(400), "omega ".repeat(400));
-    let id = send_to_human(&mut sender, HUMAN_SESSION, &long_body).await;
-    let Next::Send(outbound) = gateway.outbound(&mut daemon).await.unwrap() else {
+    let id = send_to_human(&mut fx.sender, HUMAN_SESSION, &long_body).await;
+    let Next::Send(outbound) = fx.gateway.outbound(&mut fx.daemon).await.unwrap() else {
         panic!("expected Next::Send");
     };
     assert_eq!(outbound.id, id);

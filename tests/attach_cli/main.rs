@@ -21,7 +21,7 @@ use a2amx::wire::{
     TeamMember,
 };
 use common::pty::PtyHarness;
-use common::{eventually, fake_recv_frame, fake_send_frame, new_agent};
+use common::{Agent, eventually, fake_recv_frame, fake_send_frame};
 use tokio::net::{TcpListener, TcpStream};
 const WAIT: Duration = Duration::from_secs(10);
 

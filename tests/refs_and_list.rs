@@ -7,7 +7,6 @@ use std::process::{Command, Output, Stdio};
 use std::time::Duration;
 
 use a2amx::client::Client;
-use a2amx::harness::{Deliver, Harness};
 use a2amx::wire::{Request, Response};
 use common::pty::PtyHarness;
 
@@ -235,22 +234,13 @@ async fn attach_by_name_uses_the_session_id_for_detachment() -> anyhow::Result<(
 async fn messages_by_name_match_id_and_retained_messages_survive_kill() -> anyhow::Result<()> {
     let (dir, _daemon) = common::start_daemon().await;
     let mut admin = Client::connect(dir.path()).await?;
-    let (_, token, addr) = common::new_agent(
-        &mut admin,
-        dir.path(),
-        Some("agent-send"),
-        Harness::Generic,
-        Deliver::Hold,
-    )
-    .await;
-    let (recipient, _, _) = common::new_agent(
-        &mut admin,
-        dir.path(),
-        Some("agent-plan"),
-        Harness::Generic,
-        Deliver::Hold,
-    )
-    .await;
+    let common::Agent { token, addr, .. } = common::TeamAgent::named("agent-send")
+        .spawn(&mut admin, dir.path())
+        .await;
+    let recipient = common::TeamAgent::named("agent-plan")
+        .spawn(&mut admin, dir.path())
+        .await
+        .session;
     let mut sender = Client::connect_addr(addr, &token).await?;
     assert!(matches!(
         sender
@@ -497,22 +487,12 @@ async fn list_as_accepts_session_id_like_its_name() -> anyhow::Result<()> {
 async fn list_without_a_session_filters_by_state() -> anyhow::Result<()> {
     let (dir, _daemon) = common::start_daemon().await;
     let mut admin = Client::connect(dir.path()).await?;
-    let (_, token, addr) = common::new_agent(
-        &mut admin,
-        dir.path(),
-        Some("agent-send"),
-        Harness::Generic,
-        Deliver::Hold,
-    )
-    .await;
-    common::new_agent(
-        &mut admin,
-        dir.path(),
-        Some("agent-plan"),
-        Harness::Generic,
-        Deliver::Hold,
-    )
-    .await;
+    let common::Agent { token, addr, .. } = common::TeamAgent::named("agent-send")
+        .spawn(&mut admin, dir.path())
+        .await;
+    common::TeamAgent::named("agent-plan")
+        .spawn(&mut admin, dir.path())
+        .await;
     let mut sender = Client::connect_addr(addr, &token).await?;
     let Response::Accepted { id: first_id, .. } = sender
         .request(Request::SendMessage {

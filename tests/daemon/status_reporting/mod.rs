@@ -38,16 +38,13 @@ async fn attach_status(dir: &Path, id: &str, force: bool, size: Size) -> (Attach
 async fn generic_team_agent(admin: &mut Client, dir: &Path, name: &str, team: TeamScope) -> String {
     use a2amx::harness::Deliver;
 
-    common::new_team_agent(
-        admin,
-        dir,
-        TeamAgent {
-            deliver: Deliver::Auto,
-            ..TeamAgent::in_team(name, team)
-        },
-    )
+    TeamAgent {
+        deliver: Deliver::Auto,
+        ..TeamAgent::in_team(name, team)
+    }
+    .spawn(admin, dir)
     .await
-    .0
+    .session
 }
 
 async fn eventually_session(

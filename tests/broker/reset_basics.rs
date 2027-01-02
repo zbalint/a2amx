@@ -34,22 +34,20 @@ async fn wait_for_screen_text(dir: &Path, session: &str, needle: &str) -> Vec<St
 async fn reset_denies_unlisted_and_unnamed_senders_without_touching_the_screen() {
     let (dir, daemon) = common::start_daemon().await;
     let mut admin = Client::connect(dir.path()).await.unwrap();
-    let (_other_id, other_token, other_addr) = common::new_agent(
-        &mut admin,
-        dir.path(),
-        Some("other"),
-        Harness::Generic,
-        Deliver::Hold,
-    )
-    .await;
-    let (_unnamed_id, unnamed_token, unnamed_addr) = common::new_agent(
-        &mut admin,
-        dir.path(),
-        None,
-        Harness::Generic,
-        Deliver::Hold,
-    )
-    .await;
+    let common::Agent {
+        token: other_token,
+        addr: other_addr,
+        ..
+    } = common::TeamAgent::named("other")
+        .spawn(&mut admin, dir.path())
+        .await;
+    let common::Agent {
+        token: unnamed_token,
+        addr: unnamed_addr,
+        ..
+    } = common::TeamAgent::unnamed()
+        .spawn(&mut admin, dir.path())
+        .await;
     let target = spawn_reset_target(
         &mut admin,
         Harness::Generic,
@@ -78,14 +76,13 @@ async fn reset_denies_unlisted_and_unnamed_senders_without_touching_the_screen()
 async fn reset_runs_the_sequence_for_a_listed_controller() {
     let (dir, daemon) = common::start_daemon().await;
     let mut admin = Client::connect(dir.path()).await.unwrap();
-    let (_sender_id, sender_token, sender_addr) = common::new_agent(
-        &mut admin,
-        dir.path(),
-        Some("controller"),
-        Harness::Generic,
-        Deliver::Hold,
-    )
-    .await;
+    let common::Agent {
+        token: sender_token,
+        addr: sender_addr,
+        ..
+    } = common::TeamAgent::named("controller")
+        .spawn(&mut admin, dir.path())
+        .await;
     let target = spawn_reset_target(
         &mut admin,
         Harness::Generic,
@@ -111,14 +108,13 @@ async fn reset_runs_the_sequence_for_a_listed_controller() {
 async fn reset_holds_message_delivery_until_sequence_finishes() {
     let (dir, daemon) = common::start_daemon().await;
     let mut admin = Client::connect(dir.path()).await.unwrap();
-    let (_sender_id, sender_token, sender_addr) = common::new_agent(
-        &mut admin,
-        dir.path(),
-        Some("controller"),
-        Harness::Generic,
-        Deliver::Hold,
-    )
-    .await;
+    let common::Agent {
+        token: sender_token,
+        addr: sender_addr,
+        ..
+    } = common::TeamAgent::named("controller")
+        .spawn(&mut admin, dir.path())
+        .await;
     let target = spawn_reset_target(
         &mut admin,
         Harness::Generic,
@@ -251,14 +247,16 @@ async fn reset_exited_target_by_admin_reports_literal_exited_error() {
 async fn reset_rejects_self_even_when_listed_in_control_from() {
     let (dir, daemon) = common::start_daemon().await;
     let mut admin = Client::connect(dir.path()).await.unwrap();
-    let (self_id, self_token, self_addr) = common::new_team_agent(
-        &mut admin,
-        dir.path(),
-        TeamAgent {
-            control_from: &["self-controller"],
-            ..TeamAgent::named("self-controller")
-        },
-    )
+    let common::Agent {
+        session: self_id,
+        token: self_token,
+        addr: self_addr,
+        ..
+    } = TeamAgent {
+        control_from: &["self-controller"],
+        ..TeamAgent::named("self-controller")
+    }
+    .spawn(&mut admin, dir.path())
     .await;
     let mut self_client = Client::connect_addr(self_addr, &self_token).await.unwrap();
     assert_reset_not_permitted(&mut self_client, self_id).await;

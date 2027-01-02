@@ -168,14 +168,14 @@ async fn admin_token_cannot_speak_as_the_human() {
 async fn session_token_cannot_speak_as_the_human() {
     let (dir, daemon) = common::start_daemon().await;
     let mut admin = Client::connect(dir.path()).await.unwrap();
-    let (session, token, address) = common::new_agent(
-        &mut admin,
-        dir.path(),
-        Some("agent-session"),
-        Harness::Generic,
-        Deliver::Hold,
-    )
-    .await;
+    let common::Agent {
+        session,
+        token,
+        addr: address,
+        ..
+    } = common::TeamAgent::named("agent-session")
+        .spawn(&mut admin, dir.path())
+        .await;
     let mut session_client = Client::connect_addr(address, &token).await.unwrap();
     assert_denied(
         &mut session_client,

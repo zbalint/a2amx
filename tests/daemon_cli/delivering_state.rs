@@ -16,14 +16,9 @@ struct TestSender {
 
 impl TestSender {
     async fn setup(admin: &mut Client, home: &Path) -> Self {
-        let (_, token, addr) = common::new_agent(
-            admin,
-            home,
-            Some("agent-plan"),
-            Harness::Generic,
-            Deliver::Hold,
-        )
-        .await;
+        let common::Agent { token, addr, .. } = common::TeamAgent::named("agent-plan")
+            .spawn(admin, home)
+            .await;
         Self {
             home: home.to_owned(),
             addr,

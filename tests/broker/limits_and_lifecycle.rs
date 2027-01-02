@@ -360,13 +360,16 @@ async fn not_ready_and_queued_hold_reasons() {
     let daemon = common::start_daemon_in(dir.path(), Some("host-a"), Limits::default()).await;
     let mut admin = Client::connect(dir.path()).await.unwrap();
     let (_, _, mut sender) = hold_session(&mut admin, dir.path(), Some("sender")).await;
-    let (_, token, address) = common::new_agent(
-        &mut admin,
-        dir.path(),
-        Some("recipient"),
-        Harness::Claude,
-        Deliver::Auto,
-    )
+    let common::Agent {
+        token,
+        addr: address,
+        ..
+    } = common::TeamAgent {
+        harness: Harness::Claude,
+        deliver: Deliver::Auto,
+        ..common::TeamAgent::named("recipient")
+    }
+    .spawn(&mut admin, dir.path())
     .await;
     let _recipient = Client::connect_addr(address, &token).await.unwrap();
     accepted(

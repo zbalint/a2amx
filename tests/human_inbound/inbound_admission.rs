@@ -305,14 +305,9 @@ async fn inbound_requires_a_running_confined_recipient() {
     let mut admin = Client::connect(dir.path()).await.unwrap();
     let fixture = tempfile::tempdir().unwrap();
     let _confined = create_confined(&mut admin, fixture.path(), "confined-target", None).await;
-    let (_, _, _) = common::new_agent(
-        &mut admin,
-        dir.path(),
-        Some("unconfined-target"),
-        Harness::Generic,
-        Deliver::Hold,
-    )
-    .await;
+    common::TeamAgent::named("unconfined-target")
+        .spawn(&mut admin, dir.path())
+        .await;
     let exited = match admin
         .request(new_session_request(Some("exited-target"), &["true"]))
         .await

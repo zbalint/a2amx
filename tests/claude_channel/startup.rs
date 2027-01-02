@@ -7,13 +7,16 @@ use a2amx::harness::{ClaudeArgvOptions, wire_claude_argv};
 async fn channel_initialize_declares_capability_and_instructions_only_when_enabled() {
     let (dir, _daemon) = common::start_daemon().await;
     let mut admin = Client::connect(dir.path()).await.unwrap();
-    let (_, token, address) = common::new_agent(
-        &mut admin,
-        dir.path(),
-        Some("agent-review"),
-        Harness::Claude,
-        Deliver::Auto,
-    )
+    let common::Agent {
+        token,
+        addr: address,
+        ..
+    } = common::TeamAgent {
+        harness: Harness::Claude,
+        deliver: Deliver::Auto,
+        ..common::TeamAgent::named("agent-review")
+    }
+    .spawn(&mut admin, dir.path())
     .await;
     let mut channel = McpProcess::spawn(address, &token, true);
     let initialized = channel.initialize().await;

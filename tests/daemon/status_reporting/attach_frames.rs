@@ -59,7 +59,6 @@ async fn attach_status_reports_the_session_fields_on_attach() {
 
 #[tokio::test]
 async fn a_queued_message_changes_the_status_once_and_a_stable_attachment_stays_quiet() {
-    use a2amx::harness::{Deliver, Harness};
     let (dir, daemon) = common::start_daemon().await;
     let mut admin = Client::connect(dir.path()).await.unwrap();
     let (id, address) = start_status_session(&mut admin).await;
@@ -73,14 +72,9 @@ async fn a_queued_message_changes_the_status_once_and_a_stable_attachment_stays_
         s.hold_reason.as_deref() == Some("human_draft")
     })
     .await;
-    let (_, token, addr) = common::new_agent(
-        &mut admin,
-        dir.path(),
-        Some("agent-plan"),
-        Harness::Generic,
-        Deliver::Hold,
-    )
-    .await;
+    let common::Agent { token, addr, .. } = common::TeamAgent::named("agent-plan")
+        .spawn(&mut admin, dir.path())
+        .await;
     let mut sender = Client::connect_addr(addr, &token).await.unwrap();
     assert!(matches!(
         sender
@@ -211,18 +205,21 @@ async fn viewer_attach_receives_initial_status_frame() {
 
 #[tokio::test]
 async fn attach_status_reports_the_quota_a_session_reported() {
-    use a2amx::harness::{Deliver, Harness};
+    use a2amx::harness::Harness;
     use a2amx::wire::{QuotaInfo, QuotaWindow};
 
     let (dir, daemon) = common::start_daemon().await;
     let mut admin = Client::connect(dir.path()).await.unwrap();
-    let (id, token, addr) = common::new_agent(
-        &mut admin,
-        dir.path(),
-        Some("agent-review"),
-        Harness::Claude,
-        Deliver::Hold,
-    )
+    let common::Agent {
+        session: id,
+        token,
+        addr,
+        ..
+    } = common::TeamAgent {
+        harness: Harness::Claude,
+        ..common::TeamAgent::named("agent-review")
+    }
+    .spawn(&mut admin, dir.path())
     .await;
     let mut reporter = Client::connect_addr(addr, &token).await.unwrap();
     let now = std::time::SystemTime::now()

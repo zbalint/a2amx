@@ -108,18 +108,11 @@ async fn nested_confine_is_rejected_without_closing_daemon_connection() {
 
 #[tokio::test]
 async fn session_token_cannot_confine_a_new_session() {
-    use a2amx::harness::{Deliver, Harness};
-
     let (dir, daemon) = common::start_daemon().await;
     let mut admin = Client::connect(dir.path()).await.unwrap();
-    let (_, token, addr) = common::new_agent(
-        &mut admin,
-        dir.path(),
-        Some("sender"),
-        Harness::Generic,
-        Deliver::Hold,
-    )
-    .await;
+    let common::Agent { token, addr, .. } = common::TeamAgent::named("sender")
+        .spawn(&mut admin, dir.path())
+        .await;
     let before = list(&mut admin).await;
     let mut socket = raw_connect(addr, token).await;
     raw_send(&mut socket, &confine_new_session_request()).await;
@@ -135,20 +128,13 @@ async fn session_token_cannot_confine_a_new_session() {
 
 #[tokio::test]
 async fn reset_through_a_session_token_keeps_the_confinement_of_the_target() {
-    use a2amx::harness::{Deliver, Harness};
-
     let Some((dir, daemon)) = common::start_confined_daemon().await else {
         return;
     };
     let mut admin = Client::connect(dir.path()).await.unwrap();
-    let (_, token, addr) = common::new_agent(
-        &mut admin,
-        dir.path(),
-        Some("sender"),
-        Harness::Generic,
-        Deliver::Hold,
-    )
-    .await;
+    let common::Agent { token, addr, .. } = common::TeamAgent::named("sender")
+        .spawn(&mut admin, dir.path())
+        .await;
     let mut socket = raw_connect(addr, token).await;
     let Response::Created { session: target_id } =
         admin.request(confined_reset_request()).await.unwrap()

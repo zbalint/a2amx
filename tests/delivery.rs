@@ -37,14 +37,9 @@ impl Case {
     async fn start(mode: &str, deliver: Deliver) -> Self {
         let (dir, daemon) = common::start_daemon().await;
         let mut admin = Client::connect(dir.path()).await.unwrap();
-        let (_, token, addr) = common::new_agent(
-            &mut admin,
-            dir.path(),
-            Some("agent-plan"),
-            Harness::Generic,
-            Deliver::Hold,
-        )
-        .await;
+        let common::Agent { token, addr, .. } = common::TeamAgent::named("agent-plan")
+            .spawn(&mut admin, dir.path())
+            .await;
         let sender = Client::connect_addr(addr, &token).await.unwrap();
         let out = dir.path().join("received");
         let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/fake_claude.sh");

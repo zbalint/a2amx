@@ -61,9 +61,17 @@ async fn session(
     name: Option<&str>,
     harness: Harness,
 ) -> (String, String, Client) {
-    let (id, token, address) = common::new_agent(admin, dir, name, harness, Deliver::Hold).await;
-    let client = Client::connect_addr(address, &token).await.unwrap();
-    (id, token, client)
+    let agent = common::TeamAgent {
+        name,
+        harness,
+        ..common::TeamAgent::unnamed()
+    }
+    .spawn(admin, dir)
+    .await;
+    let client = Client::connect_addr(agent.addr, &agent.token)
+        .await
+        .unwrap();
+    (agent.session, agent.token, client)
 }
 
 async fn hold_session(
@@ -217,14 +225,13 @@ async fn omp_reset_target_bridge(
     dir: &Path,
     daemon_address: SocketAddr,
 ) -> (ResetController, BridgeLink, String) {
-    let (_, controller_token, controller_address) = common::new_agent(
-        admin,
-        dir,
-        Some("controller"),
-        Harness::Generic,
-        Deliver::Hold,
-    )
-    .await;
+    let common::Agent {
+        token: controller_token,
+        addr: controller_address,
+        ..
+    } = common::TeamAgent::named("controller")
+        .spawn(admin, dir)
+        .await;
     let output = tempfile::NamedTempFile::new_in(dir).unwrap();
     let target = match admin
         .request(Request::NewSession(NewSession { argv: vec![
