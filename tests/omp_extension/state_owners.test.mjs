@@ -1,22 +1,8 @@
 import assert from "node:assert/strict";
 import { mock, test } from "node:test";
 import {
-  enableTimers, makeCtx, makePi, startExtension, startServer,
+  connected, enableTimers, makeCtx, makePi, ready, startServer,
 } from "./harness.mjs";
-
-async function connected(server, options = {}) {
-  const h = await startExtension({ server, ...options });
-  const connection = await server.waitForConnection(1);
-  await server.waitForFrame(connection, (frame) => frame.type === "hello");
-  return { h, connection };
-}
-
-async function ready(server, options = {}) {
-  const result = await connected(server, options);
-  server.send(result.connection, { type: "ready" });
-  await server.waitForFrame(result.connection, (frame) => frame.type === "state");
-  return result;
-}
 
 async function deliver(server, connection, id, envelope) {
   server.send(connection, { type: "deliver", id, envelope });
@@ -223,8 +209,10 @@ test("late entry is taken during delivery and prefers the first still-valid matc
     start,
   );
   const ack = deliver(server, connection, "m3", "<a2amx-message>other</a2amx-message>");
-  await firstLate;
-  await ack;
+  const firstFrame = await firstLate;
+  const ackFrame = await ack;
+  assert.equal(firstFrame.id, "m1");
+  assert.equal(ackFrame.type, "ack");
 
   const secondStart = connection.frames.length;
   const secondLate = server.waitForNewFrame(
@@ -233,7 +221,8 @@ test("late entry is taken during delivery and prefers the first still-valid matc
     secondStart,
   );
   await h.pi.emit("message_end", { message: { role: "user", attribution: "agent", content: same } }, h.ctx);
-  await secondLate;
+  const secondFrame = await secondLate;
+  assert.equal(secondFrame.id, "m2");
 });
 
 test("message_end matching both head and late entry resolves to head", async (t) => {
@@ -444,7 +433,8 @@ test("refusal keeps late entries", async (t) => {
     (frame) => frame.type === "receipt" && frame.id === "ref-late",
   );
   await h.pi.emit("message_end", { message: { role: "user", attribution: "agent", content: kept } }, h.ctx);
-  await refReceipt;
+  const frame = await refReceipt;
+  assert.equal(frame.id, "ref-late");
 });
 
 test("main session_shutdown clears late entries", async (t) => {
@@ -656,12 +646,13 @@ test("stale heads drain one at a time so a deferred entry matching a later head 
   const expireStart = connection.frames.length;
   mock.timers.setTime(Date.now() + 120001);
   await h.pi.emit("turn_start", {}, h.ctx);
-  await server.waitForFrame(
+  const m3Receipt = await server.waitForFrame(
     connection,
     (frame) => frame.type === "receipt" && frame.id === "m3",
     expireStart,
     2000,
   );
+  assert.equal(m3Receipt.id, "m3");
 });
 
 test("deliver after refused sends no state frame", async (t) => {
@@ -690,22 +681,26 @@ test("tool call after refused throws not connected", async (t) => {
   assert.throws(() => tool.execute("after-refused", {}), { message: "A2AMX is not connected" });
 });
 
+async function watchPendingToolCall({ server, h, connection }, callId) {
+  const tool = h.pi.tools.find((candidate) => candidate.name === "list_agents");
+  const call = { outcome: "pending" };
+  tool.execute(callId, {}).then(
+    () => { call.outcome = "resolved"; },
+    (error) => { call.outcome = error.message; },
+  );
+  await server.waitForFrame(connection, (frame) => frame.type === "mcp");
+  return call;
+}
+
 test("pending tool call rejects with connection lost on refused", async (t) => {
   const server = await startServer();
   const { h, connection } = await ready(server);
   t.after(async () => h.teardown());
 
-  const tool = h.pi.tools.find((candidate) => candidate.name === "list_agents");
-  const pending = tool.execute("pending-refused", {});
-  let outcome = "pending";
-  pending.then(
-    () => { outcome = "resolved"; },
-    (error) => { outcome = error.message; },
-  );
-  await server.waitForFrame(connection, (frame) => frame.type === "mcp");
+  const call = await watchPendingToolCall({ server, h, connection }, "pending-refused");
   server.send(connection, { type: "refused", reason: "daemon said no" });
   await deliver(server, connection, "barrier-pending", "barrier-pending");
-  assert.equal(outcome, "A2AMX connection lost");
+  assert.equal(call.outcome, "A2AMX connection lost");
 });
 
 test("session_shutdown is ignored when stored context is no longer main", async (t) => {
@@ -722,7 +717,8 @@ test("session_shutdown is ignored when stored context is no longer main", async 
     (frame) => frame.type === "state" && frame.idle === false,
   );
   await h.pi.emit("turn_start", {}, h.ctx);
-  await state;
+  const frame = await state;
+  assert.equal(frame.idle, false);
 });
 
 test("pending tool call rejects with connection lost when the bridge closes", async (t) => {
@@ -730,15 +726,8 @@ test("pending tool call rejects with connection lost when the bridge closes", as
   const { h, connection } = await ready(server);
   t.after(async () => h.teardown());
 
-  const tool = h.pi.tools.find((candidate) => candidate.name === "list_agents");
-  const pending = tool.execute("pending-close", {});
-  let outcome = "pending";
-  pending.then(
-    () => { outcome = "resolved"; },
-    (error) => { outcome = error.message; },
-  );
-  await server.waitForFrame(connection, (frame) => frame.type === "mcp");
+  const call = await watchPendingToolCall({ server, h, connection }, "pending-close");
   server.close(connection);
   await server.waitForConnection(2);
-  assert.equal(outcome, "A2AMX connection lost");
+  assert.equal(call.outcome, "A2AMX connection lost");
 });

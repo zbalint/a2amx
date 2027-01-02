@@ -213,3 +213,17 @@ function mockTimersReset() {
 export function enableTimers(mock) {
   mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"] });
 }
+
+export async function connected(server, options = {}) {
+  const h = await startExtension({ server, ...options });
+  const connection = await server.waitForConnection(1);
+  await server.waitForFrame(connection, (frame) => frame.type === "hello");
+  return { h, connection };
+}
+
+export async function ready(server, options = {}) {
+  const result = await connected(server, options);
+  server.send(result.connection, { type: "ready" });
+  await server.waitForFrame(result.connection, (frame) => frame.type === "state");
+  return result;
+}

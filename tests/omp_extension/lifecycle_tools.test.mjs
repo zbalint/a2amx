@@ -1,20 +1,6 @@
 import assert from "node:assert/strict";
 import { mock, test } from "node:test";
-import { enableTimers, makePi, startExtension, startServer } from "./harness.mjs";
-
-async function connected(server, options = {}) {
-  const h = await startExtension({ server, ...options });
-  const connection = await server.waitForConnection(1);
-  await server.waitForFrame(connection, (frame) => frame.type === "hello");
-  return { h, connection };
-}
-
-async function ready(server, options = {}) {
-  const result = await connected(server, options);
-  server.send(result.connection, { type: "ready" });
-  await server.waitForFrame(result.connection, (frame) => frame.type === "state");
-  return result;
-}
+import { connected, enableTimers, ready, startServer } from "./harness.mjs";
 
 const realSetTimeout = globalThis.setTimeout;
 

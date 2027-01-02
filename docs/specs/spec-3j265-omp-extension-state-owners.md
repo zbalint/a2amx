@@ -139,6 +139,7 @@ Models: architect Claude Sonnet 5.6; consultant Codex (GPT-6); developer Antigra
 | tester pass | tester | five observable rules on the delivery path had surviving mutants (poll stop on refusal, one stale head at a time, force and readiness, tool calls after and during refusal); two had been called unobservable | five tests |
 | tester pass | tester | one test name claimed a guard it did not pin | renamed |
 | tester pass | tester | not rejecting pending calls on close only failed by test timeout | a test with a bounded wait (architect) |
+| before the push | Sonar | four new tests had no explicit assertion, and copied helpers put new-line duplication at 3.9 % | Amendment 1 (test code only) |
 | tester pass | tester | full suite: `confine::reset_through_a_session_token_keeps_the_confinement_of_the_target` failed under load with `screen not ready`, passed alone | not part of this change; fixed separately |
 | architect review | architect | no test saw a second main `session_start` registering the tools again, or `session_shutdown` while the stored context is not main | one assertion and one test (architect); both mutants then fail |
 | architect review | architect | the developer deleted the whole spec scratch folder, with the tester's plan in it, before the architect had read the plan | recorded; the tester's report carries the results |
